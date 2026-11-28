@@ -95,8 +95,8 @@ export interface ThreadGatewayAccountDependencies {
 
 /**
  * Build the `providerUsage.threadAccount` reader. Never fails: a thread
- * without a live session, a non-Claude provider, a non-gateway instance, and
- * a probe error all answer `{ authIndex: null }`.
+ * without a live session, a non-Claude provider, a non-gateway instance or one
+ * without usage access, and a probe error all answer `{ authIndex: null }`.
  */
 export function makeThreadGatewayAccountReader(dependencies: ThreadGatewayAccountDependencies) {
   const none: ProviderUsageThreadAccountResult = { authIndex: null };
@@ -140,7 +140,7 @@ export function makeThreadGatewayAccountReader(dependencies: ThreadGatewayAccoun
       const envelope = yield* (
         dependencies.instanceRegistry.getInstanceConfig?.(live.instanceId) ?? Effect.undefined
       );
-      if (envelope === undefined) return none;
+      if (envelope?.usageAccess !== "allowed") return none;
       const target = resolveCliProxyApiUsageProbeTarget(envelope, live.driver);
       if (target === null) return none;
       const authIndex = yield* probeCliProxyApiSessionAccount(target, {

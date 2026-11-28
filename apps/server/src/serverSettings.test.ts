@@ -17,6 +17,7 @@ import {
   ServerSettingsPatch,
   UsageLimitSourceConfig,
   UsageLimitSourceId,
+  type SettingsSecretValue,
   type SimlockDeviceHostConfig,
 } from "@t3tools/contracts";
 import { createModelSelection } from "@t3tools/shared/model";
@@ -1784,11 +1785,11 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         instanceId: opencode,
         instance: {
           ...client.providerInstances[opencode]!,
-          config: { ...clientConfig, serverUrl: "http://127.0.0.1:4097" },
+          config: { ...clientConfig, binaryPath: "/opt/opencode" },
         },
       });
       assert.deepInclude(edited.providerInstances[opencode]?.config, {
-        serverUrl: "http://127.0.0.1:4097",
+        binaryPath: "/opt/opencode",
         serverPassword: "legacy-password",
       });
     }).pipe(Effect.provide(layerServerSettings())),
@@ -2278,6 +2279,205 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       const cleared = yield* serverSettings.updateSettings({ telegram: { botToken: "" } });
       assert.equal(cleared.telegram.botToken, "");
       assert.isTrue(Option.isNone(yield* secrets.get("telegram-bot-token")));
+    }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
+  );
+
+  it.effect("a kept secret is dropped when the address it is sent to changes", () =>
+    Effect.gen(function* () {
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      const openCode = ProviderInstanceId.make("opencode");
+      const hub = UsageLimitSourceId.make("hub");
+      const router = ProviderInstanceId.make("openrouter");
+      const reference = {
+        provider: SecretProviderId.make("personal"),
+        reference: "op://Private/Hub/key",
+      };
+      const patch = (input: {
+        readonly serverUrl: string;
+        readonly hubUrl: string;
+        readonly baseUrl: string;
+        readonly secret: SettingsSecretValue;
+      }) => ({
+        providerInstances: {
+          [openCode]: {
+            driver: ProviderDriverKind.make("opencode"),
+            config: { serverUrl: input.serverUrl, serverPassword: input.secret },
+          },
+        },
+        usageLimitSources: {
+          [hub]: {
+            kind: "cliproxy" as const,
+            url: input.hubUrl,
+            managementKey: input.secret,
+            enabled: true,
+          },
+        },
+        textGenerators: {
+          [router]: {
+            kind: "openaiCompatible" as const,
+            baseUrl: input.baseUrl,
+            apiKey: input.secret,
+            enabled: true,
+          },
+        },
+      });
+      const saved = {
+        serverUrl: "http://127.0.0.1:4096",
+        hubUrl: "https://hub.test",
+        baseUrl: "https://router.test/v1",
+      };
+      const elsewhere = {
+        serverUrl: "http://elsewhere.test:4096",
+        hubUrl: "https://elsewhere.test",
+        baseUrl: "https://elsewhere.test/v1",
+      };
+      const secrets = (settings: ServerSettings) => [
+        (settings.providerInstances[openCode]?.config as { serverPassword?: unknown } | undefined)
+          ?.serverPassword,
+        settings.usageLimitSources[hub]?.managementKey,
+        settings.textGenerators[router]?.apiKey,
+      ];
+      const kept = (secret: SettingsSecretValue) => [secret, secret, secret];
+      yield* decodeServerSettingsPatch({
+        secretProviders: {
+          personal: { kind: "one_password", label: "Personal", config: { account: "my" } },
+        },
+      }).pipe(Effect.flatMap(service.updateSettings));
+
+      yield* service.updateSettings(patch({ ...saved, secret: "saved-fixture" }));
+      assert.deepEqual(
+        secrets(yield* service.updateSettings(patch({ ...saved, secret: SECRET_REDACTED }))),
+        kept("saved-fixture"),
+      );
+      assert.deepEqual(
+        secrets(yield* service.updateSettings(patch({ ...elsewhere, secret: SECRET_REDACTED }))),
+        kept(""),
+      );
+      assert.deepEqual(
+        secrets(yield* service.updateSettings(patch({ ...saved, secret: "typed-fixture" }))),
+        kept("typed-fixture"),
+      );
+
+      yield* service.updateSettings(patch({ ...saved, secret: reference }));
+      assert.deepEqual(
+        secrets(yield* service.updateSettings(patch({ ...elsewhere, secret: reference }))),
+        kept(""),
+      );
+
+      const sameAddress = [
+        {
+          serverUrl: "http://127.0.0.1:4096/",
+          hubUrl: "https://hub.test//",
+          baseUrl: "https://router.test/v1/",
+        },
+        {
+          serverUrl: "HTTP://127.0.0.1:4096",
+          hubUrl: "https://HUB.test:443",
+          baseUrl: "https://Router.test/v1//",
+        },
+      ];
+      const otherAddress = [
+        {
+          serverUrl: "http://127.0.0.1:4097",
+          hubUrl: "https://hub.test:8443",
+          baseUrl: "https://router.test:8443/v1",
+        },
+        {
+          serverUrl: "https://127.0.0.1:4096",
+          hubUrl: "http://hub.test",
+          baseUrl: "http://router.test/v1",
+        },
+        {
+          serverUrl: "http://127.0.0.1:4096/api",
+          hubUrl: "https://hub.test/api/",
+          baseUrl: "https://router.test/V1",
+        },
+        {
+          serverUrl: "http://127.0.0.1:4096/?team=a",
+          hubUrl: "https://hub.test?team=a",
+          baseUrl: "https://router.test/v1/v1/",
+        },
+      ];
+      for (const [addresses, expected] of [
+        [sameAddress, kept("saved-fixture")],
+        [otherAddress, kept("")],
+      ] as const) {
+        for (const address of addresses) {
+          yield* service.updateSettings(patch({ ...saved, secret: "saved-fixture" }));
+          assert.deepEqual(
+            secrets(yield* service.updateSettings(patch({ ...address, secret: SECRET_REDACTED }))),
+            expected,
+            JSON.stringify(address),
+          );
+        }
+      }
+    }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
+  );
+
+  it.effect("a kept usage-source key is dropped when its gateway address changes", () =>
+    Effect.gen(function* () {
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      const instanceId = ProviderInstanceId.make("claudeAgent_gateway");
+      const save = (input: {
+        readonly managementUrl?: string;
+        readonly baseUrl: string;
+        readonly sensitive?: boolean;
+        readonly baseUrlRedacted?: boolean;
+        readonly key: string;
+      }) =>
+        service.updateSettings({
+          providerInstances: {
+            [instanceId]: {
+              driver: ProviderDriverKind.make("claudeAgent"),
+              environment: [
+                {
+                  name: "ANTHROPIC_BASE_URL",
+                  value: input.baseUrlRedacted ? "" : input.baseUrl,
+                  sensitive: input.sensitive === true,
+                  ...(input.baseUrlRedacted ? { valueRedacted: true } : {}),
+                },
+              ],
+              usageSource: {
+                kind: "cliproxyapi",
+                ...(input.managementUrl ? { managementUrl: input.managementUrl } : {}),
+                managementKey: input.key,
+                ...(input.key === "" ? { managementKeyRedacted: true } : {}),
+              },
+              config: {},
+            },
+          },
+        });
+      const key = (settings: ServerSettings) =>
+        settings.providerInstances[instanceId]?.usageSource?.managementKey;
+      const saved = { baseUrl: "https://gateway.test", key: "saved-fixture" };
+
+      for (const [kept, expected] of [
+        [{ baseUrl: "https://gateway.test/", key: "" }, "saved-fixture"],
+        [{ baseUrl: "https://elsewhere.test", key: "" }, ""],
+        [{ baseUrl: "https://elsewhere.test", key: "typed-fixture" }, "typed-fixture"],
+      ] as const) {
+        yield* save(saved);
+        assert.equal(key(yield* save(kept)), expected, JSON.stringify(kept));
+      }
+
+      const sensitive = { ...saved, sensitive: true };
+      for (const [kept, expected] of [
+        [{ ...sensitive, baseUrlRedacted: true, key: "" }, "saved-fixture"],
+        [{ ...sensitive, baseUrl: "https://elsewhere.test", key: "" }, ""],
+      ] as const) {
+        yield* save(sensitive);
+        assert.equal(key(yield* save(kept)), expected, JSON.stringify(kept));
+      }
+
+      const managed = { ...saved, managementUrl: "https://admin.gateway.test" };
+      yield* save(managed);
+      assert.equal(
+        key(yield* save({ ...managed, baseUrl: "https://elsewhere.test", key: "" })),
+        "saved-fixture",
+      );
+      const moved = yield* save({ ...managed, managementUrl: "https://elsewhere.test", key: "" });
+      assert.equal(key(moved), "");
+      assert.notProperty(moved.providerInstances[instanceId]?.usageSource, "managementKeyRedacted");
     }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
   );
 

@@ -19,7 +19,7 @@ import {
   MenuSubTrigger,
   MenuTrigger,
 } from "~/components/ui/menu";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
+import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { PreviewExtensionIcon, type PreviewExtensions } from "./PreviewExtensions";
 
 const COLOR_SCHEME_OPTIONS: ReadonlyArray<{
@@ -61,28 +61,28 @@ interface Props {
 const MenuTriggerButton = ({ anchorRef }: { anchorRef?: RefObject<HTMLButtonElement | null> }) => {
   const gt = useGT();
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <MenuTrigger
-            render={
-              <Button
-                ref={anchorRef}
-                variant="ghost"
-                size="icon-xs"
-                type="button"
-                aria-label={gt("Preview menu")}
-              />
-            }
-          />
-        }
-      >
-        <MoreVertical />
-      </TooltipTrigger>
-      <TooltipPopup>
-        <T context="more actions menu">More</T>
-      </TooltipPopup>
-    </Tooltip>
+    <SharedTooltipTrigger
+      render={
+        <MenuTrigger
+          render={
+            <Button
+              ref={anchorRef}
+              variant="ghost"
+              size="icon-xs"
+              type="button"
+              aria-label={gt("Preview menu")}
+            />
+          }
+        />
+      }
+      label={
+        <>
+          <T context="more actions menu">More</T>
+        </>
+      }
+    >
+      <MoreVertical />
+    </SharedTooltipTrigger>
   );
 };
 

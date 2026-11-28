@@ -1,4 +1,5 @@
 import { resolveProviderProbeTimeoutMs } from "@t3tools/provider-core/server/snapshotProbe";
+import { withUsageAccess } from "@t3tools/provider-core/server/usageLimits";
 import { ServerProviderModel } from "@t3tools/contracts";
 import { MuseSettings } from "../settings.ts";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
@@ -70,6 +71,7 @@ export const checkMuseProviderStatus = Effect.fn("checkMuseProviderStatus")(func
   cwd?: string,
   createHost: typeof createMuseSdkHost = createMuseSdkHost,
   pokeNotBeforeMs?: Ref.Ref<number>,
+  usageAccess: Effect.Effect<boolean> = Effect.succeed(false),
 ) {
   if (!settings.enabled) return yield* makePendingMuseProvider(settings);
   const checkedAt = DateTime.formatIso(yield* DateTime.now);
@@ -180,18 +182,22 @@ export const checkMuseProviderStatus = Effect.fn("checkMuseProviderStatus")(func
         Effect.timeoutOption(resolveMuseStartupTimeoutMs(museEnvironment) + 4_000),
         Effect.result,
       ),
-      readUsage.pipe(
-        Effect.filterOrElse(
-          (stdout) => !isMuseUsageIdle(stdout),
-          (idle) =>
-            claimPoke.pipe(
-              Effect.flatMap((claimed) =>
-                claimed ? pokeUsage.pipe(Effect.andThen(readUsage)) : Effect.succeed(idle),
+      // `muse usage` and the poke read the Muse sign-in, so both wait for usage access.
+      withUsageAccess(
+        usageAccess,
+        readUsage.pipe(
+          Effect.filterOrElse(
+            (stdout) => !isMuseUsageIdle(stdout),
+            (idle) =>
+              claimPoke.pipe(
+                Effect.flatMap((claimed) =>
+                  claimed ? pokeUsage.pipe(Effect.andThen(readUsage)) : Effect.succeed(idle),
+                ),
               ),
-            ),
+          ),
+          Effect.map((stdout) => museUsageOutputToLimits(stdout, checkedAt)),
+          Effect.orElseSucceed(() => museUsageOutputToLimits("", checkedAt)),
         ),
-        Effect.map((stdout) => museUsageOutputToLimits(stdout, checkedAt)),
-        Effect.orElseSucceed(() => museUsageOutputToLimits("", checkedAt)),
       ),
     ],
     { concurrency: "unbounded" },

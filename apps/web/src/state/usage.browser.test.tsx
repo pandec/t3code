@@ -35,6 +35,7 @@ function environment(
     canReadDiagnostics: true,
     isConnected: true,
     error: null,
+    accessRequests: [],
     summary:
       cost === null
         ? null

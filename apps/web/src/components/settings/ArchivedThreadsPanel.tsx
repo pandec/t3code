@@ -36,7 +36,7 @@ import { projectAccentTintStyle } from "../../projectAccentTint";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { selectProjectGroupingSettings } from "@t3tools/client-runtime/state/project-grouping";
 import { serverEnvironment } from "../../state/server";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { useAccentTintSettings, useClientSettings } from "../../hooks/useSettings";
 import { useAllEnvironmentShellsBootstrapped, useProjects } from "../../state/entities";
 import { useAtomValue } from "@effect/atom-react";
@@ -57,30 +57,28 @@ function ArchivedThreadModelIcon({ thread }: { readonly thread: EnvironmentThrea
     : `Model ${thread.modelSelection.model}`;
 
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <span
-            role="img"
-            tabIndex={0}
-            aria-label={label}
-            className="inline-flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground outline-hidden focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
-          />
-        }
-      >
-        {providerInstance ? (
-          <ProviderInstanceIcon
-            driverKind={providerInstance.driverKind}
-            displayName={providerInstance.displayName}
-            accentColor={providerInstance.accentColor}
-            iconClassName="size-3.5"
-          />
-        ) : (
-          <BotIcon className="size-3.5" aria-hidden />
-        )}
-      </TooltipTrigger>
-      <TooltipPopup side="top">{label}</TooltipPopup>
-    </Tooltip>
+    <SharedTooltipTrigger
+      render={
+        <span
+          role="img"
+          tabIndex={0}
+          aria-label={label}
+          className="inline-flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground outline-hidden focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
+        />
+      }
+      label={label}
+    >
+      {providerInstance ? (
+        <ProviderInstanceIcon
+          driverKind={providerInstance.driverKind}
+          displayName={providerInstance.displayName}
+          accentColor={providerInstance.accentColor}
+          iconClassName="size-3.5"
+        />
+      ) : (
+        <BotIcon className="size-3.5" aria-hidden />
+      )}
+    </SharedTooltipTrigger>
   );
 }
 
@@ -359,23 +357,22 @@ export function ArchivedThreadsPanel() {
         control={
           <div className="flex shrink-0 items-center gap-2">
             {ARCHIVE_ACTIONS.map(({ action, label, threadLabel, Icon }) => (
-              <Tooltip key={action}>
-                <TooltipTrigger
-                  render={
-                    <Button
-                      type="button"
-                      variant={action === "delete" ? "destructive-outline" : "outline"}
-                      size="icon-sm"
-                      aria-label={m(threadLabel, { title: thread.title })}
-                      disabled={pendingKeys.has(threadKey)}
-                      onClick={() => void handleThreadAction(action, thread)}
-                    />
-                  }
-                >
-                  <Icon className="size-3.5" />
-                </TooltipTrigger>
-                <TooltipPopup>{m(label)}</TooltipPopup>
-              </Tooltip>
+              <SharedTooltipTrigger
+                key={action}
+                render={
+                  <Button
+                    type="button"
+                    variant={action === "delete" ? "destructive-outline" : "outline"}
+                    size="icon-sm"
+                    aria-label={m(threadLabel, { title: thread.title })}
+                    disabled={pendingKeys.has(threadKey)}
+                    onClick={() => void handleThreadAction(action, thread)}
+                  />
+                }
+                label={m(label)}
+              >
+                <Icon className="size-3.5" />
+              </SharedTooltipTrigger>
             ))}
           </div>
         }

@@ -1,5 +1,6 @@
 import { startPaletteThreadDrag } from "./CommandPalette.drag";
 import { useLegendListRef } from "~/hooks/useLegendListRef";
+import { useStableCallback } from "~/hooks/useStableCallback";
 import { type ResolvedKeybindingsConfig } from "@t3tools/contracts";
 import type { AccentTintIntensityPercent } from "@t3tools/contracts/settings";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
@@ -101,6 +102,20 @@ export function scrollCommandPaletteRowIntoView(
   });
 }
 
+// Keeps a mounted row's old data when it shows the same item, so typing re-renders only the
+// rows whose item or position changed.
+function commandPaletteRowsAreEqual(previous: CommandPaletteRow, next: CommandPaletteRow) {
+  if (previous.kind === "label" || next.kind === "label") {
+    return (
+      previous.kind === "label" &&
+      next.kind === "label" &&
+      previous.label === next.label &&
+      previous.first === next.first
+    );
+  }
+  return previous.item === next.item && previous.itemIndex === next.itemIndex;
+}
+
 interface CommandPaletteVirtualizedResultsProps extends Omit<CommandPaletteResultsProps, "groups"> {
   rows: ReadonlyArray<CommandPaletteRow>;
   listRef: RefObject<LegendListRef | null>;
@@ -110,6 +125,8 @@ interface CommandPaletteVirtualizedResultsProps extends Omit<CommandPaletteResul
  * unmounted rows. */
 export function CommandPaletteVirtualizedResults(props: CommandPaletteVirtualizedResultsProps) {
   const { listRef } = props;
+  // The palette rebuilds its handler every render; a stable one keeps rows from re-rendering.
+  const onExecuteItem = useStableCallback(props.onExecuteItem);
   const [scrollFade, setScrollFade] = useState({ top: false, bottom: false });
   const updateScrollFade = () => {
     const metrics = listRef.current?.getState();
@@ -121,6 +138,12 @@ export function CommandPaletteVirtualizedResults(props: CommandPaletteVirtualize
     );
   };
   const scrollRef = useLegendListRef(listRef, updateScrollFade);
+  // Kept rows re-render only when this changes, so it holds everything rows read besides their item.
+  const rowInputs = {
+    highlightedItemValue: props.highlightedItemValue,
+    keybindings: props.keybindings,
+    accentTintIntensityPercent: props.accentTintIntensityPercent,
+  };
 
   if (props.rows.length === 0) {
     return <CommandPaletteEmptyState {...props} />;
@@ -133,9 +156,9 @@ export function CommandPaletteVirtualizedResults(props: CommandPaletteVirtualize
         data={props.rows}
         initialScrollOffset={0}
         keyExtractor={(row) => row.key}
+        itemsAreEqual={commandPaletteRowsAreEqual}
         getItemType={(row) => row.kind}
-        // Rows read both values from props, so either change must re-render them.
-        extraData={`${props.highlightedItemValue ?? ""}:${props.accentTintIntensityPercent}`}
+        extraData={rowInputs}
         renderItem={({ item: row }) =>
           row.kind === "label" ? (
             <div className={row.first ? undefined : "pt-1.5"}>
@@ -154,7 +177,7 @@ export function CommandPaletteVirtualizedResults(props: CommandPaletteVirtualize
                   keybindings={props.keybindings}
                   accentTintIntensityPercent={props.accentTintIntensityPercent}
                   isActive={props.highlightedItemValue === row.item.value}
-                  onExecuteItem={props.onExecuteItem}
+                  onExecuteItem={onExecuteItem}
                 />
               )}
             </div>

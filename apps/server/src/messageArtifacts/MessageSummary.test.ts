@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it as effectIt } from "@effect/vitest";
 import {
@@ -159,10 +160,10 @@ const storedSummaries = (messageId: string) =>
       `,
   );
 
-const TestLayer = Layer.mergeAll(ProjectionStore.layer, EventStore.layer).pipe(
-  Layer.provideMerge(SqlitePersistence.layerMemory),
-  Layer.provideMerge(NodeServices.layer),
-);
+const TestLayer = Layer.mergeAll(
+  ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
+  EventStore.layer,
+).pipe(Layer.provideMerge(SqlitePersistence.layerMemory), Layer.provideMerge(NodeServices.layer));
 
 effectIt.layer(TestLayer)("message summary persistence", (it) => {
   it.effect("summarizes with the producing run's model at low effort, then reuses the result", () =>

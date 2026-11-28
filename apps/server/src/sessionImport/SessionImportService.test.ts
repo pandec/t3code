@@ -50,9 +50,10 @@ const session: ProviderImportedSession = {
   ],
 };
 
-const projectionTestLayer = Layer.mergeAll(ProjectionStore.layer, ProjectStore.layer).pipe(
-  Layer.provideMerge(SqlitePersistence.layerMemory),
-);
+const projectionTestLayer = Layer.mergeAll(
+  ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
+  ProjectStore.layer,
+).pipe(Layer.provideMerge(SqlitePersistence.layerMemory));
 
 interface HarnessOptions {
   readonly driver?: "claudeAgent" | "codex";

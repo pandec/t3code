@@ -378,12 +378,16 @@ export const layer = Layer.effect(
           });
           continue;
         }
-        const target = resolveCliProxyApiUsageProbeTarget(envelope, instance.driverKind);
+        // The pool probe reads the account's usage, so it waits for usage access like the driver.
+        const allowed = envelope.usageAccess === "allowed";
+        const target = allowed
+          ? resolveCliProxyApiUsageProbeTarget(envelope, instance.driverKind)
+          : null;
         if (target) {
           activeGatewayProbeIds.add(instance.instanceId);
         }
-        // The pool is the management URL; rotating a key keeps its snapshot.
-        const usageSourceKey = `gateway:${target?.managementUrl ?? "unresolved"}`;
+        // The pool is the management URL; rotating a key keeps its snapshot, revoking access drops it.
+        const usageSourceKey = `gateway:${target?.managementUrl ?? (allowed ? "unresolved" : "needs-access")}`;
         yield* health.setUsageSource(
           instance.instanceId,
           "gateway",
@@ -400,9 +404,10 @@ export const layer = Layer.effect(
           ...(target
             ? {}
             : {
-                unresolvedUsageSourceReason:
-                  "This account's usage source is configured, but its management key or " +
-                  "URL is missing or invalid.",
+                unresolvedUsageSourceReason: allowed
+                  ? "This account's usage source is configured, but its management key or " +
+                    "URL is missing or invalid."
+                  : "Allow usage access for this account to read its gateway usage.",
               }),
         });
       }

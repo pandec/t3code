@@ -119,6 +119,7 @@ const gatewayEnvelope: ProviderInstanceConfig = {
     { name: "ANTHROPIC_AUTH_TOKEN", value: "client-key", sensitive: true },
   ],
   usageSource: { kind: "cliproxyapi", managementKey: "mgmt" },
+  usageAccess: "allowed",
 };
 
 function traceResponse(request: HttpClientRequest.HttpClientRequest, traceId: string | null) {
@@ -269,7 +270,7 @@ describe("makeThreadGatewayAccountReader", () => {
     });
   });
 
-  it.effect("answers null for an unknown or non-gateway instance", () => {
+  it.effect("answers null for an unknown, non-gateway, or not allowed instance", () => {
     const requests: Array<HttpClientRequest.HttpClientRequest> = [];
     return Effect.gen(function* () {
       yield* TestClock.setTime(LAST_ACTIVITY_MS);
@@ -277,6 +278,10 @@ describe("makeThreadGatewayAccountReader", () => {
       expect(yield* noEnvelope(input)).toEqual({ authIndex: null });
       const direct = makeReader({ envelope: { driver: CLAUDE, environment: [] }, requests });
       expect(yield* direct(input)).toEqual({ authIndex: null });
+      const { usageAccess: _usageAccess, ...unasked } = gatewayEnvelope;
+      expect(yield* makeReader({ envelope: unasked, requests })(input)).toEqual({
+        authIndex: null,
+      });
       expect(requests).toHaveLength(0);
     });
   });

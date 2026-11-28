@@ -148,6 +148,7 @@ it.layer(layerTest)("MuseDriver usage", (it) => {
         instanceId,
         displayName: "Muse test",
         enabled: true,
+        usageAccess: Effect.succeed(true),
         environment: [],
         config: { ...MuseDriver.defaultConfig(), binaryPath: process.execPath },
       });

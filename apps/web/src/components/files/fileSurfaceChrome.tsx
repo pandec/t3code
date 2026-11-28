@@ -7,9 +7,9 @@ import { Button } from "~/components/ui/button";
 import { Group, GroupSeparator } from "~/components/ui/group";
 import { Menu, MenuItem, MenuItemLabel, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { Toggle } from "~/components/ui/toggle";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { DIFF_SURFACE_THEME_UNSAFE_CSS } from "~/lib/diffRendering";
 import { cn } from "~/lib/utils";
+import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 
 export const FILE_SURFACE_SUBHEADER_CLASS =
   "flex h-10 min-h-10 shrink-0 items-center gap-2 border-b border-border/60 bg-background px-3 in-data-[preview-panel-mode=inline]:mb-3 in-data-[preview-panel-mode=inline]:h-7 in-data-[preview-panel-mode=inline]:min-h-7 in-data-[preview-panel-mode=inline]:border-b-transparent";
@@ -71,38 +71,36 @@ export function FileSurfaceAction(props: {
 }) {
   const pressed = props.pressed;
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          pressed === undefined ? (
-            <Button
-              type="button"
-              className="shrink-0"
-              disabled={props.disabled ?? false}
-              onClick={props.onPress}
-              aria-label={props.label}
-              variant="ghost"
-              size="icon-sm"
-            >
-              {props.children}
-            </Button>
-          ) : (
-            <Toggle
-              className="shrink-0"
-              pressed={pressed}
-              disabled={props.disabled ?? false}
-              onPressedChange={props.onPress}
-              aria-label={props.label}
-              variant="ghost"
-              size="sm"
-            >
-              {props.children}
-            </Toggle>
-          )
-        }
-      />
-      <TooltipPopup>{props.label}</TooltipPopup>
-    </Tooltip>
+    <SharedTooltipTrigger
+      render={
+        pressed === undefined ? (
+          <Button
+            type="button"
+            className="shrink-0"
+            disabled={props.disabled ?? false}
+            onClick={props.onPress}
+            aria-label={props.label}
+            variant="ghost"
+            size="icon-sm"
+          >
+            {props.children}
+          </Button>
+        ) : (
+          <Toggle
+            className="shrink-0"
+            pressed={pressed}
+            disabled={props.disabled ?? false}
+            onPressedChange={props.onPress}
+            aria-label={props.label}
+            variant="ghost"
+            size="sm"
+          >
+            {props.children}
+          </Toggle>
+        )
+      }
+      label={props.label}
+    />
   );
 }
 
@@ -115,45 +113,39 @@ export function FileSurfaceBrowserAction(props: {
   const primaryLabel = gt("Open file in preview browser");
   return (
     <Group aria-label={gt("Open file in browser")} role="group" className="shrink-0">
-      <Tooltip>
-        <TooltipTrigger
+      <SharedTooltipTrigger
+        label={primaryLabel}
+        render={
+          <Button
+            type="button"
+            aria-label={primaryLabel}
+            size="xs"
+            variant="outline"
+            onClick={props.onOpenIntegrated}
+          />
+        }
+      >
+        <Globe2 aria-hidden="true" className="size-3.5" />
+      </SharedTooltipTrigger>
+      <GroupSeparator />
+      <Menu>
+        <SharedTooltipTrigger
+          label={<T>Choose browser</T>}
           render={
-            <Button
-              type="button"
-              aria-label={primaryLabel}
-              size="xs"
-              variant="outline"
-              onClick={props.onOpenIntegrated}
+            <MenuTrigger
+              render={
+                <Button
+                  type="button"
+                  aria-label={gt("Choose browser")}
+                  size="icon-xs"
+                  variant="outline"
+                />
+              }
             />
           }
         >
-          <Globe2 aria-hidden="true" className="size-3.5" />
-        </TooltipTrigger>
-        <TooltipPopup>{primaryLabel}</TooltipPopup>
-      </Tooltip>
-      <GroupSeparator />
-      <Menu>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <MenuTrigger
-                render={
-                  <Button
-                    type="button"
-                    aria-label={gt("Choose browser")}
-                    size="icon-xs"
-                    variant="outline"
-                  />
-                }
-              />
-            }
-          >
-            <ChevronDownIcon aria-hidden="true" className="size-4" />
-          </TooltipTrigger>
-          <TooltipPopup>
-            <T>Choose browser</T>
-          </TooltipPopup>
-        </Tooltip>
+          <ChevronDownIcon aria-hidden="true" className="size-4" />
+        </SharedTooltipTrigger>
         <MenuPopup align="end">
           <MenuItem onClick={props.onOpenIntegrated}>
             <MenuItemLabel>

@@ -1,13 +1,18 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
+  AuthProvidersManageScope,
   AuthDiagnosticsReadScope,
   USAGE_CONTRACT_VERSION,
   type EnvironmentId,
+  type UsageAccessRequest,
   type UsageSummaryInput,
 } from "@t3tools/contracts";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { refreshUsage, usageSummaryInput } from "@t3tools/client-runtime/state/usage";
-import { resolveUsageAccess } from "@t3tools/client-runtime/state/usage-access";
+import {
+  resolveUsageAccess,
+  unansweredUsageAccessRequests,
+} from "@t3tools/client-runtime/state/usage-access";
 import { mergeUsage, type EnvironmentUsage, type MergedUsage } from "@t3tools/shared/usageMerge";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useMessages } from "gt-react-native";
@@ -22,7 +27,7 @@ import {
 import { appAtomRegistry } from "./atom-registry";
 import { environmentPresentations } from "./presentation";
 import { serverEnvironment } from "./server";
-import { environmentSession, readEnvironmentScope } from "./session";
+import { environmentSession, readEnvironmentScope, sessionHasScope } from "./session";
 
 export interface EnvironmentUsageStatus {
   readonly environmentId: EnvironmentId;
@@ -36,6 +41,8 @@ export interface EnvironmentUsageStatus {
    * access check need different fixes than a failed scan. Null otherwise.
    */
   readonly accessError: string | null;
+  /** Agents still waiting for a usage access answer that this session may save. */
+  readonly accessRequests: readonly UsageAccessRequest[];
 }
 
 const usageByWindowAtom = Atom.family((windowKey: string) =>
@@ -73,6 +80,7 @@ const usageByWindowAtom = Atom.family((windowKey: string) =>
           state,
           canReadDiagnostics: false,
           accessError: state.kind === "failed" ? access.error : null,
+          accessRequests: [],
         });
         continue;
       }
@@ -98,6 +106,11 @@ const usageByWindowAtom = Atom.family((windowKey: string) =>
         state,
         canReadDiagnostics: true,
         accessError: null,
+        accessRequests: unansweredUsageAccessRequests({
+          canAnswer: sessionHasScope(sessionResult, AuthProvidersManageScope),
+          summary,
+          config: get(serverEnvironment.configValueAtom(environmentId)),
+        }),
       });
     }
     return statuses;
@@ -117,6 +130,7 @@ const usageEnvironmentsAtom = Atom.make((get): readonly EnvironmentUsageStatus[]
     }),
     canReadDiagnostics: false,
     accessError: null,
+    accessRequests: [],
   })),
 ).pipe(Atom.withLabel("mobile-usage:environments"));
 

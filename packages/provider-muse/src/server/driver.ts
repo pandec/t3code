@@ -75,6 +75,7 @@ export const MuseDriver: ProviderDriver<
     accentColor,
     environment,
     enabled,
+    usageAccess = Effect.succeed(false),
     config,
   }) {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -117,8 +118,8 @@ export const MuseDriver: ProviderDriver<
           const report = yield* Ref.get(latestUsage);
           if (report === undefined) return provider;
           const probed = provider.usageLimits;
-          // An account without an allowance invalidates the pushed report.
-          if (probed?.unavailable?.reason === "unsupported") {
+          // An account without an allowance, or a revoked usage access grant, drops the pushed report.
+          if (probed?.unavailable?.reason === "unsupported" || probed?.needsUsageAccess) {
             yield* Ref.set(latestUsage, undefined);
             return provider;
           }
@@ -190,6 +191,7 @@ export const MuseDriver: ProviderDriver<
         cwd,
         undefined,
         pokeNotBeforeMs,
+        usageAccess,
       ).pipe(
         Effect.map(stampIdentity),
         Effect.flatMap(withLatestUsage),

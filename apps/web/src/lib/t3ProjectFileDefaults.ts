@@ -50,11 +50,12 @@ function toT3ProjectFile(
 async function readProjectFileQuery(
   environmentId: EnvironmentId,
   workspaceRoot: string,
+  signal?: AbortSignal,
 ): Promise<T3ProjectFile | null> {
   const result = await executeAtomQuery(
     appAtomRegistry,
     getProjectFileQueryAtom(environmentId, workspaceRoot, T3_PROJECT_FILE_NAME),
-    { reportDefect: false, reportFailure: false },
+    { reportDefect: false, reportFailure: false, signal },
   );
   return toT3ProjectFile(
     environmentId,
@@ -80,6 +81,9 @@ export function peekT3ProjectFile(
 export function readT3ProjectFile(
   environmentId: EnvironmentId,
   workspaceRoot: string,
+  signal?: AbortSignal,
 ): Promise<T3ProjectFile | null> {
-  return boundedProjectFileRead(readProjectFileQuery(environmentId, workspaceRoot));
+  const read = readProjectFileQuery(environmentId, workspaceRoot, signal);
+  // A caller's signal carries its own deadline; only draft creation needs the short bound.
+  return signal === undefined ? boundedProjectFileRead(read) : read;
 }

@@ -60,6 +60,7 @@ import * as FeedbackStore from "../../feedback/FeedbackStore.ts";
 import * as MilestoneHub from "../../milestones/MilestoneHub.ts";
 import * as TaskFolders from "../../workspace/TaskFolders.ts";
 import * as Workflows from "../../workflows/Workflows.ts";
+import * as HostResources from "../../resourceTelemetry/HostResources.ts";
 
 const StubServicesLive = Layer.mergeAll(
   McpProviderSessions.layer,
@@ -111,6 +112,7 @@ const StubServicesLive = Layer.mergeAll(
   MilestoneHub.layer,
   Layer.mock(TaskFolders.TaskFolders)({}),
   Layer.mock(Workflows.Workflows)({}),
+  Layer.mock(HostResources.HostResources)({}),
 );
 
 const threadId = ThreadId.make("thread-fork-islands-mcp");

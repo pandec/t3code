@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { beforeEach, expect, it } from "@effect/vitest";
 import {
   ProviderDriverKind,
@@ -32,6 +33,7 @@ import {
 
 const driver = ProviderDriverKind.make("claudeAgent");
 const projectionStoreLayerMemory = ProjectionStore.layer.pipe(
+  Layer.provide(NodeCrypto.layerDigest),
   Layer.provide(SqlitePersistence.layerMemory),
 );
 
@@ -94,6 +96,7 @@ it.effect("reuses gateway cooldown state and prunes removed probes", () =>
           },
         ],
         usageSource: { kind: "cliproxyapi", managementKey: "management-key" },
+        usageAccess: "allowed",
         config: {},
       });
       const gatewayRequests = yield* Ref.make(0);
@@ -162,6 +165,16 @@ it.effect("reuses gateway cooldown state and prunes removed probes", () =>
         expect(unresolved.refreshedInstanceIds).toEqual([]);
         expect(unresolved.failures[0]?.reason).toContain("management key or URL");
         expect(yield* Ref.get(gatewayRequests)).toBe(1);
+
+        // Without usage access the pool is never probed, and the reason names the grant.
+        yield* Ref.update(config, ({ usageAccess: _usageAccess, ...current }) => ({
+          ...current,
+          usageSource: { kind: "cliproxyapi", managementKey: "management-key" },
+        }));
+        const unasked = yield* refresh.refresh([target]);
+        expect(unasked.refreshedInstanceIds).toEqual([]);
+        expect(unasked.failures[0]?.reason).toContain("Allow usage access");
+        expect(yield* Ref.get(gatewayRequests)).toBe(1);
       }).pipe(Effect.provide(layer));
     }),
   ),
@@ -187,6 +200,7 @@ it.effect("reconciles usage-source transitions before refreshes and registry eve
         driver,
         environment,
         usageSource: { kind: "cliproxyapi", managementKey: "management-key" },
+        usageAccess: "allowed",
         config: {},
       };
       const config = yield* Ref.make<ProviderInstanceConfig>(gatewayConfig);
@@ -335,6 +349,7 @@ it.effect("drops a pool's snapshot and its late result when the gateway moves", 
         driver,
         environment: [{ name: "ANTHROPIC_BASE_URL", value: `${origin}/v1`, sensitive: false }],
         usageSource: { kind: "cliproxyapi", managementKey: "management-key" },
+        usageAccess: "allowed",
         config: {},
       });
       const config = yield* Ref.make(gatewayConfig("https://pool-a.example.test"));

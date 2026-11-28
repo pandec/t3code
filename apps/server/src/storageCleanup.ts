@@ -6,6 +6,7 @@ import {
   OrchestrationV2AppThreadJson,
   OrchestrationV2ProviderSessionJson,
   StorageCleanupReportEntry,
+  trimAsciiWhitespace,
 } from "@t3tools/contracts";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Schema from "effect/Schema";
@@ -52,6 +53,7 @@ import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
 import * as ProviderSessionManager from "./orchestration-v2/ProviderSessionManager.ts";
 import * as ProjectionStore from "./orchestration-v2/ProjectionStore.ts";
 import { checkpointRefForScopeOrdinal } from "./orchestration-v2/CheckpointService.ts";
+import * as PendingSettleScripts from "./orchestration-v2/PendingSettleScripts.ts";
 import { threadHasQueuedTurnStart } from "./orchestration-v2/ThreadSettlementService.ts";
 import { MAX_OVERDUE_ARM_MS } from "./orchestration-v2/UsageLimitRecoveryWorker.ts";
 import * as WorktreeBranchSync from "./orchestration-v2/WorktreeBranchSync.ts";
@@ -442,6 +444,7 @@ const make = Effect.gen(function* () {
   const gitWorkflow = yield* GitWorkflowService.GitWorkflowService;
   const reconcileBranch = yield* WorktreeBranchSync.makeReconcile;
   const terminals = yield* TerminalManager.TerminalManager;
+  const pendingSettleScripts = yield* PendingSettleScripts.PendingSettleScripts;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const taskFolders = yield* TaskFolders.TaskFolders;
@@ -916,8 +919,8 @@ const make = Effect.gen(function* () {
     // Detached HEAD exits 1; full refs avoid shortening when a tag shares the branch name.
     const head = yield* read(["symbolic-ref", "--quiet", "HEAD"], 1);
     if (head === null) return true;
-    const ref = head.exitCode === 0 ? head.stdout.trim() : "";
-    const name = ref.startsWith("refs/heads/") ? ref.slice("refs/heads/".length).trim() : null;
+    const ref = head.exitCode === 0 ? trimAsciiWhitespace(head.stdout) : "";
+    const name = ref.startsWith("refs/heads/") ? ref.slice("refs/heads/".length) : null;
     return name !== branch;
   });
 
@@ -1443,34 +1446,48 @@ const make = Effect.gen(function* () {
         }),
       ),
     );
+    // Aliases of one checkout are one owner group, across active and archived threads.
+    const canonicalKey = (worktreePath: string) =>
+      canonicalWorkspacePath(worktreePath).pipe(Effect.map(pathKey));
     const deletedRows = yield* sql<{ payload_json: string; workspaceRoot: string }>`
           SELECT t.payload_json, p.workspace_root AS "workspaceRoot"
           FROM orchestration_v2_projection_threads t
           JOIN projection_projects p ON p.project_id = t.project_id
           WHERE t.deleted_at IS NOT NULL
         `.pipe(NodeSqliteClient.readOnly);
-    const deletedThreads = (yield* Effect.forEach(deletedRows, (row) =>
-      decodeCleanupThread(row.payload_json).pipe(
-        Effect.map((thread) => ({ ...thread, workspaceRoot: row.workspaceRoot })),
+    // A deleted thread without a branch owns only a scratch folder; any other path is not its own.
+    const deletedThreads = yield* Effect.filter(
+      yield* Effect.forEach(deletedRows, (row) =>
+        decodeCleanupThread(row.payload_json).pipe(
+          Effect.map((thread) => ({ ...thread, workspaceRoot: row.workspaceRoot })),
+        ),
       ),
-    )).filter((thread) => thread.worktreePath !== null && thread.branch !== null);
+      (thread) =>
+        thread.worktreePath === null
+          ? Effect.succeed(false)
+          : thread.branch !== null
+            ? Effect.succeed(true)
+            : canonicalKey(thread.worktreePath).pipe(
+                Effect.map(
+                  (key) =>
+                    scratchRoot !== null && pathKey(path.dirname(key)) === pathKey(scratchRoot),
+                ),
+              ),
+    );
     const snapshot = yield* readThreads();
     const threadsById = new Map(snapshot.threads.map((thread) => [thread.id, thread]));
     // Failures are cached too, so one broken repository costs one fetch per sweep.
     const refreshedDefaultRefs = new Map<string, Map<string, Exit.Exit<void, GitCommandError>>>();
     const defaultBranches = new Map<string, string | null>();
-    // Aliases of one checkout are one owner group, across active and archived threads.
-    const groupKey = (worktreePath: string) =>
-      canonicalWorkspacePath(worktreePath).pipe(Effect.map(pathKey));
     const groups = new Map<string, OrchestrationV2ThreadShell[]>();
     for (const thread of snapshot.threads) {
       if (thread.worktreePath === null) continue;
-      const key = yield* groupKey(thread.worktreePath);
+      const key = yield* canonicalKey(thread.worktreePath);
       groups.set(key, [...(groups.get(key) ?? []), thread]);
     }
     const deletedByPath = new Map<string, typeof deletedThreads>();
     for (const thread of deletedThreads) {
-      const key = yield* groupKey(thread.worktreePath!);
+      const key = yield* canonicalKey(thread.worktreePath!);
       deletedByPath.set(key, [...(deletedByPath.get(key) ?? []), thread]);
     }
     const candidates = [
@@ -1628,6 +1645,8 @@ const make = Effect.gen(function* () {
         if (group.some((member) => member.branch !== thread.branch))
           return keep("a subagent thread's branch differs from this worktree's branch");
         if (yield* anyGuarded(hasTerminal)) return keep(waitForStop("open terminal"));
+        if (members.some((member) => pendingSettleScripts.has(member.id)))
+          return keep(waitForStop("settle script is queued"));
         if (yield* inUse(taskFolder === null ? pendingThreads : snapshot.threads, sessionCwds))
           return keep(waitForStop("worktree is in use by a session or a pending archive or move"));
         if (
@@ -1722,6 +1741,12 @@ const make = Effect.gen(function* () {
               samePath(yield* canonicalWorkspacePath(shell.worktreePath), worktreePath)
             )
               latestGroup.push(shell);
+          if (
+            (deleted ? [thread, ...latestGroup] : latestGroup).some((member) =>
+              pendingSettleScripts.has(member.id),
+            )
+          )
+            return waitForStop("settle script is queued");
           const latestOwner = worktreeOwner(deleted ? [thread, ...latestGroup] : latestGroup);
           const changed =
             latestGroup.length !== group.length ||
@@ -1936,7 +1961,7 @@ const make = Effect.gen(function* () {
               allowNonZeroExit: true,
             });
             if (projectHead.exitCode !== 0) return keep("project branch is unavailable");
-            defaultRef = projectHead.stdout.trim();
+            defaultRef = trimAsciiWhitespace(projectHead.stdout);
             branch = defaultRef.slice("refs/heads/".length);
           } else {
             const defaultBranchKey = `${repositoryCwd}\0${remote}`;
@@ -2111,7 +2136,7 @@ const make = Effect.gen(function* () {
                 // Git requires force for submodules; recursive checks above cannot make removal atomic.
                 force: submodules.force,
                 execute: git.execute,
-                run: (args) => cleanupGit(repository, [...args], "git worktree remove"),
+                run: (args, cwd) => cleanupGit(cwd, [...args], "git worktree remove"),
               }).pipe(Effect.tapError(() => noteLeftover(adminDir, entry)));
               return null;
             }).pipe(Effect.scoped);

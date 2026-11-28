@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useRoute, type RouteProp } from "@react-navigation/native";
 import { useState } from "react";
+import { useMessages } from "gt-react-native";
 import {
   EnvironmentId,
   ThreadId,
@@ -38,6 +39,7 @@ function firstRouteParam(value: string | string[] | undefined): string | null {
 }
 
 function useResolvedThreadSelection(params: ThreadSelectionRouteParams | undefined) {
+  const resolve = useMessages();
   const routeParams = params ?? {};
   const routeEnvironmentId = firstRouteParam(routeParams.environmentId);
   const routeThreadId = firstRouteParam(routeParams.threadId);
@@ -90,7 +92,7 @@ function useResolvedThreadSelection(params: ThreadSelectionRouteParams | undefin
     (selectedThreadRef !== null && selectedThreadDetail !== null
       ? presentThreadShellFromProjection(selectedThreadRef.environmentId, selectedThreadDetail)
       : pendingCreation !== null
-        ? pendingThreadCreationShell(pendingCreation.message)
+        ? pendingThreadCreationShell(pendingCreation.message, resolve)
         : null);
   const hiddenKeys = useAtomValue(environmentThreadShells.hiddenThreadKeysAtom);
   const hidingAnywhere = useAtomValue(environmentThreadShells.anyEnvironmentHidingAtom);

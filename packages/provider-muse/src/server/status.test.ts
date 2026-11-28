@@ -100,6 +100,8 @@ it.layer(NodeServices.layer)("Muse status", (it) => {
           undefined,
           undefined,
           async () => host,
+          undefined,
+          Effect.succeed(true),
         );
         expect(snapshot.status).toBe("ready");
         expect(snapshot.message).toBeUndefined();
@@ -150,6 +152,8 @@ it.layer(NodeServices.layer)("Muse status", (it) => {
           undefined,
           undefined,
           async () => makeHost(metaCatalog),
+          undefined,
+          Effect.succeed(true),
         );
         expect(snapshot.usageLimits?.windows).toEqual([
           { id: "weekly", kind: "weekly", label: "Weekly", usedPercent: 18 },
@@ -157,6 +161,30 @@ it.layer(NodeServices.layer)("Muse status", (it) => {
         const fs = yield* FileSystem.FileSystem;
         const pokeArgs = yield* fs.readFileString(binaryPath.replace(/muse(\.cmd)?$/, "poked"));
         expect(pokeArgs).toContain("--no-session-log");
+      }),
+    ),
+  );
+
+  it.effect("neither reads nor pokes usage until usage access is allowed", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const binaryPath = yield* fakeCli(`
+          const fs = await import("node:fs");
+          const args = process.argv.slice(2);
+          if (args[0] === "usage" || args[0] === "exec") {
+            fs.appendFileSync(new URL("./usage-reads", import.meta.url), args[0] + "\\n");
+          }
+          process.stdout.write("muse 1.0.3-R2198.1\\n");
+        `);
+        const snapshot = yield* checkMuseProviderStatus(
+          settings({ enabled: true, binaryPath }),
+          undefined,
+          undefined,
+          async () => makeHost(metaCatalog),
+        );
+        expect(snapshot.usageLimits?.needsUsageAccess).toBe(true);
+        const fs = yield* FileSystem.FileSystem;
+        expect(yield* fs.exists(binaryPath.replace(/muse(\.cmd)?$/, "usage-reads"))).toBe(false);
       }),
     ),
   );
@@ -182,6 +210,7 @@ it.layer(NodeServices.layer)("Muse status", (it) => {
           undefined,
           async () => makeHost(metaCatalog),
           pokeNotBeforeMs,
+          Effect.succeed(true),
         );
         const fs = yield* FileSystem.FileSystem;
         const pokeCount = fs

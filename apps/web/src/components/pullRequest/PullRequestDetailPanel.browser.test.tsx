@@ -6,7 +6,6 @@ import {
   type PullRequestDetailView,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
-import type { ComponentProps } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import { useRightPanelStore } from "~/rightPanelStore";
@@ -118,41 +117,12 @@ vi.mock(import("~/state/usePullRequestStack"), async (original) => ({
     refresh,
   })) as never,
 }));
-// Action and scroll tests use stand-ins; activity tests render the real Summary.
-vi.mock(import("./PullRequestSummaryTab"), async (original) => {
-  const actual = await original();
-  return {
-    ...actual,
-    PullRequestSummaryTab: ((props: ComponentProps<typeof actual.PullRequestSummaryTab>) => {
-      if (activityDetail !== null) return <actual.PullRequestSummaryTab {...props} />;
-      const { onFixFinding, scrollerRef } = props;
-      return (
-        <div ref={scrollerRef} data-testid="summary-scroller" className="h-full overflow-y-auto">
-          <button
-            type="button"
-            onClick={() =>
-              onFixFinding?.({
-                kind: "check",
-                check: {
-                  name: "Unit tests",
-                  status: "failure",
-                  description: "Test failed",
-                  url: null,
-                },
-              })
-            }
-          >
-            Fix check
-          </button>
-          <div data-testid="nested-scroller" className="h-40 overflow-y-auto">
-            <div className="h-[2000px]" />
-          </div>
-          <div className="h-[3000px]" />
-        </div>
-      );
-    }) as never,
-  };
-});
+// Loading the real Summary inside a mock factory deadlocks the module graph, so stub it whole.
+vi.mock(import("./PullRequestSummaryTab"), () => ({
+  PullRequestSummaryTab: (() => <div data-testid="summary-scroller" />) as never,
+  PullRequestMetaRow: (() => null) as never,
+  PullRequestSection: (() => null) as never,
+}));
 // The Code tab waits for the diff worker pool, and a cold pool starts real Shiki workers that
 // a loaded runner can keep past Pierre's 10s startup limit. These tests are about the panel,
 // so the pool falls back to main-thread highlighting at once.

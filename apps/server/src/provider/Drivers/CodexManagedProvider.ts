@@ -247,6 +247,7 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
     onUsageLimits: (update) => snapshot.applyUsageLimits(update),
     models,
     resolveRuntime: runtime.resolve,
+    t3Paths: { baseDir: host.paths.baseDir, stateDir: host.paths.stateDir },
   }).pipe(
     Effect.mapError(
       (cause) =>

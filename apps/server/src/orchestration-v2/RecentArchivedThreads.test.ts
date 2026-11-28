@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
   EventId,
@@ -15,7 +16,7 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 import * as RecentArchivedThreads from "./RecentArchivedThreads.ts";
 
 const TestLayer = RecentArchivedThreads.layer.pipe(
-  Layer.provideMerge(ProjectionStore.layer),
+  Layer.provideMerge(ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest))),
   Layer.provideMerge(SqlitePersistence.layerMemory),
 );
 
