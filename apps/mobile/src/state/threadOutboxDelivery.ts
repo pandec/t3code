@@ -1289,7 +1289,7 @@ export function createThreadOutboxDelivery(): {
           : { worktreeRepositories: workspace.repositories }),
         worktreeBranchName: buildTemporaryWorktreeBranchName(randomHex),
         customGroupId: defaultThreadGroupId(
-          resolveProjectSettings(serverConfig.settings, creation.projectId).settings,
+          resolveProjectSettings(currentConfig.settings, creation.projectId).settings,
           mergeThreadGroups(
             ...[...appAtomRegistry.get(environmentServerConfigsAtom).values()].map(
               (config) => config.settings.threadGroups,

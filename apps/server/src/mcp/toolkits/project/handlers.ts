@@ -508,8 +508,8 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           ...(input.groupId !== undefined
             ? { customGroupId: input.groupId }
             : projectSettings === undefined ||
-                input.delegatedFrom !== undefined ||
-                input.workflowRun !== undefined
+                (linkOrigin !== undefined &&
+                  (input.delegatedFrom !== undefined || input.workflowRun !== undefined))
               ? {}
               : { customGroupId: defaultThreadGroupId(projectSettings) }),
           // A blank message is no message: clients that fill every optional field send "".
