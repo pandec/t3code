@@ -141,7 +141,12 @@ export interface UsageView {
    * until then the last window answered for the same selection and grouping.
    * Null while nothing has answered and something still could.
    */
-  readonly shown: { readonly window: UsageSummaryInput; readonly merged: MergedUsage } | null;
+  readonly shown: {
+    readonly window: UsageSummaryInput;
+    readonly merged: MergedUsage;
+    /** The visible environments behind `merged`, so a model's detail merges the same data. */
+    readonly environments: readonly EnvironmentUsageStatus[];
+  } | null;
   /**
    * The selected environments with hidden providers' buckets and sources
    * removed, for any further merge (a model's detail) that must match `merged`.
@@ -357,6 +362,7 @@ export function useUsage(
     setLastAnswered({
       window: input,
       merged,
+      environments: visibleEnvironments,
       selection: selectedEnvironmentIds,
       hidden: hiddenProviders,
       attribution,
@@ -370,9 +376,8 @@ export function useUsage(
     lastAnswered.attribution === attribution
       ? lastAnswered
       : null;
-  const shown = answered
-    ? { window: input, merged }
-    : (kept ?? (progress.isPending ? null : { window: input, merged }));
+  const fresh = { window: input, merged, environments: visibleEnvironments };
+  const shown = answered ? fresh : (kept ?? (progress.isPending ? null : fresh));
 
   return {
     merged,

@@ -61,6 +61,10 @@ import * as MilestoneHub from "../../milestones/MilestoneHub.ts";
 import * as TaskFolders from "../../workspace/TaskFolders.ts";
 import * as Workflows from "../../workflows/Workflows.ts";
 import * as HostResources from "../../resourceTelemetry/HostResources.ts";
+import * as HandoffImport from "../../peer/handoff/HandoffImport.ts";
+import * as ThreadHandoff from "../../peer/handoff/ThreadHandoff.ts";
+import * as ThreadImportService from "../../orchestration-v2/ThreadImportService.ts";
+import * as ThreadViewers from "../../orchestration-v2/ThreadViewers.ts";
 
 const StubServicesLive = Layer.mergeAll(
   McpProviderSessions.layer,
@@ -113,6 +117,10 @@ const StubServicesLive = Layer.mergeAll(
   Layer.mock(TaskFolders.TaskFolders)({}),
   Layer.mock(Workflows.Workflows)({}),
   Layer.mock(HostResources.HostResources)({}),
+  Layer.mock(HandoffImport.HandoffImport)({}),
+  Layer.mock(ThreadHandoff.ThreadHandoff)({}),
+  Layer.mock(ThreadImportService.ThreadImportService)({}),
+  ThreadViewers.layer,
 );
 
 const threadId = ThreadId.make("thread-fork-islands-mcp");

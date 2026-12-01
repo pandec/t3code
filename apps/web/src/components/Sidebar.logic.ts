@@ -1,10 +1,11 @@
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { threadKey as threadEntityKey } from "@t3tools/client-runtime/state/entities";
 import {
   resolveThreadConnectionStatus,
   resolveThreadWorkingStartedAt,
 } from "@t3tools/client-runtime/state/models";
-import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
+import { isShownUnderParent, movedThreadCopyKeys } from "@t3tools/client-runtime/state/threads";
 import { threadPullRequestSearchTerms } from "@t3tools/shared/threadPullRequests";
 import { backgroundWorkLiveness } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as React from "react";
@@ -830,11 +831,26 @@ export async function deleteSelectedThreadEntries<
  * `delegatedUnderParent` holds the tasks linked environments run for a thread
  * the sidebar lists, by thread key; they show under that thread, as subagents do.
  */
-export function filterSidebarV2VisibleThreads<
-  T extends Pick<SidebarThreadSummary, "archivedAt" | "environmentId" | "id" | "lineage"> & {
-    projectId: string;
-  },
->(
+type SidebarV2ListableThread = Pick<
+  SidebarThreadSummary,
+  "archivedAt" | "environmentId" | "id" | "lineage"
+> & {
+  projectId: string;
+  handoff?: SidebarThreadSummary["handoff"];
+};
+
+export function filterSidebarV2VisibleThreads<T extends SidebarV2ListableThread>(
+  threads: readonly T[],
+  scopedProjectKeys: ReadonlySet<string> | null,
+  delegatedUnderParent: ReadonlySet<string>,
+): T[] {
+  return withoutMovedThreadCopies(
+    filterSidebarV2ListedThreads(threads, scopedProjectKeys, delegatedUnderParent),
+  );
+}
+
+/** Fork: the listing without moved-copy suppression, for callers that filter further first. */
+export function filterSidebarV2ListedThreads<T extends SidebarV2ListableThread>(
   threads: readonly T[],
   scopedProjectKeys: ReadonlySet<string> | null,
   delegatedUnderParent: ReadonlySet<string>,
@@ -849,6 +865,24 @@ export function filterSidebarV2VisibleThreads<
       ) &&
       (scopedProjectKeys === null ||
         scopedProjectKeys.has(`${thread.environmentId}:${thread.projectId}`)),
+  );
+}
+
+/**
+ * Only a continuation the list shows hides its source; otherwise both would vanish. Run it after
+ * every filter that can hide the continuation.
+ */
+export function withoutMovedThreadCopies<
+  T extends Pick<SidebarThreadSummary, "environmentId" | "id"> & {
+    handoff?: SidebarThreadSummary["handoff"];
+  },
+>(threads: readonly T[]): T[] {
+  const movedCopies = movedThreadCopyKeys(threads);
+  return threads.filter(
+    (thread) =>
+      !movedCopies.has(
+        threadEntityKey({ environmentId: thread.environmentId, threadId: thread.id }),
+      ),
   );
 }
 
@@ -896,6 +930,7 @@ type ThreadStatusInput = Pick<
   | "latestRun"
   | "runtime"
   | "connectionPhase"
+  | "remoteWorking"
 > & {
   lastVisitedAt?: string | null | undefined;
   pendingBackgroundTasks?: SidebarThreadSummary["pendingBackgroundTasks"] | undefined;
@@ -1209,6 +1244,7 @@ type SidebarThreadStatusInput = Pick<
   | "pendingGuestMessageCount"
   | "runtime"
   | "connectionPhase"
+  | "remoteWorking"
 > & {
   pendingBackgroundTasks?: SidebarThreadSummary["pendingBackgroundTasks"] | undefined;
   blockedOnThreadWait?: boolean | undefined;
@@ -1246,6 +1282,7 @@ export function resolveSidebarThreadStatus(thread: SidebarThreadStatusInput): Si
   if (thread.runtime?.status === "failed") {
     return thread.runtime.lastErrorClass === "usage_limit" ? "limited" : "failed";
   }
+  if (thread.remoteWorking) return "working";
   // Fork: a command left running (a test run, a dev server) does not park the
   // runtime at idle, but the row still reads as Monitoring until it exits.
   return liveness ?? "ready";
@@ -1557,6 +1594,15 @@ export function resolveThreadStatusPill(input: {
       colorClass: "text-violet-600 dark:text-violet-300/90",
       dotClass: "bg-violet-500 dark:bg-violet-300/90",
       pulse: false,
+    };
+  }
+
+  if (thread.remoteWorking) {
+    return {
+      label: msg("Working"),
+      colorClass: "text-sky-600 dark:text-sky-300/80",
+      dotClass: "bg-sky-500 dark:bg-sky-300/80",
+      pulse: true,
     };
   }
 

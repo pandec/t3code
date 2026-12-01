@@ -19,14 +19,17 @@ import * as TestClock from "effect/testing/TestClock";
 import {
   activeShellRowsForSubscriber,
   bufferShellLiveStream,
+  coalesceShellApplicationEvents,
   composeShellStreamWithEnrichment,
   dedupeShellEnrichment,
   omitIdleSubagentShells,
   omitOlderSettledShells,
   shellStreamItemFromEnrichmentRefresh,
+  shellStreamItemFromThreadShell,
   shellStreamItemsFromInitialSnapshot,
   shouldPublishShellApplicationEvent,
   skipUnchangedThreadShells,
+  toShellApplicationEvent,
 } from "./ShellStream.ts";
 
 const emptyShellSnapshot = {
@@ -707,6 +710,47 @@ describe("skipUnchangedThreadShells", () => {
         updated(1, shell("a")),
         { kind: "thread.removed", sequence: 2, location: "active", threadId: ThreadId.make("a") },
         updated(3, shell("a")),
+      ]);
+      expect(sent).toEqual([1, 2, 3]);
+    }),
+  );
+
+  const projected = (events: ReadonlyArray<readonly [number, string]>) =>
+    coalesceShellApplicationEvents(
+      events.map(([sequence, type]) =>
+        toShellApplicationEvent({
+          sequence,
+          event: { threadId: ThreadId.make("a"), type },
+        } as ApplicationStoredEvent),
+      ),
+    ).map((stored) =>
+      "event" in stored
+        ? shellStreamItemFromThreadShell({ stored, shell: shell("a", { pinnedAt: null }) })
+        : updated(stored.sequence, shell("a")),
+    );
+
+  it.effect(
+    "sends a repeated no-op unpin acknowledgement coalesced with later transcript chatter",
+    () =>
+      Effect.gen(function* () {
+        const sent = yield* run([
+          ...projected([[1, "turn-item.updated"]]),
+          ...projected([
+            [2, "thread.unpinned"],
+            [3, "turn-item.updated"],
+          ]),
+          ...projected([[4, "turn-item.updated"]]),
+        ]);
+        expect(sent).toEqual([1, 3]);
+      }),
+  );
+
+  it.effect("sends repeated no-op active-mark and custom-group acknowledgements", () =>
+    Effect.gen(function* () {
+      const sent = yield* run([
+        ...projected([[1, "turn-item.updated"]]),
+        ...projected([[2, "thread.active-mark-set"]]),
+        ...projected([[3, "thread.custom-group-set"]]),
       ]);
       expect(sent).toEqual([1, 2, 3]);
     }),

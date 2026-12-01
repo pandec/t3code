@@ -5,7 +5,6 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { ClaudeDriver } from "./Drivers/ClaudeDriver.ts";
 import { CodexDriver } from "./Drivers/CodexDriver.ts";
-import { GrokDriver } from "@t3tools/provider-grok/server";
 import { OpenCodeDriver } from "@t3tools/provider-opencode/server";
 import { withExpandedProviderBinaryPath } from "@t3tools/provider-core/server/binaryPath";
 
@@ -14,7 +13,6 @@ const defaultConfigFactories: ReadonlyArray<
 > = [
   ["Codex", CodexDriver.defaultConfig],
   ["Claude", ClaudeDriver.defaultConfig],
-  ["Grok", GrokDriver.defaultConfig],
   ["OpenCode", OpenCodeDriver.defaultConfig],
 ];
 

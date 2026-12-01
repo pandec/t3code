@@ -2,6 +2,8 @@ import type { ThreadGroup } from "@t3tools/contracts";
 import { threadGroupId, threadGroupSections } from "@t3tools/shared/threadGroups";
 import { backgroundWorkLiveness } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { msg } from "gt-react-native";
+import { threadKey } from "@t3tools/client-runtime/state/entities";
+import { movedThreadCopyKeys } from "@t3tools/client-runtime/state/threads";
 import {
   canSnooze,
   effectiveSnoozed,
@@ -17,7 +19,10 @@ import {
   type SnoozePreset,
 } from "@t3tools/client-runtime/state/thread-settled";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { resolveThreadConnectionStatus } from "@t3tools/client-runtime/state/models";
+import {
+  resolveThreadConnectionStatus,
+  resolveThreadProviderStack,
+} from "@t3tools/client-runtime/state/models";
 import {
   threadSearchMatchKey,
   threadSearchSubject,
@@ -41,6 +46,7 @@ import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
 import type { MenuAction } from "@react-native-menu/menu";
 
 import { threadGroupFold } from "../../state/thread-shelf-expansion";
+import type { ThreadListProvider } from "../../state/thread-list-environments";
 import type { ThreadMoveAvailability } from "./threadOrder";
 
 import { relativeTime } from "../../lib/time";
@@ -54,6 +60,19 @@ import {
 } from "./threadOrder";
 
 export const threadListInboxReturns = createInboxReturnTracker();
+
+export function resolveThreadListV2ProviderStack(
+  thread: Pick<EnvironmentThreadShell, "providerInstanceHistory" | "modelSelection" | "runtime">,
+  providers: ReadonlyArray<ThreadListProvider> | undefined,
+): ReadonlyArray<ThreadListProvider> {
+  if (providers === undefined) return [];
+  const stack = resolveThreadProviderStack(thread).flatMap((instanceId) => {
+    const provider = providers.find((candidate) => candidate.instanceId === instanceId);
+    return provider === undefined ? [] : [provider];
+  });
+  const currentInstanceId = thread.runtime?.providerInstanceId ?? thread.modelSelection.instanceId;
+  return stack.at(-1)?.instanceId === currentInstanceId ? stack : [];
+}
 
 /**
  * Thread List v2 status, ported from the web sidebar v2. Ready is the unlabeled resting state.
@@ -93,6 +112,30 @@ export function resolveThreadListV2SnoozePresets(
   return input.secondary === "snooze"
     ? resolveSnoozePresets(new Date(input.now), presetOptions(input.presets), resolve)
     : [];
+}
+
+export function resolveThreadListV2SnoozePresetsByEnvironment(
+  presetsByEnvironment: ReadonlyMap<EnvironmentId, ReadonlyArray<SnoozePresetSetting> | undefined>,
+  now: string,
+  resolve: MessageResolver,
+  // Keep the memo keyed to the catalog even if its resolver retains its identity.
+  _locale: string,
+): ReadonlyMap<EnvironmentId, ReadonlyArray<SnoozePreset>> {
+  const bySettings = new Map<
+    ReadonlyArray<SnoozePresetSetting> | undefined,
+    ReadonlyArray<SnoozePreset>
+  >();
+  const date = new Date(now);
+  return new Map(
+    Array.from(presetsByEnvironment, ([environmentId, settings]) => {
+      let presets = bySettings.get(settings);
+      if (!presets) {
+        presets = resolveSnoozePresets(date, presetOptions(settings), resolve);
+        bySettings.set(settings, presets);
+      }
+      return [environmentId, presets];
+    }),
+  );
 }
 
 function presetOptions(presets: ReadonlyArray<SnoozePresetSetting> | undefined) {
@@ -284,6 +327,7 @@ export function resolveThreadListV2Status(
     | "runtime"
     | "blockedOnThreadWait"
     | "connectionPhase"
+    | "remoteWorking"
   > & {
     readonly pendingBackgroundTasks?: EnvironmentThreadShell["pendingBackgroundTasks"] | undefined;
   },
@@ -316,6 +360,7 @@ export function resolveThreadListV2Status(
   if (thread.runtime?.status === "failed") {
     return thread.runtime.lastErrorClass === "usage_limit" ? "limited" : "failed";
   }
+  if (thread.remoteWorking) return "working";
   // Fork: a command left running (a test run, a dev server) does not park the
   // runtime at idle, but the row still reads as Monitoring until it exits.
   return liveness ?? "ready";
@@ -954,13 +999,24 @@ export function buildThreadListV2Items(input: {
   const snoozed: EnvironmentThreadShell[] = [];
   let nextSnoozeWakeAt: string | null = null;
   const queuedThreadKeys = input.queuedThreadKeys?.size ? input.queuedThreadKeys : undefined;
-  const listedThreads = input.threads.filter(
+  const filteredThreads = input.threads.filter(
     (thread) =>
       thread.archivedAt === null &&
       isListedThreadLineage(thread.lineage) &&
       (input.environmentId === null || thread.environmentId === input.environmentId) &&
       (projectKeys === null || projectKeys.has(`${thread.environmentId}:${thread.projectId}`)),
   );
+  // Only a continuation this list shows hides its moved copy; otherwise both would vanish.
+  const movedCopies = movedThreadCopyKeys(filteredThreads);
+  const listedThreads =
+    movedCopies.size === 0
+      ? filteredThreads
+      : filteredThreads.filter(
+          (thread) =>
+            !movedCopies.has(
+              threadKey({ environmentId: thread.environmentId, threadId: thread.id }),
+            ),
+        );
   // The same matches as the command palette, typo fallback included. Only
   // listed threads are ranked: a hidden exact match must not turn typos off.
   const rankedMatches =

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { Atom } from "effect/reactivity";
 import {
   ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
+  formatComposerContextReference,
   restoreAttachmentOnlyBootstrapPrompt,
 } from "@t3tools/shared/composerContextReferences";
 import {
@@ -13,6 +14,7 @@ import {
   ProviderInstanceId,
   RunId,
   type ChatAttachment,
+  type ComposerContextRecord,
   type OrchestrationMessageContext,
 } from "@t3tools/contracts";
 
@@ -98,6 +100,14 @@ const image = (id: string): ChatAttachment => ({
   sizeBytes: 10,
 });
 
+const file = (id: string): ChatAttachment => ({
+  type: "file",
+  id: ChatAttachmentId.make(id),
+  name: `${id}.txt`,
+  mimeType: "text/plain",
+  sizeBytes: 10,
+});
+
 function edit(attachments: ReadonlyArray<ChatAttachment>): QueuedRunEdit {
   return {
     runId: RunId.make("run-1"),
@@ -107,20 +117,21 @@ function edit(attachments: ReadonlyArray<ChatAttachment>): QueuedRunEdit {
   };
 }
 
-function context(attachmentIds: ReadonlyArray<string>): OrchestrationMessageContext {
-  return {
+function record(attachment: ChatAttachment, index: number): ComposerContextRecord {
+  const binding = {
     version: 1,
-    records: attachmentIds.map((attachmentId, index) => ({
-      version: 1,
-      kind: "image",
-      contextId: ComposerContextId.make(`ctx-${index}`),
-      label: `${attachmentId}.png`,
-      attachmentId,
-      name: `${attachmentId}.png`,
-      mimeType: "image/png",
-      sizeBytes: 10,
-    })),
-  };
+    contextId: ComposerContextId.make(`ctx-${index}`),
+    label: attachment.name,
+    attachmentId: attachment.id,
+    name: attachment.name,
+    mimeType: attachment.mimeType,
+    sizeBytes: attachment.sizeBytes,
+  } as const;
+  return attachment.type === "image" ? { ...binding, kind: "image" } : { ...binding, kind: "file" };
+}
+
+function context(attachmentIds: ReadonlyArray<string>): OrchestrationMessageContext {
+  return { version: 1, records: attachmentIds.map((id, index) => record(image(id), index)) };
 }
 
 function queuedRuns(runId: RunId) {
@@ -177,6 +188,28 @@ describe("resolveQueuedEditPayload", () => {
     expect(payload.attachments.map((attachment) => attachment.id)).toEqual(["kept"]);
     expect(payload.context?.records).toEqual([expect.objectContaining({ attachmentId: "kept" })]);
   });
+
+  it("drops a server file whose chip left the text, and keeps an image as a draft does", () => {
+    const attachments = [file("gone"), file("kept"), image("photo"), file("unchipped")];
+    const records = attachments.map(record);
+    const [gone, kept, photo] = records;
+    const payload = resolveQueuedEditPayload({
+      edit: {
+        ...edit(attachments),
+        originalText: [gone!, kept!, photo!].map(formatComposerContextReference).join(" "),
+        context: { version: 1, records },
+      },
+      draftContext: { version: 1, records: [kept!] },
+      draftAttachments: [],
+      uploaded: [],
+    });
+
+    expect(payload.attachments.map((attachment) => attachment.id)).toEqual([
+      "kept",
+      "photo",
+      "unchipped",
+    ]);
+  });
 });
 
 describe("rebindQueuedEditContext", () => {
@@ -216,6 +249,53 @@ describe("beginQueuedRunEdit", () => {
       expect(appAtomRegistry.get(threadComposerErrorsAtom)[threadKey]?.message).toBeUndefined();
     },
   );
+
+  it("drops the chip of a saved attachment it could not download", async () => {
+    const threadKey = "env-exit:thread-recover-chips";
+    const runId = RunId.make("run-1");
+    const runs = queuedRuns(runId);
+    const withChip = context(["kept"]);
+    const chip = formatComposerContextReference(withChip.records[0]!);
+    beginQueuedRunEdit(
+      threadKey,
+      { ...edit([image("kept")]), originalText: `look ${chip}`, context: withChip },
+      runs,
+    );
+    setComposerDraftText(queuedEditDraftKey(threadKey, runId), `look closer ${chip}`);
+    const notice = nextComposerError(threadKey);
+
+    appAtomRegistry.set(runs, [{ id: runId, status: "running" }]);
+    await notice;
+
+    const recovered = getComposerDraftSnapshot(threadKey);
+    expect(recovered.text).toContain("look closer");
+    expect(recovered.text).not.toContain(chip);
+    expect(recovered.context).toBeUndefined();
+  });
+
+  it("does not bring back a saved file whose chip the edit removed", async () => {
+    const threadKey = "env-exit:thread-unchipped-file";
+    const runId = RunId.make("run-1");
+    const runs = queuedRuns(runId);
+    const gone = record(file("gone"), 0);
+    beginQueuedRunEdit(
+      threadKey,
+      {
+        ...edit([file("gone")]),
+        originalText: `see ${formatComposerContextReference(gone)}`,
+        context: { version: 1, records: [gone] },
+      },
+      runs,
+    );
+    setComposerDraftText(queuedEditDraftKey(threadKey, runId), "see nothing");
+    const notice = nextComposerError(threadKey);
+
+    appAtomRegistry.set(runs, [{ id: runId, status: "running" }]);
+
+    expect(await notice).toBe(
+      "That message is no longer queued. Your edit is back in the composer.",
+    );
+  });
 
   it("appends a changed edit to an occupied draft and stages its model, without the composer mounted", async () => {
     const threadKey = "env-exit:thread-exit";
@@ -280,6 +360,29 @@ describe("beginQueuedRunEdit", () => {
     expect(appAtomRegistry.get(threadComposerErrorsAtom)[threadKey]?.message).toBe(
       "That message is no longer queued, so the edit was discarded.",
     );
+  });
+
+  it("removes a server attachment's chip from the edit text along with its thumbnail", () => {
+    const threadKey = "env-exit:thread-removed-chip";
+    const runId = RunId.make("run-1");
+    const runs = queuedRuns(runId);
+    const withChips = context(["kept", "gone"]);
+    const [keptRecord, goneRecord] = withChips.records;
+    const originalText = `look ${formatComposerContextReference(keptRecord!)} and ${formatComposerContextReference(goneRecord!)}`;
+    beginQueuedRunEdit(
+      threadKey,
+      { ...edit([image("kept"), image("gone")]), originalText, context: withChips },
+      runs,
+    );
+
+    removeQueuedRunEditAttachment(threadKey, "gone");
+
+    const draft = getComposerDraftSnapshot(queuedEditDraftKey(threadKey, runId));
+    expect(draft.text).toContain(formatComposerContextReference(keptRecord!));
+    expect(draft.text).not.toContain(formatComposerContextReference(goneRecord!));
+    expect(draft.context?.records.map((record) => record.contextId)).toEqual([
+      keptRecord!.contextId,
+    ]);
   });
 
   it("closes an untouched edit silently", () => {

@@ -37,6 +37,7 @@ Ask Codex to create a worktree and switch this thread to it (`switch_worktree`).
 - **Fold sections**: **Pinned** and **Active** fold to a thread count; each device remembers the fold state and keeps the open thread visible. On web and desktop, unsent drafts get their own foldable **Drafts** section at the top.
 - **Undo** (web/desktop): Unpinning, settling, snoozing, archiving, or discarding a draft shows a 5-second **Undo** toast (`mod+z`). Undo also restores a snooze that settling cleared, but a thread snoozed **Until it's done** stays awake, because settling stopped its work. With **Archive confirmation** on, every archive path (menus, command palette, shortcut) asks first.
 - **Return to previous thread** (web/desktop): Snoozing or archiving the open thread yourself takes you to the thread you viewed before it (the one `Ctrl+Tab` opens on desktop). Turn this off with **Return to previous thread** in **Settings → Extras**.
+- **Row layout** (web/desktop): Arrange what each thread card shows in **Settings → Appearance → Sidebar row layout**. Until you save a layout, the **Compact thread cards** and **Provider icon** choices in **Settings → Extras** pick the default; **Hover** shows a placed provider icon only while you hover the row.
 - **Titles**: Choose **Regenerate title** from a thread's menu, or customize title style in **Settings → Threads → Text generation → Thread title instructions** (global or per-project).
 
 ### Working section (beta)

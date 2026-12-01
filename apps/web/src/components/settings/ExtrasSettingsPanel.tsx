@@ -658,7 +658,7 @@ function SidebarExtrasSection() {
       />
       <SettingsRow
         title="Thread provider icon"
-        description="Choose whether thread rows show their provider only on hover, at all times, or never."
+        description="Show a thread's provider icon at all times or only on hover. Never hides it in the default row layout; a saved Sidebar row layout (Appearance) decides placement."
         resetAction={
           settings.sidebarThreadProviderIconVisibility !==
           DEFAULT_UNIFIED_SETTINGS.sidebarThreadProviderIconVisibility ? (
@@ -754,7 +754,7 @@ function SidebarExtrasSection() {
 
       <SettingsRow
         title="Compact thread cards"
-        description="Show active threads in two lines: the branch line is hidden and its metadata moves beside the title."
+        description="Default thread cards to two lines, with row details beside the title. A saved Sidebar row layout (Appearance) takes precedence."
         resetAction={
           settings.sidebarV2CompactCards !== DEFAULT_UNIFIED_SETTINGS.sidebarV2CompactCards ? (
             <SettingResetButton

@@ -486,14 +486,14 @@ describe("EnvironmentProviderSettings routing", () => {
   it("drops a reset's pending envelope once its row is gone", async () => {
     await setup();
     state.confirm.mockResolvedValue(true);
-    const grokId = ProviderInstanceId.make("grok");
-    const grok = ProviderDriverKind.make("grok");
+    const kiroId = ProviderInstanceId.make("kiro");
+    const kiro = ProviderDriverKind.make("kiro");
     state.settings = {
       ...DEFAULT_UNIFIED_SETTINGS,
-      providerInstances: { [grokId]: { driver: grok, enabled: true, displayName: "Old" } },
+      providerInstances: { [kiroId]: { driver: kiro, enabled: true, displayName: "Old" } },
     };
-    await using screen = await render(panel({ targetInstanceId: grokId }));
-    await userEvent.click(button("Reset Grok provider settings to default"));
+    await using screen = await render(panel({ targetInstanceId: kiroId }));
+    await userEvent.click(button("Reset Kiro provider settings to default"));
 
     // The reset echoes: the default-off slot is hidden, so no card acknowledges it.
     state.settings = DEFAULT_UNIFIED_SETTINGS;
@@ -504,16 +504,16 @@ describe("EnvironmentProviderSettings routing", () => {
     state.settings = {
       ...DEFAULT_UNIFIED_SETTINGS,
       providerInstances: {
-        [grokId]: { driver: grok, enabled: true, config: { binaryPath: "/opt/grok" } },
+        [kiroId]: { driver: kiro, enabled: true, config: { binaryPath: "/opt/kiro" } },
       },
     };
     await screen.rerender(panel());
-    await commitDisplayName(screen.container, grokId, "Grok");
+    await commitDisplayName(screen.container, kiroId, "Kiro");
     expect(lastUpsertedInstance()).toEqual({
-      driver: grok,
+      driver: kiro,
       enabled: true,
-      displayName: "Grok",
-      config: { binaryPath: "/opt/grok" },
+      displayName: "Kiro",
+      config: { binaryPath: "/opt/kiro" },
     });
   });
 

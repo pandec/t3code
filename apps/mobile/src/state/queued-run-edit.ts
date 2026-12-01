@@ -11,13 +11,16 @@ import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts";
 import * as Equal from "effect/Equal";
 import { useAtomValue } from "@effect/atom-react";
 import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
-import { stripAttachmentOnlyBootstrapPrompt } from "@t3tools/shared/composerContextReferences";
+import {
+  replaceComposerContextReferences,
+  stripAttachmentOnlyBootstrapPrompt,
+} from "@t3tools/shared/composerContextReferences";
 import {
   makeQueuedRunEditStore,
   type QueuedRunsAtom,
 } from "@t3tools/client-runtime/queued-run-edit";
 
-import { uploadedComposerContext } from "../lib/composerContext";
+import { referencedComposerContext, uploadedComposerContext } from "../lib/composerContext";
 import { downloadServerAttachmentToDraft } from "../lib/composerContextClipboard";
 import { uuidv4 } from "../lib/uuid";
 import { appAtomRegistry } from "./atom-registry";
@@ -44,6 +47,7 @@ export interface QueuedRunEdit {
   readonly runId: RunId;
   readonly messageId: MessageId;
   readonly originalText: string;
+  /** Includes files whose chips the user deleted; read `keptQueuedEditAttachments` instead. */
   readonly existingAttachments: ReadonlyArray<ChatAttachment>;
   readonly context?: OrchestrationMessageContext;
   readonly inputOrigin?: MessageInputOrigin;
@@ -61,6 +65,15 @@ export const queuedRunEditsAtom = queuedRunEdits.atom;
 export { queuedEditDraftKey } from "./queued-edit-draft-key";
 
 export const getQueuedRunEdit = queuedRunEdits.get;
+
+/** A paste into an edit reuses these instead of copying them, so a failed copy cannot lose one. */
+export function queuedEditAttachmentIds(draftKey: string): ReadonlySet<string> {
+  for (const [threadKey, edit] of Object.entries(appAtomRegistry.get(queuedRunEdits.atom))) {
+    if (queuedEditDraftKey(threadKey, edit.runId) === draftKey)
+      return new Set(edit.existingAttachments.map((attachment) => attachment.id));
+  }
+  return new Set();
+}
 
 export const isQueuedRunEditSaving = (threadKey: string): boolean =>
   appAtomRegistry.get(queuedRunEdits.savingAtom)[threadKey] === true;
@@ -105,20 +118,38 @@ export function rebindQueuedEditContext(
 
 /**
  * Fork: a changed edit is appended to the thread's draft even when that draft
- * has other work, with its saved attachments downloaded back, its context and
+ * has other work, with its kept saved attachments downloaded back, its context and
  * input origin kept, and its edited or run model staged on the thread.
  */
 function restoreQueuedRunEdit(
   threadKey: string,
   edit: QueuedRunEdit,
   editDraft: ReturnType<typeof getComposerDraftSnapshot>,
+  kept: ReadonlyArray<ChatAttachment>,
 ): void {
   const ref = parseScopedThreadKey(threadKey);
   // Saved attachments get their draft ids up front so the edit's chips bind to
   // the copies; a failed download takes its chip with it.
-  const saved = ref === null ? [] : edit.existingAttachments;
+  const saved = ref === null ? [] : kept;
   const savedLocalIds = new Map(saved.map((attachment) => [attachment.id, uuidv4()] as const));
-  const context = rebindQueuedEditContext(editDraft.context, savedLocalIds);
+  // A chip whose saved attachment is not coming back would point at nothing in the thread's draft.
+  const draftIds = new Set(editDraft.attachments.map((attachment) => attachment.id));
+  const unresolvedIds = new Set(
+    editDraft.context?.records.flatMap((record) =>
+      "attachmentId" in record &&
+      !savedLocalIds.has(record.attachmentId) &&
+      !draftIds.has(record.attachmentId)
+        ? [record.contextId]
+        : [],
+    ),
+  );
+  const text = replaceComposerContextReferences(editDraft.text, (reference) =>
+    unresolvedIds.has(reference.contextId) ? "" : reference.source,
+  );
+  const context = rebindQueuedEditContext(
+    referencedComposerContext(text, editDraft.context),
+    savedLocalIds,
+  );
   const report = (failedCount: number) => {
     const overLimit =
       getComposerDraftSnapshot(threadKey).attachments.length > PROVIDER_SEND_TURN_MAX_ATTACHMENTS;
@@ -172,7 +203,7 @@ function restoreQueuedRunEdit(
   const restoring = saved.length > 0;
   if (restoring) setComposerContextImporting(threadKey, true);
   void mergeComposerDraftContent(threadKey, {
-    text: editDraft.text,
+    text,
     attachments: [],
     ...(context ? { context } : {}),
     ...(editDraft.inputOrigin ? { inputOrigin: editDraft.inputOrigin } : {}),
@@ -202,6 +233,7 @@ function restoreQueuedRunEdit(
 function exitQueuedRunEdit(threadKey: string, edit: QueuedRunEdit): void {
   const editDraftKey = queuedEditDraftKey(threadKey, edit.runId);
   const editDraft = getComposerDraftSnapshot(editDraftKey);
+  const kept = keptQueuedEditAttachments(edit, editDraft.context);
   const modelChanged =
     editDraft.modelSelection !== undefined &&
     !Equal.equals(editDraft.modelSelection, edit.modelSelection);
@@ -212,10 +244,8 @@ function exitQueuedRunEdit(threadKey: string, edit: QueuedRunEdit): void {
     edit.removedExistingAttachment === true;
   const restorable =
     changed &&
-    (editDraft.text.trim().length > 0 ||
-      editDraft.attachments.length > 0 ||
-      edit.existingAttachments.length > 0);
-  if (restorable) restoreQueuedRunEdit(threadKey, edit, editDraft);
+    (editDraft.text.trim().length > 0 || editDraft.attachments.length > 0 || kept.length > 0);
+  if (restorable) restoreQueuedRunEdit(threadKey, edit, editDraft, kept);
   clearComposerDraft(editDraftKey, { deferAttachmentCleanup: restorable });
   if (changed && !restorable) {
     setThreadComposerError(
@@ -252,6 +282,10 @@ export function beginQueuedRunEdit(
 }
 
 export function removeQueuedRunEditAttachment(threadKey: string, attachmentId: string): void {
+  const edit = getQueuedRunEdit(threadKey);
+  if (edit === null) return;
+  // Its chip goes too, or the saved message keeps a reference to an attachment it no longer has.
+  removeComposerDraftAttachment(queuedEditDraftKey(threadKey, edit.runId), attachmentId);
   queuedRunEdits.update(threadKey, (edit) => ({
     ...edit,
     removedExistingAttachment: true,
@@ -277,6 +311,37 @@ export function endQueuedRunEdit(
  */
 export const startQueuedRunEditSave = queuedRunEdits.startSave;
 
+const attachmentIdsInContext = (context: OrchestrationMessageContext | undefined) =>
+  new Set(
+    context?.records.flatMap((record) => ("attachmentId" in record ? [record.attachmentId] : [])),
+  );
+
+// The composer reads the kept list on every keystroke; the edit's own text never changes.
+const startedChipIds = new WeakMap<QueuedRunEdit, ReadonlySet<string>>();
+
+/**
+ * A server file that had a chip in the original text is dropped while the draft's context holds
+ * no record for it, as a draft drops its own files, and kept again once such a record is back.
+ * Images outlive their chips, as in a draft and on web.
+ */
+export function keptQueuedEditAttachments(
+  edit: QueuedRunEdit,
+  draftContext: OrchestrationMessageContext | undefined,
+): ReadonlyArray<ChatAttachment> {
+  let started = startedChipIds.get(edit);
+  if (started === undefined) {
+    started = attachmentIdsInContext(referencedComposerContext(edit.originalText, edit.context));
+    startedChipIds.set(edit, started);
+  }
+  const live = attachmentIdsInContext(draftContext);
+  const kept = edit.existingAttachments.filter(
+    (attachment) =>
+      attachment.type !== "file" || !started.has(attachment.id) || live.has(attachment.id),
+  );
+  // Keep the array identity while nothing is dropped so the strip sees no change.
+  return kept.length === edit.existingAttachments.length ? edit.existingAttachments : kept;
+}
+
 /** Attachments replace wholesale; resend kept server attachments with uploads in composer order. */
 export function resolveQueuedEditPayload(input: {
   readonly edit: QueuedRunEdit;
@@ -287,7 +352,10 @@ export function resolveQueuedEditPayload(input: {
   readonly attachments: ReadonlyArray<ChatAttachment | UploadChatAttachment>;
   readonly context: OrchestrationMessageContext | undefined;
 } {
-  const attachments = [...input.edit.existingAttachments, ...input.uploaded];
+  const attachments = [
+    ...keptQueuedEditAttachments(input.edit, input.draftContext),
+    ...input.uploaded,
+  ];
   const rebound = uploadedComposerContext(
     input.draftContext,
     input.draftAttachments,

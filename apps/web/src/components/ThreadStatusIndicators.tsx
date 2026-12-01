@@ -930,6 +930,7 @@ function WorktreeIndicatorIcon({
           className="inline-flex items-center justify-center"
         />
       }
+      side="top"
       label={tooltip}
     >
       <FolderGit2Icon

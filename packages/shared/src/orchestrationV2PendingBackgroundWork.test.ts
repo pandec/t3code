@@ -475,6 +475,39 @@ describe("derivePendingBackgroundWork kinds", () => {
       ]);
     });
 
+    it("keeps watching after a rewind while dropping the rolled-back run's work", () => {
+      const tasks = derivePendingBackgroundWork({
+        latestRun: { id: "run-2" as never, ordinal: 2, status: "rolled_back" },
+        providerThreads: [
+          {
+            id: "pt-1" as never,
+            pendingBackgroundTasks: [{ taskId: "bg-1", description: "sleep 20", kind: "command" }],
+          },
+        ],
+        turnItems: [
+          {
+            id: "item-1" as never,
+            type: "command_execution",
+            status: "running",
+            title: "abandoned",
+            runId: "run-2",
+            nativeItemRef: { nativeId: "cmd-1" },
+            input: "sleep 99",
+          },
+        ],
+        pullRequests: [link(1, { state: "open" })],
+      });
+      expect(tasks).toEqual([
+        {
+          taskId: "pull-request-watch:github.com/acme/app#1",
+          description: "Watching pull request #1",
+          kind: "monitor",
+          awaited: true,
+        },
+      ]);
+      expect(backgroundWorkHoldsCompletion(tasks)).toBe(true);
+    });
+
     // Fork: every watch keeps holding until the merge wake, after its checks finish too.
     it("keeps a watch whose checks all finished holding the thread", () => {
       const tasks = derivePendingBackgroundWork({

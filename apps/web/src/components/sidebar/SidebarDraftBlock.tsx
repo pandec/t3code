@@ -10,6 +10,7 @@ import * as Schema from "effect/Schema";
 import {
   memo,
   useState,
+  type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
 } from "react";
@@ -33,9 +34,38 @@ import {
   draftSurfaceClassName,
   JUMP_HINT_SLOT_CLASS_NAME,
   JumpHintBadge,
+  sidebarCardHeightRem,
 } from "./SidebarThreadRow";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { resolveSidebarRowLines, type SidebarRowLayout } from "./sidebarRowLayout";
+
+/**
+ * As tall as a thread card with something for every item on the layout, but never shorter than the
+ * draft's own two lines (header and preview).
+ */
+export function draftCardHeightRem(layout: SidebarRowLayout): number {
+  const titleLine =
+    (["top", "middle", "bottom"] as const).find((line) =>
+      layout[line].some((token) => token.id === "title"),
+    ) ?? "middle";
+  const lines = resolveSidebarRowLines({
+    lines: layout,
+    titleLine,
+    keepLines: layout.keepLines,
+    hasContent: () => true,
+  });
+  const titleWraps = (["top", "middle", "bottom"] as const).some((line) =>
+    layout[line].some((token) => token.id === "title" && token.form === "wrap"),
+  );
+  const threadCardHeight = sidebarCardHeightRem({
+    middleFolds: lines.middle === null,
+    bottomFolds: lines.bottom === null,
+    titleLine,
+    reservesWrappedTitle: titleWraps && (titleLine === "top" || layout.keepLines.length > 0),
+  });
+  return Math.max(threadCardHeight, 60 / 16);
+}
 
 // Keep the v2 key so the existing shelf preference survives the v2-to-default rename.
 const DRAFTS_SHELF_EXPANDED_KEY = "t3code:sidebar-v2:drafts-expanded";
@@ -83,8 +113,8 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
   project: ProjectFaviconProject | null;
   projectDisplayName: string | null;
   isActive: boolean;
-  compactCards: boolean;
   jumpLabel: string | null;
+  cardHeight: string;
   onNavigate: (draftId: DraftId) => void;
   onDiscard: (draftId: DraftId) => void;
   onContextMenu: (
@@ -176,12 +206,8 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
         onKeyDown={handleKeyDown}
       >
         <div
-          className={cn(
-            // Matches the thread card height for the same density so draft
-            // rows do not read as a different list.
-            "relative z-10 px-(--sidebar-row-content-inset) py-(--sidebar-content-inset)",
-            props.compactCards ? "h-[3.5rem]" : "h-[4.875rem]",
-          )}
+          className="relative z-10 h-(--sidebar-card-height) px-(--sidebar-row-content-inset) py-(--sidebar-content-inset)"
+          style={{ "--sidebar-card-height": props.cardHeight } as CSSProperties}
         >
           <div className="flex h-5 min-w-0 items-center gap-1.5">
             <SquarePenIcon aria-hidden className={draftPenClassName} />
@@ -296,7 +322,7 @@ export const SidebarDraftBlock = memo(function SidebarDraftBlock(props: {
   projectByKey: ReadonlyMap<string, EnvironmentProject>;
   projectDisplayNameByKey: ReadonlyMap<string, string>;
   routeDraftId: string | null;
-  compactCards: boolean;
+  layout: SidebarRowLayout;
   onNavigateToDraft: (draftId: DraftId) => void;
   onDraftContextMenu: (
     draftId: DraftId,
@@ -330,6 +356,7 @@ export const SidebarDraftBlock = memo(function SidebarDraftBlock(props: {
   const visibleDrafts = expanded
     ? drafts
     : drafts.filter((draft) => draft.draftId === props.routeDraftId);
+  const cardHeight = `${draftCardHeightRem(props.layout)}rem`;
   return (
     <>
       <li data-thread-selection-safe className="list-none">
@@ -364,8 +391,8 @@ export const SidebarDraftBlock = memo(function SidebarDraftBlock(props: {
             project={props.projectByKey.get(projectKey) ?? null}
             projectDisplayName={props.projectDisplayNameByKey.get(projectKey) ?? null}
             isActive={draftId === props.routeDraftId}
-            compactCards={props.compactCards}
             jumpLabel={props.jumpLabelByDraftId?.get(draftId) ?? null}
+            cardHeight={cardHeight}
             onNavigate={props.onNavigateToDraft}
             onDiscard={discardComposerDraft}
             onContextMenu={props.onDraftContextMenu}

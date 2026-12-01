@@ -53,6 +53,25 @@ describe("isThreadWorking", () => {
       false,
     );
   });
+
+  it("lets a failure or a ready plan outrank a linked environment's work", () => {
+    const planned = {
+      ...settled("completed"),
+      remoteWorking: true,
+      interactionMode: "plan" as const,
+      latestRun: {
+        runId: RunId.make("planned"),
+        status: "completed" as const,
+        requestedAt: "2026-06-01T00:00:00.000Z",
+        startedAt: "2026-06-01T00:00:00.000Z",
+        completedAt: "2026-06-01T00:00:01.000Z",
+        assistantMessageId: null,
+      },
+    };
+    expect(isThreadWorking(planned)).toBe(true);
+    expect(isThreadWorking({ ...planned, hasActionableProposedPlan: true })).toBe(false);
+    expect(isThreadWorking({ ...settled("failed"), remoteWorking: true })).toBe(false);
+  });
 });
 
 describe("createInboxReturnTracker", () => {

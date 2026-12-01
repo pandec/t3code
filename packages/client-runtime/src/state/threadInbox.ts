@@ -12,6 +12,7 @@ type WorkingThreadInput = Pick<
   | "interactionMode"
   | "latestRun"
   | "runtime"
+  | "remoteWorking"
 > & {
   readonly pendingBackgroundTasks?: EnvironmentThreadShell["pendingBackgroundTasks"] | undefined;
 };
@@ -23,10 +24,11 @@ type WorkingThreadInput = Pick<
 export function isThreadWorking(thread: WorkingThreadInput): boolean {
   if (thread.hasPendingApprovals || thread.hasPendingUserInput) return false;
   if (thread.pendingSubagentRequest != null) return false;
-  // Fork: work left running after the turn, a command included, keeps a
-  // thread that did not fail working, matching the row's Monitoring status.
+  // Fork: work left running after the turn (a command, or a linked environment's
+  // task) keeps a thread that did not fail working, unless a plan awaits the user.
   const lingering =
-    thread.runtime?.status !== "failed" && (thread.pendingBackgroundTasks?.length ?? 0) > 0;
+    thread.runtime?.status !== "failed" &&
+    (thread.remoteWorking === true || (thread.pendingBackgroundTasks?.length ?? 0) > 0);
   if (!threadRuntimeIsActive(thread.runtime) && thread.runtime?.status !== "idle" && !lingering) {
     return false;
   }
