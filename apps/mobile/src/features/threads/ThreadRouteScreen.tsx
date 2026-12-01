@@ -1186,6 +1186,7 @@ function ThreadRouteContent(
         worktreePath: null,
         startFromOrigin: false,
         worktreeBranchName: "",
+        customGroupId: selectedThread.customGroupId ?? null,
       }),
     });
     localResendBusy.current = false;

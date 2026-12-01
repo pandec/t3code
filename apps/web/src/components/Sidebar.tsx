@@ -168,7 +168,11 @@ import { useProjectPin } from "../hooks/useProjectGroupUpdate";
 import { useSidebarProjectGroups } from "../hooks/useSidebarProjectGroups";
 import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import { registerSettleAndAdvance } from "../settleAndAdvance";
-import { resolveThreadActionProjectRef, startNewThreadFromContext } from "../lib/chatThreadActions";
+import {
+  PROJECT_DEFAULT_THREAD_GROUP,
+  resolveThreadActionProjectRef,
+  startNewThreadFromContext,
+} from "../lib/chatThreadActions";
 import { useAccentTintSettings, useClientSettings } from "../hooks/useSettings";
 import {
   useProjectAccentColorByKey,
@@ -3931,7 +3935,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRevealSta
                 worktreePath: thread.worktreePath,
                 envMode: thread.worktreePath ? "worktree" : "local",
                 startFromOrigin: false,
-                customGroupId: null,
+                customGroupId: PROJECT_DEFAULT_THREAD_GROUP,
               }),
             );
             if (result._tag === "Failure") {

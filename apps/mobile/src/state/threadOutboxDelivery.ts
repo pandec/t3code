@@ -27,6 +27,8 @@ import {
   type EnvironmentId,
 } from "@t3tools/contracts";
 import { buildTemporaryWorktreeBranchName } from "@t3tools/shared/git";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import { defaultThreadGroupId } from "@t3tools/shared/threadGroups";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -1286,6 +1288,9 @@ export function createThreadOutboxDelivery(): {
           ? {}
           : { worktreeRepositories: workspace.repositories }),
         worktreeBranchName: buildTemporaryWorktreeBranchName(randomHex),
+        customGroupId: defaultThreadGroupId(
+          resolveProjectSettings(serverConfig.settings, creation.projectId).settings,
+        ),
       }),
     });
     if (AsyncResult.isFailure(deliveryResult) && !hasAccess()) return;

@@ -38,6 +38,7 @@ import {
   resolveProjectFileBackedSetting,
   resolveProjectSettings,
 } from "@t3tools/shared/projectSettings";
+import { defaultThreadGroupId } from "@t3tools/shared/threadGroups";
 import { resolveProjectScripts } from "@t3tools/shared/projectScripts";
 import { parseT3ProjectFile } from "@t3tools/shared/t3ProjectFile";
 import {
@@ -502,7 +503,15 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             input.lab === undefined
               ? (strategy ?? { type: "root" })
               : { ...input.lab, type: "lab", purpose: input.title },
-          ...(input.groupId === undefined ? {} : { customGroupId: input.groupId }),
+          // Fork: an omitted group follows the project's default; linked-environment
+          // delegations and workflow steps keep their previous behavior.
+          ...(input.groupId !== undefined
+            ? { customGroupId: input.groupId }
+            : projectSettings === undefined ||
+                input.delegatedFrom !== undefined ||
+                input.workflowRun !== undefined
+              ? {}
+              : { customGroupId: defaultThreadGroupId(projectSettings) }),
           // A blank message is no message: clients that fill every optional field send "".
           ...(!input.message?.trim() && attachments.length === 0
             ? {}

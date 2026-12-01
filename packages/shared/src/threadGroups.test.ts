@@ -10,6 +10,7 @@ import {
 import { applyServerSettingsPatch } from "./serverSettings.ts";
 import {
   canSyncThreadGroups,
+  defaultThreadGroupId,
   mergeThreadGroups,
   retryThreadGroupSync,
   nextThreadGroupRevision,
@@ -170,4 +171,15 @@ it("retries transient catalog failures, bounds retries, and cancels stale work",
   } finally {
     vi.useRealTimers();
   }
+});
+
+describe("defaultThreadGroupId", () => {
+  it("returns the configured group only while it is visible", () => {
+    const deleted = { ...group("old"), deleted: true };
+    const threadGroups = [group("work"), deleted];
+    expect(defaultThreadGroupId({ defaultThreadGroupId: null, threadGroups })).toBeNull();
+    expect(defaultThreadGroupId({ defaultThreadGroupId: "work", threadGroups })).toBe("work");
+    expect(defaultThreadGroupId({ defaultThreadGroupId: "old", threadGroups })).toBeNull();
+    expect(defaultThreadGroupId({ defaultThreadGroupId: "missing", threadGroups })).toBeNull();
+  });
 });

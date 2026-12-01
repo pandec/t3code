@@ -60,6 +60,7 @@ const state = vi.hoisted(() => ({
     shellThreadFamilies: false,
     providers: [{ instanceId: "codex", driver: "codex", models: [] }],
     environment: { capabilities: {} },
+    settings: { projectSettingsOverrides: {}, defaultThreadGroupId: null, threadGroups: [] },
   },
 }));
 vi.mock("react-native", () => ({ Alert: { alert: vi.fn() } }));

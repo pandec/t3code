@@ -282,7 +282,21 @@ describe("orchestrator MCP toolkit", () => {
           ),
         ),
         Layer.provide(layerProviderRegistry),
-        Layer.provide(ServerSettings.layerTest()),
+        Layer.provide(
+          ServerSettings.layerTest({
+            threadGroups: [
+              {
+                id: "group:project",
+                name: "Project",
+                orderKey: "a",
+                revision: "0000000000000001:a",
+                deleted: false,
+              },
+            ],
+            projectSettingsFolded: true,
+            projectSettingsOverrides: { [projectId]: { defaultThreadGroupId: "group:project" } },
+          }),
+        ),
         Layer.provide(layerUnusedScheduledTaskStub),
         Layer.provide(Layer.mock(PeerForwarding.PeerForwarding)({})),
         Layer.provide(Layer.mock(PeerLinkRequests.PeerLinkRequests)({})),
@@ -410,6 +424,17 @@ describe("orchestrator MCP toolkit", () => {
           clientRequestId: "grouped-batch-unknown",
         });
         expect(declaredFailure(unknownGroupCall)).toMatchObject({ code: "invalid_request" });
+        // Fork: an omitted group follows the project's default.
+        const defaultedCall = yield* invoke("create_threads", {
+          threads: [{ title: "Defaulted" }],
+          clientRequestId: "grouped-batch-default",
+        });
+        const defaulted = yield* decodeCreateThreadsResult(defaultedCall.structuredContent).pipe(
+          Effect.orDie,
+        );
+        expect(
+          (yield* threadManagement.getThreadShell(defaulted.threads[0]!.threadId))?.customGroupId,
+        ).toBe("group:project");
         expect(
           (yield* orchestrator.getThreadProjection(parentThreadId)).visibleTurnItems.some(
             (row) => row.item.type === "thread_created" && row.item.title === "Lost",

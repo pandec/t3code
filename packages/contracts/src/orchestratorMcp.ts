@@ -291,11 +291,11 @@ export const OrchestratorMcpCreateThreadsInput = Schema.Struct({
     Schema.isMinLength(1),
     Schema.isMaxLength(20),
   ),
-  /** Fork: sidebar group every created thread starts in; omitted means Active. */
+  /** Fork: sidebar group every created thread starts in; omitted means the project's default. */
   groupId: Schema.optional(
     TrimmedNonEmptyString.annotate({
       description:
-        "Sidebar group all created threads start in, an id from t3_thread_groups. Omit for Active.",
+        "Sidebar group all created threads start in, an id from t3_thread_groups. Omit for the project's default group (usually Active).",
     }),
   ),
   clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
