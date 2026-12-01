@@ -11,6 +11,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   CLI_RELEASE_BASE_URL_ENV,
   CLI_RELEASE_CHECKSUMS_FILE,
@@ -23,6 +24,8 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 
 import { defaultT3Home, installedBackgroundService } from "./lib/background-service.ts";
+import { resolveMacDevSigningIdentity } from "./lib/mac-dev-signing.ts";
+import { loadRepoEnv } from "./lib/public-config.ts";
 import { releasePackageFiles } from "./update-release-package-versions.ts";
 
 const KEEP_RELEASES = 3;
@@ -103,7 +106,12 @@ function nextVersion(): string {
   return `${base}-${FORK_RELEASE_PRERELEASE_ID}.${date}.${String(Math.max(0, ...used) + 1)}`;
 }
 
-async function buildArchive(target: HostTarget, version: string, releaseDir: string) {
+async function buildArchive(
+  target: HostTarget,
+  version: string,
+  releaseDir: string,
+  signingEnv: NodeJS.ProcessEnv,
+) {
   const { platform, arch } = target;
   const resourceMonitorDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-fork-monitor-"));
   // Archive versions come from these manifests; restore them so the checkout stays clean.
@@ -120,19 +128,23 @@ async function buildArchive(target: HostTarget, version: string, releaseDir: str
       NodePath.join(resourceMonitorDir, "t3-resource-monitor"),
     );
     await run("node", ["apps/server/scripts/cli.ts", "build-exe"]);
-    await run("node", [
-      "scripts/build-cli-archive.ts",
-      "--platform",
-      platform,
-      "--arch",
-      arch,
-      "--version",
-      version,
-      "--output-dir",
-      releaseDir,
-      "--resource-monitor-dir",
-      resourceMonitorDir,
-    ]);
+    await run(
+      "node",
+      [
+        "scripts/build-cli-archive.ts",
+        "--platform",
+        platform,
+        "--arch",
+        arch,
+        "--version",
+        version,
+        "--output-dir",
+        releaseDir,
+        "--resource-monitor-dir",
+        resourceMonitorDir,
+      ],
+      signingEnv,
+    );
   } finally {
     for (const [filePath, contents] of manifests) NodeFS.writeFileSync(filePath, contents);
     NodeFS.rmSync(resourceMonitorDir, { recursive: true, force: true });
@@ -238,11 +250,22 @@ const onDev = NodeChildProcess.spawnSync("git", ["merge-base", "--is-ancestor", 
 });
 if (onDev.status !== 0)
   throw new Error("Fork releases build only from dev or a branch based on it.");
+// Ad hoc signatures change every build, so macOS privacy settings would list each build as a new app.
+const signingEnv: NodeJS.ProcessEnv =
+  target.platform === "mac"
+    ? {
+        T3CODE_CLI_MAC_SIGN_IDENTITY: await Effect.runPromise(
+          resolveMacDevSigningIdentity(loadRepoEnv({ repoRoot })).pipe(
+            Effect.provide(NodeServices.layer),
+          ),
+        ),
+      }
+    : {};
 const version = nextVersion();
 const releaseDir = NodePath.join(releaseRoot, `v${version}`);
 console.log(`Building t3@${version} into ${releaseDir}`);
 try {
-  await buildArchive(target, version, releaseDir);
+  await buildArchive(target, version, releaseDir, signingEnv);
 } catch (error) {
   NodeFS.rmSync(releaseDir, { recursive: true, force: true });
   throw error;

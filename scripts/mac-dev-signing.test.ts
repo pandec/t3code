@@ -10,6 +10,7 @@ import { ChildProcessSpawner } from "effect/process";
 
 import { replaceVerifiedMacApp } from "./install-desktop-dev.ts";
 import {
+  findDeveloperIdIdentity,
   MacDevSigningError,
   resolveMacDevSigningTeam,
   unlockMacDevKeychain,
@@ -98,6 +99,20 @@ it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
       assert.include((yield* unlockMacDevKeychain(env).pipe(Effect.flip)).message, "empty");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
+
+it("selects the team's Developer ID identity by hash, not its Apple Distribution identity", () => {
+  const distribution = "A".repeat(40);
+  const developerId = "B".repeat(40);
+  const otherTeam = "C".repeat(40);
+  const identities = [
+    `  1) ${otherTeam} "Developer ID Application: Someone Else (OTHER12345)"`,
+    `  2) ${distribution} "Apple Distribution: Test (ABC1234567)"`,
+    `  3) ${developerId} "Developer ID Application: Test (ABC1234567)"`,
+    "     3 valid identities found",
+  ].join("\n");
+  assert.equal(findDeveloperIdIdentity(identities, "ABC1234567"), developerId);
+  assert.isUndefined(findDeveloperIdIdentity(identities, "ZZZ1234567"));
+});
 
 it.effect("requires an explicit, valid Apple team for Dev signing", () =>
   Effect.gen(function* () {
