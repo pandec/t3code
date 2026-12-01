@@ -77,7 +77,7 @@ import {
   type DraftThreadState,
 } from "../composerDraftStore";
 import * as Schema from "effect/Schema";
-import { threadHasStarted } from "../lib/chatThreadActions";
+import { PROJECT_DEFAULT_THREAD_GROUP, threadHasStarted } from "../lib/chatThreadActions";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentThreadDetails } from "../state/threads";
 import {
@@ -468,12 +468,12 @@ export function startNewThreadForProject(
   projectRef: ScopedProjectRef | null,
   handleNewThread: (
     projectRef: ScopedProjectRef,
-    options: { customGroupId: null },
+    options: { customGroupId: typeof PROJECT_DEFAULT_THREAD_GROUP },
   ) => Promise<unknown>,
 ): boolean {
   if (projectRef === null) return false;
-  // An explicit New thread starts in Active.
-  void handleNewThread(projectRef, { customGroupId: null });
+  // An explicit New thread starts in the project's default group.
+  void handleNewThread(projectRef, { customGroupId: PROJECT_DEFAULT_THREAD_GROUP });
 
   return true;
 }

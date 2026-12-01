@@ -19,6 +19,8 @@ const testState = vi.hoisted(() => {
     newWorktreesStartFromOrigin: false,
     defaultModelSelection: null,
     defaultRuntimeMode: "full-access" as RuntimeMode,
+    defaultThreadGroupId: "group-work",
+    threadGroups: [{ id: "group-work", deleted: false }],
     labs: { spLabsDirectory: null as string | null, projectId: null, defaultToLabMode: false },
   };
   let storedDraft: {
@@ -131,6 +133,8 @@ const testState = vi.hoisted(() => {
         newWorktreesStartFromOrigin: workspaceDefaults.startFromOrigin,
         defaultModelSelection: null,
         defaultRuntimeMode: "full-access",
+        defaultThreadGroupId: "group-work",
+        threadGroups: [{ id: "group-work", deleted: false }],
         labs: { spLabsDirectory: null, projectId: null, defaultToLabMode: false },
       };
       router.state.location.href = "/";
@@ -285,6 +289,7 @@ vi.mock("../uiStateStore", () => ({
 vi.mock("./useSettings", () => ({ getClientSettings: () => ({}) }));
 
 import { readPendingWorkspaceDefault } from "../lib/draftWorkspaceDefaults";
+import { PROJECT_DEFAULT_THREAD_GROUP } from "../lib/chatThreadActions";
 import { resolveDefaultProjectRef, useNewThreadHandler } from "./useHandleNewThread";
 
 describe.each([
@@ -424,6 +429,30 @@ describe.each([
 });
 
 describe("useNewThreadHandler", () => {
+  const projectRef = { environmentId: "environment-ssh", projectId: "project-remote" } as never;
+  const draftWrite = () => testState.draftStore.setLogicalProjectDraftThreadId.mock.lastCall?.[3];
+
+  it("starts a new draft in the project's default group", async () => {
+    testState.reset(null);
+    await useNewThreadHandler()(projectRef);
+    expect(draftWrite()).toMatchObject({ customGroupId: "group-work" });
+  });
+
+  it("keeps a reused draft's group unless asked for the project's default", async () => {
+    testState.reset({
+      draftId: "draft-existing",
+      environmentId: "environment-ssh",
+      promotedTo: null,
+      threadId: "thread-existing",
+    });
+    await useNewThreadHandler()(projectRef);
+    expect(draftWrite()).not.toHaveProperty("customGroupId");
+    await useNewThreadHandler()(projectRef, { customGroupId: PROJECT_DEFAULT_THREAD_GROUP });
+    expect(draftWrite()).toMatchObject({ customGroupId: "group-work" });
+    await useNewThreadHandler()(projectRef, { customGroupId: null });
+    expect(draftWrite()).toMatchObject({ customGroupId: null });
+  });
+
   it("seeds the prompt into the empty draft that is already open", async () => {
     testState.reset(null);
     testState.openEmptyDraft("draft-open");

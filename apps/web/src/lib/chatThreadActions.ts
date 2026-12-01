@@ -18,6 +18,9 @@ interface ThreadContextLike {
   projectId: ProjectId;
 }
 
+/** New-thread option: start in the project's default group, replacing any group a reused draft holds. */
+export const PROJECT_DEFAULT_THREAD_GROUP: unique symbol = Symbol("projectDefaultThreadGroup");
+
 interface NewThreadHandler {
   (
     projectRef: ScopedProjectRef,
@@ -26,7 +29,7 @@ interface NewThreadHandler {
       worktreePath?: string | null;
       envMode?: DraftThreadEnvMode;
       startFromOrigin?: boolean;
-      customGroupId?: string | null;
+      customGroupId?: string | null | typeof PROJECT_DEFAULT_THREAD_GROUP;
     },
   ): Promise<unknown>;
 }
@@ -110,8 +113,8 @@ export async function startNewThreadFromContext(
     return false;
   }
 
-  // An explicit New thread starts in Active; only the group picker or the
-  // palette's grouped entry chooses a group.
-  await context.handleNewThread(projectRef, { customGroupId: null });
+  // An explicit New thread starts in the project's default group; only the group
+  // picker or the palette's grouped entry chooses another.
+  await context.handleNewThread(projectRef, { customGroupId: PROJECT_DEFAULT_THREAD_GROUP });
   return true;
 }

@@ -12,6 +12,7 @@ import {
 } from "../composerDraftStore";
 import { getClientSettings } from "../hooks/useSettings";
 import { trackPendingWorkspaceDefault } from "./draftWorkspaceDefaults";
+import { readProjectDefaultThreadGroupId } from "./projectDefaultThreadGroup";
 import { retargetDraftWorkspace } from "./retargetDraftWorkspace";
 import { seedDraftModelSelection } from "./seedDraftModelSelection";
 
@@ -31,6 +32,10 @@ export function moveDraftToProject(draftId: DraftId, project: EnvironmentProject
     return false;
   }
   const projectRef = scopeProjectRef(project.environmentId, project.id);
+  // A group that only followed the old project's default follows the new one's.
+  const followsDefault =
+    (session.customGroupId ?? null) ===
+    readProjectDefaultThreadGroupId(scopeProjectRef(session.environmentId, session.projectId));
   store.setLogicalProjectDraftThreadId(
     deriveLogicalProjectKeyFromSettings(
       project,
@@ -38,6 +43,7 @@ export function moveDraftToProject(draftId: DraftId, project: EnvironmentProject
     ),
     projectRef,
     draftId,
+    followsDefault ? { customGroupId: readProjectDefaultThreadGroupId(projectRef) } : undefined,
   );
   if (session.environmentId !== project.environmentId || session.projectId !== project.id) {
     const current = { envMode: session.envMode, startFromOrigin: session.startFromOrigin };

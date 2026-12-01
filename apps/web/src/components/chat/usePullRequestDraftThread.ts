@@ -20,6 +20,7 @@ import {
   DraftId,
 } from "../../composerDraftStore";
 import { openPullRequestThreadDialog } from "./ChatOverlayHosts";
+import { readProjectDefaultThreadGroupId } from "../../lib/projectDefaultThreadGroup";
 interface PullRequestDraftThreadInput {
   readonly routeKind: "server" | "draft";
   readonly draftId: DraftId | null;
@@ -121,6 +122,7 @@ export function usePullRequestDraftThread(input: PullRequestDraftThreadInput) {
       runtimeMode: resolveProjectSettings(settings, activeProject.id, activeProject).settings
         .defaultRuntimeMode,
       interactionMode: DEFAULT_INTERACTION_MODE,
+      customGroupId: readProjectDefaultThreadGroupId(activeProjectRef),
       ...input,
     });
     await navigate({

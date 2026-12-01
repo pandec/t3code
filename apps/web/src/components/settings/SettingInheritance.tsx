@@ -64,7 +64,9 @@ function formatValue(
               ? resolve(msg("Source control writer model"))
               : key === "defaultThreadEnvMode" || key === "worktreeSubmodules"
                 ? resolve(msg("Inherit"))
-                : resolve(msg("Not set"));
+                : key === "defaultThreadGroupId"
+                  ? resolve(msg("Active", { $context: "sidebar section" }))
+                  : resolve(msg("Not set"));
   }
   if (typeof value === "boolean") {
     return value
@@ -127,6 +129,11 @@ export function settingInheritanceLayers(
 ): readonly InheritanceLayer[] {
   const environmentValue = environmentSettings[key];
   const source = isProjectScopedSettingKey(key) ? target.sources[key] : "environment";
+  const format = (value: unknown) =>
+    key === "defaultThreadGroupId"
+      ? (environmentSettings.threadGroups.find((group) => !group.deleted && group.id === value)
+          ?.name ?? formatValue(key, null, resolve))
+      : formatValue(key, value, resolve);
   const environmentSet = !Equal.equals(environmentValue, DEFAULT_SERVER_SETTINGS[key]);
   const fileBacked = isProjectFileBackedSettingKey(key);
   const layers: InheritanceLayer[] = [];
@@ -134,10 +141,7 @@ export function settingInheritanceLayers(
     layers.push({
       key: "project",
       label: resolve(msg("Project")),
-      value:
-        source === "project"
-          ? formatValue(key, target.settings[key], resolve)
-          : resolve(msg("Inherits")),
+      value: source === "project" ? format(target.settings[key]) : resolve(msg("Inherits")),
       effective: source === "project",
       set: source === "project",
     });
@@ -145,7 +149,7 @@ export function settingInheritanceLayers(
   layers.push({
     key: "environment",
     label: target.label,
-    value: environmentSet ? formatValue(key, environmentValue, resolve) : resolve(msg("Inherits")),
+    value: environmentSet ? format(environmentValue) : resolve(msg("Inherits")),
     effective: source === "environment" && environmentSet,
     set: environmentSet,
   });
@@ -153,10 +157,7 @@ export function settingInheritanceLayers(
     layers.push({
       key: "t3.json",
       label: "t3.json",
-      value:
-        source === "t3.json"
-          ? formatValue(key, target.settings[key], resolve)
-          : resolve(msg("Inherits")),
+      value: source === "t3.json" ? format(target.settings[key]) : resolve(msg("Inherits")),
       effective: source === "t3.json",
       set: source === "t3.json",
     });
@@ -168,7 +169,7 @@ export function settingInheritanceLayers(
   layers.push({
     key: "built-in",
     label: resolve(msg("Default", { $context: "built-in default value" })),
-    value: formatValue(key, builtIn, resolve),
+    value: format(builtIn),
     effective: source === "environment" && !environmentSet,
     set: true,
   });

@@ -48,11 +48,13 @@ import {
 import {
   draftModelSelectionApplies,
   hasExplicitComposerModelSelection,
+  PROJECT_DEFAULT_THREAD_GROUP,
   resolveNewDraftStartFromOrigin,
   threadHasStarted,
 } from "../lib/chatThreadActions";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { trackPendingWorkspaceDefault } from "../lib/draftWorkspaceDefaults";
+import { readProjectDefaultThreadGroupId } from "../lib/projectDefaultThreadGroup";
 import { peekT3ProjectFile, readT3ProjectFile } from "../lib/t3ProjectFileDefaults";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentSummaries } from "../state/presentation";
@@ -204,8 +206,8 @@ export function createNewThreadHandler(router: AnyRouter) {
       startFromOrigin?: boolean;
       lab?: DraftLabIntent | null;
       /** Custom group the new thread joins on first send; null is Active.
-       * Absent keeps whatever the reused draft already holds. */
-      customGroupId?: string | null;
+       * Absent keeps whatever a reused draft already holds; a new draft takes the project's default. */
+      customGroupId?: string | null | typeof PROJECT_DEFAULT_THREAD_GROUP;
       replace?: boolean;
       /** Composer text for the draft, set before it shows. A draft with user text keeps it. */
       prompt?: string;
@@ -394,9 +396,14 @@ export function createNewThreadHandler(router: AnyRouter) {
     const hasLabOption = options?.lab !== undefined;
     // A group pick belongs to the unsent draft, like its branch and env mode: returning
     // to that draft keeps it, and only an explicit option or the picker changes it. A
-    // promoted draft is left behind, so the next draft starts in Active.
+    // promoted draft is left behind, so the next draft starts in the project's default.
+    const projectDefaultGroupId = readProjectDefaultThreadGroupId(projectRef);
+    const requestedGroupId =
+      options?.customGroupId === PROJECT_DEFAULT_THREAD_GROUP
+        ? projectDefaultGroupId
+        : options?.customGroupId;
     const customGroupFields =
-      options?.customGroupId === undefined ? {} : { customGroupId: options.customGroupId };
+      requestedGroupId === undefined ? {} : { customGroupId: requestedGroupId };
     const storedDraftThread = getDraftSessionByLogicalProjectKey(logicalProjectKey);
     const storedDraftThreadRef = storedDraftThread
       ? scopeThreadRef(storedDraftThread.environmentId, storedDraftThread.threadId)
@@ -553,7 +560,7 @@ export function createNewThreadHandler(router: AnyRouter) {
           : {}),
         runtimeMode: defaultRuntimeMode,
         ...(carryInteractionMode ? { interactionMode: carryInteractionMode } : {}),
-        ...customGroupFields,
+        customGroupId: requestedGroupId === undefined ? projectDefaultGroupId : requestedGroupId,
       });
       seedNewDraftModelState({
         draftId,

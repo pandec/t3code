@@ -62,6 +62,8 @@ const clientLaunchHarness = (input: {
   readonly defaultRuntimeMode?: RuntimeMode;
   readonly newWorktreesStartFromOrigin?: boolean;
   readonly defaultThreadEnvMode?: "local" | "worktree";
+  /** A default group, kept in the catalog as `group-1`. */
+  readonly defaultThreadGroupId?: string;
   readonly fallbackModel?: ModelSelection;
   readonly providers?: readonly ServerProvider[];
   /** Where Settings saves a project's model; the legacy project field stays null. */
@@ -104,6 +106,20 @@ const clientLaunchHarness = (input: {
       ...(input.defaultThreadEnvMode === undefined
         ? {}
         : { defaultThreadEnvMode: input.defaultThreadEnvMode }),
+      ...(input.defaultThreadGroupId === undefined
+        ? {}
+        : {
+            defaultThreadGroupId: input.defaultThreadGroupId,
+            threadGroups: [
+              {
+                id: "group-1",
+                name: "Group",
+                orderKey: "a",
+                revision: "0000000000000001:a",
+                deleted: false,
+              },
+            ],
+          }),
       ...(input.overrideModel === undefined
         ? {}
         : {
@@ -406,6 +422,43 @@ it.effect("a launch starts the thread in a requested group and rejects unknown g
     const unknown = yield* handle({ title: "Lost", projectId, groupId: "deleted-group" });
     expect(unknown.at(-1)?.result).toMatchObject({ code: "invalid_request" });
     expect(launched).toHaveLength(1);
+  }),
+);
+
+it.effect("a launch without a group starts in the project's default group", () =>
+  Effect.gen(function* () {
+    const launchWithDefault = Effect.fn("test.launchWithDefault")(function* (
+      defaultThreadGroupId: string,
+      groupId?: null,
+    ) {
+      const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+      const { projectId, dependencies } = clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        defaultThreadGroupId,
+        launched,
+      });
+      const toolkit = yield* ProjectToolkit.pipe(
+        Effect.provide(
+          McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(
+            Layer.provide(dependencies),
+          ),
+        ),
+      );
+      yield* toolkit
+        .handle("t3_thread_launch", {
+          title: "Defaulted",
+          projectId,
+          ...(groupId === undefined ? {} : { groupId }),
+        })
+        .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+      return launched[0]?.customGroupId;
+    });
+
+    expect(yield* launchWithDefault("group-1")).toBe("group-1");
+    // A deleted or unknown default starts in Active.
+    expect(yield* launchWithDefault("deleted-group")).toBeNull();
+    // An explicit null still starts in Active.
+    expect(yield* launchWithDefault("group-1", null)).toBeNull();
   }),
 );
 

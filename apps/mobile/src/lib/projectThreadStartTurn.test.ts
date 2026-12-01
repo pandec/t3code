@@ -107,8 +107,8 @@ describe("project thread title", () => {
   });
 });
 
-describe("project thread voice origin", () => {
-  it("forwards a dictated origin on the first message only when present", () => {
+describe("project thread voice origin and group", () => {
+  it("forwards a dictated origin and a custom group only when present", () => {
     const spec = {
       projectId: ProjectId.make("project"),
       projectCwd: "/workspace",
@@ -132,5 +132,12 @@ describe("project thread voice origin", () => {
         .inputOrigin,
     ).toBe("voice-transcription");
     expect(buildProjectThreadStartTurnInput(spec).message).not.toHaveProperty("inputOrigin");
+    expect(
+      buildProjectThreadStartTurnInput({ ...spec, customGroupId: "group-work" }).bootstrap
+        .createThread.customGroupId,
+    ).toBe("group-work");
+    expect(
+      buildProjectThreadStartTurnInput({ ...spec, customGroupId: null }).bootstrap.createThread,
+    ).not.toHaveProperty("customGroupId");
   });
 });

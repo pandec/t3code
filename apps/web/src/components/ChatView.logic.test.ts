@@ -1,5 +1,6 @@
 import { rewindToMessage } from "./chat/chatViewSend";
 import * as session from "../state/session";
+import { PROJECT_DEFAULT_THREAD_GROUP } from "../lib/chatThreadActions";
 import {
   environmentContextRecord,
   environmentContextReference,
@@ -171,7 +172,7 @@ describe("startNewThreadForProject", () => {
         return Promise.resolve();
       }),
     ).toBe(true);
-    expect(calls).toEqual([[projectRef, { customGroupId: null }]]);
+    expect(calls).toEqual([[projectRef, { customGroupId: PROJECT_DEFAULT_THREAD_GROUP }]]);
   });
 
   it("does nothing when the active project is unavailable", () => {

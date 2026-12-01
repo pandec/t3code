@@ -48,6 +48,7 @@ import Sidebar from "./Sidebar";
 import { THREAD_JUMP_HINT_SHOW_DELAY_MS } from "./Sidebar.logic";
 import { SortableThreadRow } from "./sidebar/SidebarThreadRow";
 import { SidebarProvider, useSidebar } from "./ui/sidebar";
+import { PROJECT_DEFAULT_THREAD_GROUP } from "../lib/chatThreadActions";
 
 vi.mock(import("../state/olderSettledShelf"), async (original) => {
   const actual = await original();
@@ -143,9 +144,9 @@ describe("sidebar header new thread", () => {
       expect(startThread).not.toHaveBeenCalled();
     } else {
       expect(openCommandPalette).not.toHaveBeenCalled();
-      // Fork: new threads from the header start outside any custom group.
+      // Fork: new threads from the header start in the project's default group.
       expect(startThread).toHaveBeenCalledExactlyOnceWith(currentProjectRef, {
-        customGroupId: null,
+        customGroupId: PROJECT_DEFAULT_THREAD_GROUP,
       });
     }
   });
@@ -206,7 +207,9 @@ describe("sidebar project folder new thread", () => {
     );
     await userEvent.click(screen.getByRole("button", { name: "New thread in acme/demo-repo" }));
 
-    expect(startThread).toHaveBeenCalledExactlyOnceWith(dev1ProjectRef);
+    expect(startThread).toHaveBeenCalledExactlyOnceWith(dev1ProjectRef, {
+      customGroupId: PROJECT_DEFAULT_THREAD_GROUP,
+    });
   });
 });
 

@@ -38,6 +38,7 @@ import {
   resolveProjectFileBackedSetting,
   resolveProjectSettings,
 } from "@t3tools/shared/projectSettings";
+import { defaultThreadGroupId } from "@t3tools/shared/threadGroups";
 import { resolveProjectScripts } from "@t3tools/shared/projectScripts";
 import { parseT3ProjectFile } from "@t3tools/shared/t3ProjectFile";
 import {
@@ -293,7 +294,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           launched === null || launched.deletedAt !== null ? undefined : launched.modelSelection;
         const replaying = launchedModel !== undefined;
         // Fork: rejected before any project or thread exists, so a bad id creates nothing.
-        if (!replaying && input.groupId !== undefined) {
+        if (!replaying && typeof input.groupId === "string") {
           const groups = yield* ThreadGroupsMcpService.ThreadGroupsMcpService;
           yield* groups.requireGroup(input.groupId);
         }
@@ -502,7 +503,15 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             input.lab === undefined
               ? (strategy ?? { type: "root" })
               : { ...input.lab, type: "lab", purpose: input.title },
-          ...(input.groupId === undefined ? {} : { customGroupId: input.groupId }),
+          // Fork: an omitted group follows the project's default; linked-environment
+          // delegations and workflow steps keep their previous behavior.
+          ...(input.groupId !== undefined
+            ? { customGroupId: input.groupId }
+            : projectSettings === undefined ||
+                (linkOrigin !== undefined &&
+                  (input.delegatedFrom !== undefined || input.workflowRun !== undefined))
+              ? {}
+              : { customGroupId: defaultThreadGroupId(projectSettings) }),
           // A blank message is no message: clients that fill every optional field send "".
           ...(!input.message?.trim() && attachments.length === 0
             ? {}

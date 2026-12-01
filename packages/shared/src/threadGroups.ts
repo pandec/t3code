@@ -1,5 +1,9 @@
 import * as Effect from "effect/Effect";
-import type { ExecutionEnvironmentCapabilities, ThreadGroup } from "@t3tools/contracts";
+import type {
+  ExecutionEnvironmentCapabilities,
+  ServerSettings,
+  ThreadGroup,
+} from "@t3tools/contracts";
 
 /** Only write catalogs where placement survives decoding, including repair pushes. */
 export function canSyncThreadGroups(
@@ -73,6 +77,15 @@ export function threadGroupId(
   return groups.some((group) => !group.deleted && group.id === thread.customGroupId)
     ? (thread.customGroupId ?? null)
     : null;
+}
+
+/** The group a new thread starts in under project-resolved settings; null (Active) when unset or
+ * deleted. Clients pass their merged catalog, since a new group may not have replicated yet. */
+export function defaultThreadGroupId(
+  settings: Pick<ServerSettings, "defaultThreadGroupId" | "threadGroups">,
+  catalog: ReadonlyArray<ThreadGroup> = settings.threadGroups,
+): string | null {
+  return threadGroupId({ customGroupId: settings.defaultThreadGroupId }, catalog);
 }
 
 /** Retry transient replication failures twice, stopping when superseded or disconnected. */

@@ -11,6 +11,7 @@ import { removeLocalStorageItem } from "../hooks/useLocalStorage";
 import { makeThreadFixture } from "../test-fixtures";
 import type { Project, Thread } from "../types";
 import { CommandPalette } from "./CommandPalette";
+import { PROJECT_DEFAULT_THREAD_GROUP } from "../lib/chatThreadActions";
 
 const entities = vi.hoisted(() => ({
   projects: [] as ReadonlyArray<Project>,
@@ -285,7 +286,7 @@ describe("CommandPalette open intents", () => {
     await vi.waitFor(() =>
       expect(entities.handleNewThread).toHaveBeenCalledWith(
         { environmentId: open.environmentId, projectId: open.id },
-        { customGroupId: null },
+        { customGroupId: PROJECT_DEFAULT_THREAD_GROUP },
       ),
     );
   });
@@ -307,7 +308,7 @@ describe("CommandPalette open intents", () => {
           environmentId: EnvironmentId.make("local"),
           projectId: ProjectId.make("lima"),
         },
-        { customGroupId: null },
+        { customGroupId: PROJECT_DEFAULT_THREAD_GROUP },
       ),
     );
   });

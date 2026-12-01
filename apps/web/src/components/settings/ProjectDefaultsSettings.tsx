@@ -10,6 +10,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 
 import { useClientSettings } from "../../hooks/useSettings";
+import { useThreadGroupCatalog } from "../../hooks/useThreadGroups";
 import {
   defaultModelSelectionsAreMixed,
   getCustomModelOptionsByInstance,
@@ -108,6 +109,8 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
   const mixedPermissions = useScopedSettingsMixed(["defaultRuntimeMode"]);
   const PermissionIcon = runtimeModeConfig[settings.defaultRuntimeMode].icon;
   const mixedWorkspace = useScopedSettingsMixed(["defaultThreadEnvMode"]);
+  const mixedThreadGroup = useScopedSettingsMixed(["defaultThreadGroupId"]);
+  const threadGroups = useThreadGroupCatalog().groups;
   const mixedAutoPull = useScopedSettingsMixed(["defaultAutoPull"]);
   const mixedAgentCredits = useScopedSettingsMixed(["removeAgentCreditsOnMerge"]);
   const mixedMergeMethod = useScopedSettingsMixed(["pullRequestMergeMethod"]);
@@ -269,6 +272,57 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
     />
   );
 
+  const activeGroupLabel = gt("Active", { $context: "sidebar section" });
+  const threadGroupRow = (
+    <SettingsRow
+      serverScoped
+      settingKeys={["defaultThreadGroupId"]}
+      mixed={mixedThreadGroup}
+      id="default-thread-group"
+      title={gt("Thread group")}
+      description={gt("Sidebar group new threads in this project start in.")}
+      resetAction={
+        settings.defaultThreadGroupId !== null ? (
+          <SettingResetButton
+            ariaLabel={gt("Reset default thread group to default")}
+            tooltip={gt("Reset to Active")}
+            onClick={() => updateSettings({ defaultThreadGroupId: null })}
+          />
+        ) : null
+      }
+      control={
+        <Select
+          value={
+            mixedThreadGroup
+              ? null
+              : (threadGroups.find((group) => group.id === settings.defaultThreadGroupId)?.id ?? "")
+          }
+          onValueChange={(value) => {
+            if (value !== null) updateSettings({ defaultThreadGroupId: value || null });
+          }}
+        >
+          <SelectTrigger size="sm" aria-label={gt("Default thread group")}>
+            <SelectValue>
+              {(value: string | null) =>
+                value === null
+                  ? gt("Mixed", { $context: "values differ across targets" })
+                  : (threadGroups.find((group) => group.id === value)?.name ?? activeGroupLabel)
+              }
+            </SelectValue>
+          </SelectTrigger>
+          <SelectPopup align="end" alignItemWithTrigger={false}>
+            <SelectItem value="">{activeGroupLabel}</SelectItem>
+            {threadGroups.map((group) => (
+              <SelectItem key={group.id} value={group.id}>
+                {group.name}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+      }
+    />
+  );
+
   const fallbackRow = !isProjectScope ? (
     <SettingsRow
       serverScoped
@@ -360,6 +414,7 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
           {modelRow}
           {fallbackRow}
           {workspaceRow}
+          {threadGroupRow}
         </>
       ) : category === "general" ? (
         <>

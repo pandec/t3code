@@ -193,6 +193,7 @@ import { useIsLabsPanelProject } from "../state/labs";
 import { openLabsPanel } from "./labs/labsPanelStore";
 import { isShownUnderParent, visibleLinkedThreads } from "@t3tools/client-runtime/state/threads";
 import {
+  PROJECT_DEFAULT_THREAD_GROUP,
   resolveThreadActionProjectRef,
   startNewThreadFromContext,
   threadHasStarted,
@@ -1176,8 +1177,8 @@ function OpenCommandPaletteDialog(props: {
       runProject: async (project) => {
         await handleNewThread(
           resolveNewThreadTargetRef(project),
-          // An explicit New thread starts in Active unless a group was picked.
-          { customGroupId },
+          // An explicit New thread starts in the project's default group unless a group was picked.
+          { customGroupId: customGroupId ?? PROJECT_DEFAULT_THREAD_GROUP },
         );
       },
       ...(customGroupId === null

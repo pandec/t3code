@@ -62,6 +62,7 @@ import {
 import { buildPhysicalToLogicalProjectKeyMap } from "../sidebarProjectGrouping";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import { namedClipboardTarget, useCopyToClipboard } from "./useCopyToClipboard";
+import { PROJECT_DEFAULT_THREAD_GROUP } from "../lib/chatThreadActions";
 import { useNewThreadHandler } from "./useHandleNewThread";
 import { useClientSettings } from "./useSettings";
 import { canTurnThreadIntoProject, useThreadActions } from "./useThreadActions";
@@ -252,7 +253,7 @@ export function useThreadActionMenu(input: {
               worktreePath: thread.worktreePath,
               envMode: thread.worktreePath ? "worktree" : "local",
               startFromOrigin: false,
-              customGroupId: null,
+              customGroupId: PROJECT_DEFAULT_THREAD_GROUP,
             }),
           );
           if (result._tag === "Failure") {

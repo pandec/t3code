@@ -3,6 +3,7 @@ import { useNavigation } from "@react-navigation/native";
 import { SettingsRow } from "./components/SettingsRow";
 import { AuthSettingsWriteScope } from "@t3tools/contracts";
 import { readEnvironmentScope, useEnvironmentsWithScope } from "../../state/session";
+import { useEnvironments } from "../../state/environments";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { AppText as Text } from "../../components/ui/AppText";
 import {
@@ -14,6 +15,7 @@ import {
   PROJECT_SCOPED_SERVER_SETTING_KEYS,
   type ProjectScopedServerSettingKey,
 } from "@t3tools/contracts";
+import { mergeThreadGroups, visibleThreadGroups } from "@t3tools/shared/threadGroups";
 import { useRef, useState } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -58,6 +60,7 @@ const PAGE_TITLES: Record<SettingsPage, string> = {
 const PAGE_PROJECT_KEYS: Record<SettingsPage, readonly ProjectScopedServerSettingKey[]> = {
   threads: [
     "defaultThreadEnvMode",
+    "defaultThreadGroupId",
     "defaultRuntimeMode",
     "responseStreamingMode",
     "enableAgentBrowserAccess",
@@ -273,6 +276,16 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
       setPendingWrites((count) => count - 1);
     });
   };
+  const { environments } = useEnvironments();
+  const threadGroups = visibleThreadGroups(
+    mergeThreadGroups(
+      ...environments.flatMap((environment) =>
+        environment.serverConfig ? [environment.serverConfig.settings.threadGroups] : [],
+      ),
+    ),
+  );
+  const defaultGroupId =
+    threadGroups.find((group) => group.id === reference?.settings.defaultThreadGroupId)?.id ?? null;
   const disabled = !canWriteSettings || pendingWrites > 0 || !hasConnectedSelection;
   const managed = (...keys: string[]) => managedSettingReason(targets, keys, m);
   // A locked row keeps its explanation and says who manages it.
@@ -350,6 +363,30 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                     />
                   ))}
                 </SettingsSection>
+                {projectSelected ? (
+                  <SettingsSection
+                    title={gt("Default thread group")}
+                    footer={managed("defaultThreadGroupId")}
+                    trailing={
+                      pendingWrites === 0 && isMixed("defaultThreadGroupId") ? (
+                        <MixedValuesLabel projectSelected={projectSelected} />
+                      ) : null
+                    }
+                  >
+                    {[null, ...threadGroups].map((group, index) => (
+                      <SettingsChoiceRow
+                        key={group?.id ?? "active"}
+                        label={group?.name ?? gt("Active", { $context: "thread list section" })}
+                        selected={
+                          !isMixed("defaultThreadGroupId") && defaultGroupId === (group?.id ?? null)
+                        }
+                        separated={index > 0}
+                        disabled={disabledFor("defaultThreadGroupId")}
+                        onPress={() => write({ defaultThreadGroupId: group?.id ?? null })}
+                      />
+                    ))}
+                  </SettingsSection>
+                ) : null}
                 <SettingsSection
                   title={gt("Default permissions")}
                   footer={managed("defaultRuntimeMode")}

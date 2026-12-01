@@ -71,6 +71,7 @@ import { getProviderOptionCurrentValue, withLegacyUltracodeEffort } from "@t3too
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import { defaultThreadGroupId } from "@t3tools/shared/threadGroups";
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
 import { threadPullRequestUpdatedAtMs } from "@t3tools/shared/threadPullRequests";
 import {
@@ -3412,6 +3413,20 @@ const make = Effect.gen(function* () {
         const providers = yield* loadProviders;
         const cwd = yield* parentWorkspaceCwd(parent);
         const key = yield* requestKey(input.clientRequestId);
+        // Fork: an omitted group follows the project's default; null is Active.
+        const customGroupId =
+          input.groupId !== undefined
+            ? input.groupId
+            : defaultThreadGroupId(
+                resolveProjectSettings(
+                  yield* serverSettings.getSettings.pipe(
+                    Effect.mapError(() =>
+                      failure("orchestration_error", "Unable to read server settings."),
+                    ),
+                  ),
+                  parent.thread.projectId,
+                ).settings,
+              );
         const created = yield* Effect.forEach(
           input.threads,
           (request, index) =>
@@ -3492,7 +3507,7 @@ const make = Effect.gen(function* () {
                   branch: parent.thread.branch,
                   worktreePath: parent.thread.worktreePath,
                   // Fork: the create_threads handler has already validated the group.
-                  ...(input.groupId === undefined ? {} : { customGroupId: input.groupId }),
+                  ...(customGroupId === null ? {} : { customGroupId }),
                   ...(parent.thread.toolOverrides === undefined
                     ? {}
                     : { toolOverrides: parent.thread.toolOverrides }),
