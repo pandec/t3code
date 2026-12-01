@@ -207,7 +207,9 @@ describe("sidebar project folder new thread", () => {
     );
     await userEvent.click(screen.getByRole("button", { name: "New thread in acme/demo-repo" }));
 
-    expect(startThread).toHaveBeenCalledExactlyOnceWith(dev1ProjectRef);
+    expect(startThread).toHaveBeenCalledExactlyOnceWith(dev1ProjectRef, {
+      customGroupId: PROJECT_DEFAULT_THREAD_GROUP,
+    });
   });
 });
 

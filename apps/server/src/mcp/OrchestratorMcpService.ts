@@ -3413,19 +3413,20 @@ const make = Effect.gen(function* () {
         const providers = yield* loadProviders;
         const cwd = yield* parentWorkspaceCwd(parent);
         const key = yield* requestKey(input.clientRequestId);
-        // Fork: an omitted group follows the project's default.
+        // Fork: an omitted group follows the project's default; null is Active.
         const customGroupId =
-          input.groupId ??
-          defaultThreadGroupId(
-            resolveProjectSettings(
-              yield* serverSettings.getSettings.pipe(
-                Effect.mapError(() =>
-                  failure("orchestration_error", "Unable to read server settings."),
-                ),
-              ),
-              parent.thread.projectId,
-            ).settings,
-          );
+          input.groupId !== undefined
+            ? input.groupId
+            : defaultThreadGroupId(
+                resolveProjectSettings(
+                  yield* serverSettings.getSettings.pipe(
+                    Effect.mapError(() =>
+                      failure("orchestration_error", "Unable to read server settings."),
+                    ),
+                  ),
+                  parent.thread.projectId,
+                ).settings,
+              );
         const created = yield* Effect.forEach(
           input.threads,
           (request, index) =>

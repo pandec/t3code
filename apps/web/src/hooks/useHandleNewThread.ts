@@ -38,7 +38,6 @@ import {
   type ProjectGroupingSettings,
 } from "@t3tools/client-runtime/state/project-grouping";
 import { resolveNewThreadEnvMode, resolveProjectSettings } from "@t3tools/shared/projectSettings";
-import { defaultThreadGroupId } from "@t3tools/shared/threadGroups";
 import {
   readProjects,
   readThreadShell,
@@ -55,6 +54,7 @@ import {
 } from "../lib/chatThreadActions";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { trackPendingWorkspaceDefault } from "../lib/draftWorkspaceDefaults";
+import { readProjectDefaultThreadGroupId } from "../lib/projectDefaultThreadGroup";
 import { peekT3ProjectFile, readT3ProjectFile } from "../lib/t3ProjectFileDefaults";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentSummaries } from "../state/presentation";
@@ -397,7 +397,7 @@ export function createNewThreadHandler(router: AnyRouter) {
     // A group pick belongs to the unsent draft, like its branch and env mode: returning
     // to that draft keeps it, and only an explicit option or the picker changes it. A
     // promoted draft is left behind, so the next draft starts in the project's default.
-    const projectDefaultGroupId = defaultThreadGroupId(projectSettings.settings);
+    const projectDefaultGroupId = readProjectDefaultThreadGroupId(projectRef);
     const requestedGroupId =
       options?.customGroupId === PROJECT_DEFAULT_THREAD_GROUP
         ? projectDefaultGroupId

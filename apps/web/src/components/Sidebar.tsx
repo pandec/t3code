@@ -2063,7 +2063,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRevealSta
       }),
     });
     const target = entry?.targetProject ?? group;
-    void handleNewThread(scopeProjectRef(target.environmentId, target.id));
+    void handleNewThread(scopeProjectRef(target.environmentId, target.id), {
+      customGroupId: PROJECT_DEFAULT_THREAD_GROUP,
+    });
   });
   const handleProjectFolderContextMenu = useStableCallback(
     (
@@ -4215,7 +4217,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRevealSta
     });
     if (scopedProjectRef) {
       if (isMobile) setOpenMobile(false);
-      void handleNewThread(scopedProjectRef);
+      void handleNewThread(scopedProjectRef, { customGroupId: PROJECT_DEFAULT_THREAD_GROUP });
       return;
     }
     const context = {

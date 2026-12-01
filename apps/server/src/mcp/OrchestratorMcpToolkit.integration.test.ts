@@ -435,6 +435,18 @@ describe("orchestrator MCP toolkit", () => {
         expect(
           (yield* threadManagement.getThreadShell(defaulted.threads[0]!.threadId))?.customGroupId,
         ).toBe("group:project");
+        const activeCall = yield* invoke("create_threads", {
+          threads: [{ title: "Explicitly active" }],
+          groupId: null,
+          clientRequestId: "grouped-batch-active",
+        });
+        const active = yield* decodeCreateThreadsResult(activeCall.structuredContent).pipe(
+          Effect.orDie,
+        );
+        expect(
+          (yield* threadManagement.getThreadShell(active.threads[0]!.threadId))?.customGroupId ??
+            null,
+        ).toBeNull();
         expect(
           (yield* orchestrator.getThreadProjection(parentThreadId)).visibleTurnItems.some(
             (row) => row.item.type === "thread_created" && row.item.title === "Lost",

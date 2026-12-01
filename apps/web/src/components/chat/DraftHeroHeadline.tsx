@@ -15,6 +15,8 @@ import { useProjectAccentColors } from "~/hooks/useProjectAccentColors";
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
 import { useOrderWhileOpen } from "~/hooks/useOrderWhileOpen";
 import { moveDraftToProject } from "~/lib/moveDraftToProject";
+import { PROJECT_DEFAULT_THREAD_GROUP } from "~/lib/chatThreadActions";
+import { readProjectDefaultThreadGroupId } from "~/lib/projectDefaultThreadGroup";
 import { useProjectPin } from "~/hooks/useProjectGroupUpdate";
 import { useScratchProject } from "~/hooks/useScratchProject";
 import { isTriagePrompt } from "@t3tools/shared/triagePrompt";
@@ -201,9 +203,17 @@ export function DraftHeroHeadline({
     }
     pendingScratchRef.current = null;
     if (!moveDraftToProject(draftId, project)) {
-      // Fork: the empty draft's group (Active included) follows it to the project's draft.
+      // Fork: a picked group (Active included) follows the empty draft to the project's
+      // draft; one that only followed the old project's default takes the new project's.
+      const session = useComposerDraftStore.getState().getDraftSession(draftId);
+      const followsDefault =
+        session !== null &&
+        draftCustomGroupId ===
+          readProjectDefaultThreadGroupId(
+            scopeProjectRef(session.environmentId, session.projectId),
+          );
       void openProjectDraft(scopeProjectRef(project.environmentId, project.id), {
-        customGroupId: draftCustomGroupId,
+        customGroupId: followsDefault ? PROJECT_DEFAULT_THREAD_GROUP : draftCustomGroupId,
       });
     }
   };

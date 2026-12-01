@@ -191,9 +191,9 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
       }),
     ),
     groupId: Schema.optional(
-      TrimmedNonEmptyString.annotate({
+      Schema.NullOr(TrimmedNonEmptyString).annotate({
         description:
-          "Sidebar group the thread starts in, an id from t3_thread_groups. Omit for the project's default group (usually Active).",
+          "Sidebar group the thread starts in: an id from t3_thread_groups, or null for Active. Omit for the project's default group (usually Active).",
       }),
     ),
     clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),

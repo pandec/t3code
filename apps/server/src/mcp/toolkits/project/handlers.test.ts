@@ -429,6 +429,7 @@ it.effect("a launch without a group starts in the project's default group", () =
   Effect.gen(function* () {
     const launchWithDefault = Effect.fn("test.launchWithDefault")(function* (
       defaultThreadGroupId: string,
+      groupId?: null,
     ) {
       const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
       const { projectId, dependencies } = clientLaunchHarness({
@@ -444,7 +445,11 @@ it.effect("a launch without a group starts in the project's default group", () =
         ),
       );
       yield* toolkit
-        .handle("t3_thread_launch", { title: "Defaulted", projectId })
+        .handle("t3_thread_launch", {
+          title: "Defaulted",
+          projectId,
+          ...(groupId === undefined ? {} : { groupId }),
+        })
         .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
       return launched[0]?.customGroupId;
     });
@@ -452,6 +457,8 @@ it.effect("a launch without a group starts in the project's default group", () =
     expect(yield* launchWithDefault("group-1")).toBe("group-1");
     // A deleted or unknown default starts in Active.
     expect(yield* launchWithDefault("deleted-group")).toBeNull();
+    // An explicit null still starts in Active.
+    expect(yield* launchWithDefault("group-1", null)).toBeNull();
   }),
 );
 

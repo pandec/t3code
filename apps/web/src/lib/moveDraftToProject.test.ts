@@ -10,6 +10,10 @@ import { moveDraftToProject } from "./moveDraftToProject";
 const destinationWorkspace = vi.hoisted(() => ({
   read: null as Promise<{ envMode?: "local" | "worktree" }> | null,
 }));
+vi.mock("./projectDefaultThreadGroup", () => ({
+  readProjectDefaultThreadGroupId: (ref: { projectId: string }) =>
+    ref.projectId === "current" ? "group-current" : "group-added",
+}));
 vi.mock("./retargetDraftWorkspace", () => ({
   retargetDraftWorkspace: () => destinationWorkspace.read ?? Promise.resolve({}),
 }));
@@ -56,6 +60,22 @@ describe("moveDraftToProject", () => {
     expect(store.getDraftSessionByProjectRef(addedRef)?.draftId).toBe(draftId);
     expect(store.getDraftSessionByProjectRef(currentRef)).toBeNull();
     expect(store.getComposerDraft(draftId)?.prompt).toBe("Plan the next project");
+  });
+
+  it("moves a group that followed the old project's default to the new one's", () => {
+    const store = useComposerDraftStore.getState();
+    store.setPrompt(draftId, "Plan the next project");
+    store.setDraftThreadContext(draftId, { customGroupId: "group-current" });
+    moveDraftToProject(draftId, added);
+    expect(store.getDraftSession(draftId)?.customGroupId).toBe("group-added");
+  });
+
+  it("keeps a group the user picked", () => {
+    const store = useComposerDraftStore.getState();
+    store.setPrompt(draftId, "Plan the next project");
+    store.setDraftThreadContext(draftId, { customGroupId: "group-picked" });
+    moveDraftToProject(draftId, added);
+    expect(store.getDraftSession(draftId)?.customGroupId).toBe("group-picked");
   });
 
   it("leaves an empty draft in its project", () => {

@@ -151,7 +151,7 @@ const handlers = {
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const service = yield* OrchestratorMcpService.OrchestratorMcpService;
       // Fork: rejected before any thread exists, so a bad id creates nothing.
-      if (input.groupId !== undefined) {
+      if (typeof input.groupId === "string") {
         const groups = yield* ThreadGroupsMcpService.ThreadGroupsMcpService;
         yield* groups.requireGroup(input.groupId);
       }

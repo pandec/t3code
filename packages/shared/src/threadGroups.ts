@@ -79,11 +79,13 @@ export function threadGroupId(
     : null;
 }
 
-/** The group a new thread starts in under project-resolved settings; null (Active) when unset or deleted. */
+/** The group a new thread starts in under project-resolved settings; null (Active) when unset or
+ * deleted. Clients pass their merged catalog, since a new group may not have replicated yet. */
 export function defaultThreadGroupId(
   settings: Pick<ServerSettings, "defaultThreadGroupId" | "threadGroups">,
+  catalog: ReadonlyArray<ThreadGroup> = settings.threadGroups,
 ): string | null {
-  return threadGroupId({ customGroupId: settings.defaultThreadGroupId }, settings.threadGroups);
+  return threadGroupId({ customGroupId: settings.defaultThreadGroupId }, catalog);
 }
 
 /** Retry transient replication failures twice, stopping when superseded or disconnected. */
