@@ -99,6 +99,46 @@ export function macDevSigningRequirement(teamId: string): string {
   return `identifier "${MAC_DEV_APP_ID}" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "${teamId}"`;
 }
 
+// Select by hash: a team-ID name match is ambiguous with the team's Apple Distribution identity.
+export function findDeveloperIdIdentity(identities: string, teamId: string): string | undefined {
+  for (const line of identities.split("\n")) {
+    const match =
+      /^\s*\d+\) ([0-9A-F]{40}) "Developer ID Application: .+ \(([A-Z0-9]{10})\)"$/u.exec(line);
+    if (match?.[2] === teamId) return match[1];
+  }
+  return undefined;
+}
+
+/** The Dev app's Developer ID identity, for signing other tools with the same stable identity. */
+export const resolveMacDevSigningIdentity = Effect.fn("resolveMacDevSigningIdentity")(function* (
+  env: Readonly<Record<string, string | undefined>>,
+) {
+  const teamId = yield* resolveMacDevSigningTeam(env);
+  yield* unlockMacDevKeychain(env);
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const identities = yield* spawner
+    .string(
+      ChildProcess.make("/usr/bin/security", ["find-identity", "-v", "-p", "codesigning"], {
+        stdin: "ignore",
+        stdout: "pipe",
+        stderr: "inherit",
+      }),
+    )
+    .pipe(
+      Effect.mapError(
+        (cause) =>
+          new MacDevSigningError({ message: "Could not list code signing identities.", cause }),
+      ),
+    );
+  const identity = findDeveloperIdIdentity(identities, teamId);
+  if (identity === undefined) {
+    return yield* new MacDevSigningError({
+      message: `No valid Developer ID Application identity for team ${teamId} in Keychain. See docs/operations/00_development.md#signed-macos-dev-builds.`,
+    });
+  }
+  return identity;
+});
+
 export const verifyMacDevSignature = Effect.fn("verifyMacDevSignature")(function* (
   appPath: string,
   teamId: string,
