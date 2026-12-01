@@ -3,10 +3,12 @@ import * as Schema from "effect/Schema";
 import {
   DEFAULT_SERVER_SETTINGS,
   ExecutionEnvironmentCapabilities,
+  ProjectId,
   ServerSettings,
   ServerSettingsPatch,
   type ThreadGroup,
 } from "@t3tools/contracts";
+import { resolveProjectSettings } from "./projectSettings.ts";
 import { applyServerSettingsPatch } from "./serverSettings.ts";
 import {
   canSyncThreadGroups,
@@ -181,5 +183,18 @@ describe("defaultThreadGroupId", () => {
     expect(defaultThreadGroupId({ defaultThreadGroupId: "work", threadGroups })).toBe("work");
     expect(defaultThreadGroupId({ defaultThreadGroupId: "old", threadGroups })).toBeNull();
     expect(defaultThreadGroupId({ defaultThreadGroupId: "missing", threadGroups })).toBeNull();
+  });
+
+  it("lets a project choose Active over an environment default", () => {
+    const settings = decodeSettings({
+      defaultThreadGroupId: "work",
+      threadGroups: [group("work")],
+      projectSettingsFolded: true,
+      projectSettingsOverrides: { "project-active": { defaultThreadGroupId: null } },
+    });
+    const resolve = (projectId: string) =>
+      defaultThreadGroupId(resolveProjectSettings(settings, ProjectId.make(projectId)).settings);
+    expect(resolve("project-inherits")).toBe("work");
+    expect(resolve("project-active")).toBeNull();
   });
 });
