@@ -58,7 +58,7 @@ it("commits the final pointer position through the session that started the drag
 
   await screen.rerender(<Harness finish={secondFinish} />);
   pointer("pointerup", 145);
-  expect(resizeWidth).toHaveBeenCalledWith(245);
+  expect(resizeWidth).toHaveBeenCalledWith(245, 245);
   expect(firstFinish).toHaveBeenCalledExactlyOnceWith(245, true);
   expect(secondFinish).not.toHaveBeenCalled();
   expect(cleanup).toHaveBeenCalledOnce();
