@@ -198,13 +198,13 @@ function lifecycle(events: Array<string>, running: boolean, failAt?: "build" | "
   };
 }
 
-it.effect("stops a running app before building and always launches the installed app", () =>
+it.effect("builds before stopping a running app and always launches the installed app", () =>
   Effect.gen(function* () {
     const events: Array<string> = [];
 
     yield* runDesktopInstallLifecycle(lifecycle(events, true));
 
-    assert.deepStrictEqual(events, ["check", "stop", "build", "install", "start"]);
+    assert.deepStrictEqual(events, ["build", "check", "stop", "install", "start"]);
   }),
 );
 
@@ -214,11 +214,11 @@ it.effect("stops leftover processes even when the app itself is not running", ()
 
     yield* runDesktopInstallLifecycle(lifecycle(events, false));
 
-    assert.deepStrictEqual(events, ["check", "stop", "build", "install", "start"]);
+    assert.deepStrictEqual(events, ["build", "check", "stop", "install", "start"]);
   }),
 );
 
-it.effect("restores a previously running app when the rebuild fails", () =>
+it.effect("leaves the running app alone when the build fails", () =>
   Effect.gen(function* () {
     const events: Array<string> = [];
 
@@ -227,20 +227,20 @@ it.effect("restores a previously running app when the rebuild fails", () =>
     );
 
     assert.equal(error.message, "build failed");
-    assert.deepStrictEqual(events, ["check", "stop", "build", "start"]);
+    assert.deepStrictEqual(events, ["build"]);
   }),
 );
 
-it.effect("does not restore an app that was not running when the install failed", () =>
+it.effect("restores a previously running app when the install fails", () =>
   Effect.gen(function* () {
     const events: Array<string> = [];
 
-    const error = yield* runDesktopInstallLifecycle(lifecycle(events, false, "build")).pipe(
+    const error = yield* runDesktopInstallLifecycle(lifecycle(events, true, "install")).pipe(
       Effect.flip,
     );
 
-    assert.equal(error.message, "build failed");
-    assert.deepStrictEqual(events, ["check", "stop", "build"]);
+    assert.equal(error.message, "install failed");
+    assert.deepStrictEqual(events, ["build", "check", "stop", "install", "start"]);
   }),
 );
 
@@ -253,7 +253,7 @@ it.effect("does not launch an app that was stopped before a failed install", () 
     );
 
     assert.equal(error.message, "install failed");
-    assert.deepStrictEqual(events, ["check", "stop", "build", "install"]);
+    assert.deepStrictEqual(events, ["build", "check", "stop", "install"]);
   }),
 );
 

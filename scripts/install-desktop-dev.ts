@@ -672,13 +672,15 @@ const createLinuxLifecycle = Effect.fn("installDesktopDev.createLinuxLifecycle")
 export const runDesktopInstallLifecycle = Effect.fn("runDesktopInstallLifecycle")(function* (
   lifecycle: DesktopInstallLifecycle,
 ) {
-  // wasRunning only decides whether to restart the app after a failed build or install. Stop runs
+  // Build while the old app keeps running, so it is down only for the swap. A failed build leaves it
+  // untouched.
+  yield* lifecycle.build;
+  // wasRunning only decides whether to restart the app after a failed install. Stop runs
   // regardless: it also reaps a backend child that outlived its app, which would otherwise keep
   // running against the new install's T3 home. Stopping when nothing runs is a no-op.
   const wasRunning = yield* lifecycle.isRunning;
   const install = Effect.gen(function* () {
     yield* lifecycle.stop;
-    yield* lifecycle.build;
     yield* lifecycle.install;
   });
 
