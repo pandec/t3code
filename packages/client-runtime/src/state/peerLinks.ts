@@ -237,6 +237,14 @@ export const threadCanStartHandoff = (handoff: ThreadHandoff | null | undefined)
   handoff == null || handoff.state === "failed";
 
 /**
+ * Fork: a fork that shows its source's history cannot move, since a move carries only the
+ * thread's own messages; the server refuses it too. Side chats show only their own rows.
+ */
+export const threadHandoffInheritsForkHistory = (
+  thread: Pick<OrchestrationV2ThreadShell, "forkedFrom" | "lineage">,
+): boolean => thread.forkedFrom?.type === "run" && thread.lineage.sideChat !== true;
+
+/**
  * The machine a move starts on before the user picks: `preferred` while it can take the thread,
  * else the only one that can. Several with no preference leave the choice blank.
  */

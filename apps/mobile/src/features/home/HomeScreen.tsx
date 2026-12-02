@@ -109,6 +109,7 @@ import {
   THREAD_LIST_V2_SETTLED_INITIAL_COUNT,
   THREAD_LIST_V2_SETTLED_PAGE_COUNT,
   type ThreadListV2ListItem,
+  type ThreadListV2Scope,
 } from "../threads/threadListV2";
 import type { HomeListFilterMenuEnvironment } from "./home-list-filter-menu";
 import {
@@ -180,6 +181,7 @@ interface HomeScreenProps {
   readonly onMoveThread: (
     thread: EnvironmentThreadShell,
     direction: ThreadMoveDestination,
+    scope?: ThreadListV2Scope,
   ) => Promise<boolean>;
   readonly onRenameThread: (thread: EnvironmentThreadShell) => void;
   readonly onRegenerateThreadTitle: (thread: EnvironmentThreadShell) => Promise<boolean>;
@@ -422,7 +424,12 @@ export function HomeScreen(props: HomeScreenProps) {
   const handleSnoozeThread = props.onSnoozeThread;
   const handleUnsnoozeThread = props.onUnsnoozeThread;
   const handlePinThread = props.onPinThread;
-  const handleMoveThread = props.onMoveThread;
+  // Fork: a move plans against what this list shows, moved copies included.
+  const handleMoveThread = (thread: EnvironmentThreadShell, direction: ThreadMoveDestination) =>
+    props.onMoveThread(thread, direction, {
+      environmentId: props.selectedEnvironmentId,
+      projectRefs: v2ScopedProjectGroup === null ? null : v2ScopedProjectGroup.projectRefs,
+    });
   const handleUnpinThread = props.onUnpinThread;
   const handleSetThreadAutoSettle = props.onSetThreadAutoSettle;
   const handleSetThreadActiveMark = props.onSetThreadActiveMark;

@@ -943,6 +943,55 @@ function sortSettledThreadsReusingLast(
   return lastSettledOutput;
 }
 
+/** The environment or projects a thread list is filtered to; null lists every one. */
+export interface ThreadListV2Scope {
+  readonly environmentId: EnvironmentId | null;
+  readonly projectRefs?: ReadonlyArray<{
+    readonly environmentId: EnvironmentId;
+    readonly projectId: ProjectId;
+  }> | null;
+}
+
+function threadListV2ScopeThreads<T extends EnvironmentThreadShell>(
+  threads: ReadonlyArray<T>,
+  scope: ThreadListV2Scope,
+): T[] {
+  const projectKeys = scope.projectRefs
+    ? new Set(scope.projectRefs.map((ref) => `${ref.environmentId}:${ref.projectId}`))
+    : null;
+  return threads.filter(
+    (thread) =>
+      thread.archivedAt === null &&
+      isListedThreadLineage(thread.lineage) &&
+      (scope.environmentId === null || thread.environmentId === scope.environmentId) &&
+      (projectKeys === null || projectKeys.has(`${thread.environmentId}:${thread.projectId}`)),
+  );
+}
+
+function withoutThreadKeys<T extends EnvironmentThreadShell>(
+  threads: ReadonlyArray<T>,
+  keys: ReadonlySet<string>,
+): ReadonlyArray<T> {
+  return keys.size === 0
+    ? threads
+    : threads.filter(
+        (thread) =>
+          !keys.has(threadKey({ environmentId: thread.environmentId, threadId: thread.id })),
+      );
+}
+
+/**
+ * Fork: what a move in this list plans against. Every thread stays, so filters do not change a
+ * move, except the moved copies the list hides; a copy it shows because its filters hide the
+ * continuation stays movable.
+ */
+export function threadListV2MovableThreads<T extends EnvironmentThreadShell>(
+  threads: ReadonlyArray<T>,
+  scope: ThreadListV2Scope,
+): ReadonlyArray<T> {
+  return withoutThreadKeys(threads, movedThreadCopyKeys(threadListV2ScopeThreads(threads, scope)));
+}
+
 export function buildThreadListV2Items(input: {
   readonly pendingOrder?: PendingThreadOrder | null;
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
@@ -974,6 +1023,9 @@ export function buildThreadListV2Items(input: {
   readonly unloadedSettledCount?: number;
 }): ThreadListV2Layout {
   const now = input.now;
+  const filteredThreads = threadListV2ScopeThreads(input.threads, input);
+  // Only a continuation this list shows hides its moved copy; otherwise both would vanish.
+  const movedCopies = movedThreadCopyKeys(filteredThreads);
   const pending =
     input.pendingOrder == null
       ? null
@@ -981,15 +1033,13 @@ export function buildThreadListV2Items(input: {
           input.pendingOrder,
           getThreadListV2OrderedSection({
             ...input,
+            threads: withoutThreadKeys(input.threads, movedCopies),
             section: input.pendingOrder.section,
             pendingOrder: null,
           }),
         );
   const query = foldSearchQuery(input.searchQuery);
   const nowMs = Date.parse(now);
-  const projectKeys = input.projectRefs
-    ? new Set(input.projectRefs.map((ref) => `${ref.environmentId}:${ref.projectId}`))
-    : null;
 
   const workingShelfEnabled = input.workingShelfEnabled === true;
   const pinned: EnvironmentThreadShell[] = [];
@@ -999,24 +1049,7 @@ export function buildThreadListV2Items(input: {
   const snoozed: EnvironmentThreadShell[] = [];
   let nextSnoozeWakeAt: string | null = null;
   const queuedThreadKeys = input.queuedThreadKeys?.size ? input.queuedThreadKeys : undefined;
-  const filteredThreads = input.threads.filter(
-    (thread) =>
-      thread.archivedAt === null &&
-      isListedThreadLineage(thread.lineage) &&
-      (input.environmentId === null || thread.environmentId === input.environmentId) &&
-      (projectKeys === null || projectKeys.has(`${thread.environmentId}:${thread.projectId}`)),
-  );
-  // Only a continuation this list shows hides its moved copy; otherwise both would vanish.
-  const movedCopies = movedThreadCopyKeys(filteredThreads);
-  const listedThreads =
-    movedCopies.size === 0
-      ? filteredThreads
-      : filteredThreads.filter(
-          (thread) =>
-            !movedCopies.has(
-              threadKey({ environmentId: thread.environmentId, threadId: thread.id }),
-            ),
-        );
+  const listedThreads = withoutThreadKeys(filteredThreads, movedCopies);
   // The same matches as the command palette, typo fallback included. Only
   // listed threads are ranked: a hidden exact match must not turn typos off.
   const rankedMatches =

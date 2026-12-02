@@ -1,5 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
-import { defaultHandoffTarget } from "@t3tools/client-runtime/state/peerLinks";
+import {
+  defaultHandoffTarget,
+  threadHandoffInheritsForkHistory,
+} from "@t3tools/client-runtime/state/peerLinks";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -10,6 +13,7 @@ import { T, useGT, Var } from "gt-react";
 import { useState } from "react";
 
 import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { useQuietThreadShell } from "~/state/entities";
 import { useEnvironmentMachines } from "~/state/environments";
 import { useEnvironmentQuery } from "~/state/query";
 import { threadHandoffDialogThreadAtom, threadHandoffEnvironment } from "~/state/threadHandoff";
@@ -58,6 +62,8 @@ function ThreadHandoffDialog({
     }),
   );
   const start = useAtomCommand(threadHandoffEnvironment.start, { reportFailure: false });
+  const shell = useQuietThreadShell(threadRef);
+  const inheritsForkHistory = shell !== null && threadHandoffInheritsForkHistory(shell);
   const [picked, setPicked] = useState<EnvironmentId | null>(null);
   const options = targets.data?.options ?? [];
   const chosen = defaultHandoffTarget(options, picked);
@@ -114,7 +120,14 @@ function ThreadHandoffDialog({
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
-          {targets.data === null && targets.error === null ? (
+          {inheritsForkHistory ? (
+            <p role="alert" className="text-destructive text-sm">
+              <T>
+                This fork shows history from the thread it came from, so it can't move to another
+                machine yet.
+              </T>
+            </p>
+          ) : targets.data === null && targets.error === null ? (
             <p className="flex items-center gap-2 text-muted-foreground text-sm">
               <Spinner size="sm" />
               <T>Asking linked machines…</T>
@@ -164,7 +177,7 @@ function ThreadHandoffDialog({
               ))}
             </RadioGroup>
           )}
-          {project.picker}
+          {inheritsForkHistory ? null : project.picker}
         </DialogPanel>
         <DialogFooter>
           <Button variant="outline" size="sm" onClick={onClose}>
@@ -177,7 +190,9 @@ function ThreadHandoffDialog({
               else move(project.projectId);
             }}
             disabled={
-              chosen === undefined || (needsProject && !project.projectId && !project.clone)
+              inheritsForkHistory ||
+              chosen === undefined ||
+              (needsProject && !project.projectId && !project.clone)
             }
           >
             {project.clone

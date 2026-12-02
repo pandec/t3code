@@ -2,6 +2,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 
+import { ThreadToolOverrides } from "./agentTools.ts";
 import { AuthMcpClientAccess } from "./auth.ts";
 import {
   ContextTransferId,
@@ -721,6 +722,8 @@ export const OrchestratorMcpThreadImportInput = Schema.Struct({
   modelSelection: ModelSelection,
   runtimeMode: Schema.optional(RuntimeMode),
   interactionMode: Schema.optional(ProviderInteractionMode),
+  /** Fork: the thread's MCP server and skill switches, by name. Older peers omit it. */
+  toolOverrides: Schema.optional(ThreadToolOverrides),
   /** The checkout the thread works in here, already prepared. Omit for the project root. */
   worktreePath: Schema.optional(TrimmedNonEmptyString),
   branch: Schema.optional(TrimmedNonEmptyString),

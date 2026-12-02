@@ -101,6 +101,7 @@ import {
   THREAD_LIST_V2_SETTLED_PAGE_COUNT,
   type ThreadListV2ListItem,
 } from "./threadListV2";
+import type { ThreadMoveDestination } from "./threadOrder";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-context";
@@ -455,6 +456,12 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     onSelectThread(thread);
     openSwipeableRef.current?.close();
   };
+  // Fork: a move plans against what this list shows, moved copies included.
+  const handleMoveThread = (thread: EnvironmentThreadShell, direction: ThreadMoveDestination) =>
+    moveThread(thread, direction, {
+      environmentId: options.selectedEnvironmentId,
+      projectRefs: selectedProjectScope === null ? null : selectedProjectScope.projectRefs,
+    });
   const handleOpenThreadPullRequests = (
     thread: EnvironmentThreadShell,
     pr: ThreadPrPresentation,
@@ -652,7 +659,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             onForkThread={forkThread}
             onSetThreadAutoSettle={setThreadAutoSettle}
             onSetThreadActiveMark={setThreadActiveMark}
-            onMoveThread={moveThread}
+            onMoveThread={handleMoveThread}
             onSwipeableClose={handleSwipeableClose}
             onSwipeableWillOpen={handleSwipeableWillOpen}
             simultaneousSwipeGesture={sidebarScrollGesture}

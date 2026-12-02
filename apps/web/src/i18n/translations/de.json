@@ -4483,6 +4483,7 @@
   "b86bf0a7bb25c28a": "Nach {machine} verschieben",
   "5c22704c8f35eb62": "Auf einem anderen Rechner fortsetzen",
   "f174b5d3c91658f9": "Der Thread zieht mit seiner Unterhaltung und seinem Code um, einschließlich nicht gepushter Commits und nicht committeter Änderungen. Diese Kopie wird schreibgeschützt.",
+  "75cfbe16d11a3201": "Dieser Fork zeigt den Verlauf des Threads, aus dem er stammt, und kann deshalb noch nicht auf einen anderen Rechner umziehen.",
   "619892264737e0aa": "Verknüpfte Rechner werden gefragt…",
   "ac6f0547a17af482": "läuft",
   "ff6a691011a6c521": "fehlgeschlagen",

@@ -4480,6 +4480,7 @@
   "b86bf0a7bb25c28a": "Mover a {machine}",
   "5c22704c8f35eb62": "Continuar en otra máquina",
   "f174b5d3c91658f9": "El hilo se mueve con su conversación y su código, incluidos los commits que no has enviado y los cambios sin confirmar. Esta copia pasa a ser de solo lectura.",
+  "75cfbe16d11a3201": "Este fork muestra el historial del hilo del que proviene, así que todavía no puede moverse a otra máquina.",
   "619892264737e0aa": "Consultando las máquinas vinculadas…",
   "ac6f0547a17af482": "en curso",
   "ff6a691011a6c521": "fallida",

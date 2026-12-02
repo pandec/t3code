@@ -4894,6 +4894,7 @@
   "af227160f4ea1d2a": "No se pudo mover el hilo.",
   "f174b5d3c91658f9": "El hilo se mueve con su conversación y su código, incluidos los commits que no has enviado y los cambios sin confirmar. Esta copia pasa a ser de solo lectura.",
   "a87c05459518cd4a": "Aún hay un mensaje pendiente de envío en este dispositivo. Envíalo o descártalo primero.",
+  "75cfbe16d11a3201": "Este fork muestra el historial del hilo del que proviene, así que todavía no puede moverse a otra máquina.",
   "7fa8a4d836b4d075": "Esta máquina no tiene máquinas vinculadas. Vincula una en Ajustes desde la app de escritorio o la web.",
   "05ba3b5f06a7acfe": "Cerrar archivos",
   "c7e4f052c3d6c066": "Abrir archivos",

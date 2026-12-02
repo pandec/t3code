@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { act, render } from "../../../test/render";
 import { ThreadPaneContext } from "../thread-split/threadPaneContext";
 import { useThreadSplitStore } from "../thread-split/threadSplitStore";
-import { ThreadHandoffFollower } from "./ThreadHandoffBanner";
+import { ThreadHandoffFollower, useThreadHandoffBannerItem } from "./ThreadHandoffBanner";
 
 const state = vi.hoisted(() => ({
   navigate: vi.fn(async () => undefined),
@@ -67,5 +67,23 @@ describe("ThreadHandoffFollower", () => {
     } finally {
       useThreadSplitStore.setState(initialSplit, true);
     }
+  });
+});
+
+describe("useThreadHandoffBannerItem", () => {
+  it("opens a move to an unconnected machine over the link and connects to it", async () => {
+    state.connected = [here];
+    state.navigate.mockClear();
+    function Banner() {
+      return <>{useThreadHandoffBannerItem(shell)?.actions}</>;
+    }
+    await using screen = await render(<Banner />);
+    await screen.getByRole("button", { name: "Open on Laptop" }).click();
+    expect(state.navigate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: "/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId",
+        search: { connect: true },
+      }),
+    );
   });
 });

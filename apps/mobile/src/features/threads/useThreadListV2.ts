@@ -13,6 +13,7 @@ import {
   buildThreadListV2Items,
   buildThreadListV2ListItems,
   getThreadListV2OrderedSection,
+  threadListV2MovableThreads,
   resolveThreadListV2SnoozePresetsByEnvironment,
   threadListInboxReturns,
   threadListV2LayoutTime,
@@ -124,16 +125,20 @@ export function useThreadListV2(input: {
   );
   // Compute move availability per section; per-row planning is quadratic.
   const moveAvailability = useMemo(() => {
+    const movable = threadListV2MovableThreads(threads, {
+      environmentId: input.environmentId,
+      projectRefs: input.projectRefs,
+    });
     const sectionAvailability = (section: "pinned" | "active") =>
       computeGroupedThreadMoveAvailability({
         groups: input.customGroups,
-        allThreads: threads,
+        allThreads: movable,
         section,
         pendingOrder: input.pendingOrder,
         reorderableEnvironmentIds:
           section === "pinned" ? input.pinReorderEnvironmentIds : input.activeReorderEnvironmentIds,
         ordered: getThreadListV2OrderedSection({
-          threads,
+          threads: movable,
           section,
           pendingOrder: input.pendingOrder,
           now: layoutTime,
@@ -149,6 +154,8 @@ export function useThreadListV2(input: {
   }, [
     input.customGroups,
     threads,
+    input.environmentId,
+    input.projectRefs,
     input.pendingOrder,
     input.pinReorderEnvironmentIds,
     input.activeReorderEnvironmentIds,

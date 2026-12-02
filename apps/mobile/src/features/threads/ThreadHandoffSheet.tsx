@@ -1,4 +1,6 @@
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { threadHandoffInheritsForkHistory } from "@t3tools/client-runtime/state/peerLinks";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -18,6 +20,7 @@ import { ScreenContent } from "../../components/ui/ScreenContent";
 import { SheetHeader } from "../../components/ui/SheetHeader";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { NativeStackScreenOptions } from "../../native/StackHeader";
+import { useQuietThreadShell } from "../../state/entities";
 import { useEnvironmentQuery } from "../../state/query";
 import { threadHandoffEnvironment } from "../../state/threadHandoff";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -46,6 +49,9 @@ export function ThreadHandoffSheet({ route }: StaticScreenProps<HandoffTarget>) 
   const [error, setError] = useState<string | null>(null);
   // A message in the outbox exists only on this device, and a moved thread refuses it.
   const outboxWaiting = useQueuedThreadKeys().has(scopedThreadKey(environmentId, threadId));
+  const shell = useQuietThreadShell(scopeThreadRef(environmentId, threadId));
+  const inheritsForkHistory = shell !== null && threadHandoffInheritsForkHistory(shell);
+  const blocked = outboxWaiting || inheritsForkHistory;
   const close = () => navigation.goBack();
 
   const choose = async (target: EnvironmentId, projectId?: ProjectId) => {
@@ -74,7 +80,7 @@ export function ThreadHandoffSheet({ route }: StaticScreenProps<HandoffTarget>) 
     { environmentId, threadId },
     picked,
     needsProject,
-    starting !== null || outboxWaiting,
+    starting !== null || blocked,
     chosen?.projectChoices,
   );
   const content = (
@@ -95,6 +101,14 @@ export function ThreadHandoffSheet({ route }: StaticScreenProps<HandoffTarget>) 
           <T>A message is still waiting to send from this device. Send or discard it first.</T>
         </Text>
       ) : null}
+      {inheritsForkHistory ? (
+        <Text accessibilityRole="alert" className="pt-2 text-sm text-danger-foreground">
+          <T>
+            This fork shows history from the thread it came from, so it can't move to another
+            machine yet.
+          </T>
+        </Text>
+      ) : null}
       {targets.data === null ? (
         <Text className="pt-4 text-sm text-foreground-muted">
           {targets.error ?? gt("Asking linked machines…")}
@@ -108,7 +122,7 @@ export function ThreadHandoffSheet({ route }: StaticScreenProps<HandoffTarget>) 
           const disabled =
             (option.reason !== null && !option.projectSelectionRequired) ||
             starting !== null ||
-            outboxWaiting;
+            blocked;
           return (
             <Pressable
               key={option.environmentId}
@@ -138,7 +152,7 @@ export function ThreadHandoffSheet({ route }: StaticScreenProps<HandoffTarget>) 
         <Button
           label={project.clone ? gt("Add project and move") : gt("Move")}
           tone="primary"
-          disabled={starting !== null || outboxWaiting}
+          disabled={starting !== null || blocked}
           onPress={() => {
             if (project.clone) project.clone();
             else void choose(picked, project.projectId);

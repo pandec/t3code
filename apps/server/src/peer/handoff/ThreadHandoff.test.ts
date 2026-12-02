@@ -4,6 +4,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   CommandId,
   EnvironmentId,
+  EventId,
   linkOriginIsFenced,
   MessageId,
   OrchestratorMcpFailure,
@@ -15,6 +16,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
 import * as Context from "effect/Context";
@@ -62,6 +64,7 @@ import * as ServerSettings from "../../serverSettings.ts";
 import * as SourceControlRepositoryService from "../../sourceControl/SourceControlRepositoryService.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
 import * as VcsProcess from "../../vcs/VcsProcess.ts";
+import { withWorkspaceLease } from "../../workspace/workspaceLease.ts";
 import * as PeerForwarding from "../PeerForwarding.ts";
 import * as PeerLinks from "../PeerLinks.ts";
 import { descriptorOf, layerLinkingEnvironment, linkTo, servePeer } from "../PeerLinks.testkit.ts";
@@ -392,6 +395,7 @@ const makeLaptop = (
       links: Context.get(linking, PeerLinks.PeerLinks),
       orchestrator: Context.get(core, Orchestrator.OrchestratorV2),
       threads: Context.get(core, ThreadManagement.ThreadManagementService),
+      events: Context.get(core, EventSink.EventSinkV2),
       handoff: Context.get(here, ThreadHandoff.ThreadHandoff),
     };
   });
@@ -501,6 +505,14 @@ it.live("finishes the original thread move after disconnecting during packaging"
         })
         .pipe(Effect.forkScoped);
       yield* Deferred.await(packaging);
+      // Storage cleanup takes the checkout's lease to remove it; packing holds that lease.
+      const cleanupEntered = yield* Deferred.make<void>();
+      const cleanup = yield* withWorkspaceLease(
+        laptopRepo,
+        Deferred.succeed(cleanupEntered, undefined),
+      ).pipe(Effect.forkScoped({ startImmediately: true }));
+      yield* withWorkspaceLease(path.join(root, "other"), Effect.void);
+      expect(yield* Deferred.isDone(cleanupEntered)).toBe(false);
       const source = yield* a.orchestrator.getThreadProjection(threadId);
       // A WebSocket disconnect interrupts its outstanding request.
       const disconnect = yield* Fiber.interrupt(request).pipe(
@@ -515,6 +527,7 @@ it.live("finishes the original thread move after disconnecting during packaging"
         ({ thread }) => thread.handoff?.state === "departed",
       );
       expect(after.thread.handoff?.handoffId).toBe(source.thread.handoff?.handoffId);
+      yield* Fiber.join(cleanup);
     }),
   ).pipe(Effect.provide(layerTestHost)),
 );
@@ -534,6 +547,13 @@ it.live.each([0, 2])(
         const a = yield* makeLaptop(laptopRepo, laptopTurns, undefined, dropped);
         yield* linkTo(a.links, b, "full-access");
         yield* seedThread(a, laptopRepo);
+        const toolOverrides = { mcpServers: { linear: false }, skills: { "deploy-docs": true } };
+        yield* a.orchestrator.dispatch({
+          type: "thread.tool-overrides.set",
+          commandId: CommandId.make("command:tool-overrides:laptop-login"),
+          threadId,
+          toolOverrides,
+        });
 
         // The thread's work on the laptop: an unpushed commit, then uncommitted edits.
         yield* git(laptopRepo, ["checkout", "--quiet", "-b", "fix/login"]);
@@ -573,6 +593,7 @@ it.live.each([0, 2])(
         // On the box: the thread, its history, its first run with that context.
         const there = yield* idle(b.orchestrator, moved.threadId);
         expect(there.thread.historyOrigin).toBe("v1_import");
+        expect(there.thread.toolOverrides).toEqual(toolOverrides);
         expect(there.messages.some((message) => message.text.includes("LAPTOP_QUESTION"))).toBe(
           true,
         );
@@ -1112,6 +1133,54 @@ it.live("a restart does not settle turns that ended before it", () =>
   ).pipe(Effect.provide(layerTestHost)),
 );
 
+it.live("a restart settles a move that was archived mid-flight", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { laptopRepo } = yield* makeRepos;
+      const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      const a = yield* makeLaptop(laptopRepo, turns);
+      yield* createThread(a, laptopRepo);
+      yield* a.orchestrator.dispatch({
+        type: "thread.handoff.update",
+        commandId: CommandId.make("command:handoff:archived-mid-flight"),
+        threadId,
+        expected: null,
+        handoff: {
+          state: "departing",
+          handoffId: "archived-mid-flight",
+          environmentId: box.environmentId,
+          label: "Box",
+          projectId: ProjectId.make("project:box"),
+        },
+      });
+      // Archived while moving, as a server before the archive guard allowed.
+      const { thread } = yield* a.orchestrator.getThreadProjection(threadId);
+      const archivedAt = DateTime.makeUnsafe("2026-12-01T00:00:00.000Z");
+      yield* a.events.write({
+        events: [
+          {
+            id: EventId.make("event:archived-mid-flight"),
+            type: "thread.metadata-updated",
+            threadId,
+            providerInstanceId: thread.providerInstanceId,
+            occurredAt: archivedAt,
+            payload: { ...thread, archivedAt, updatedAt: archivedAt },
+          },
+        ],
+      });
+
+      yield* a.handoff.start_();
+      // The box is not linked, so the recovered move fails and releases the thread.
+      const settled = yield* until(
+        a.orchestrator,
+        threadId,
+        ({ thread }) => thread.handoff?.state === "failed",
+      );
+      expect(settled.thread.archivedAt).not.toBeNull();
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
+);
+
 it.live("settling a thread with no move reads no runs or messages", () =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -1298,7 +1367,9 @@ it.live("a fork showing its source's history cannot move, while a side chat can"
 
       // The move would carry only the fork's own messages, not the history it shows.
       const fork = yield* forkAndMove(ThreadId.make("thread:laptop-fork"), false);
-      expect(fork.message).toContain("history forked from another thread");
+      expect(fork.message).toBe(
+        "This fork shows history from the thread it came from, so it can't move to another machine yet.",
+      );
       // A side chat shows only its own rows, so it gets as far as the link check.
       const sideChat = yield* forkAndMove(ThreadId.make("thread:laptop-side-chat"), true);
       expect(sideChat.message).toBe("That environment is not linked.");

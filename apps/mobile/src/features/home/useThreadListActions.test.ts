@@ -184,7 +184,7 @@ vi.mock("../../state/thread-order", () => ({
 }));
 vi.mock("../../state/threads", () => ({
   environmentThreadShells: { threadShellsAtom: "thread-shells" },
-  steadyNavigationThreadShellsAtom: "thread-shells",
+  steadyListedThreadShellsAtom: "thread-shells",
   steadyShellsHoldingAtom: "steady-shells-holding",
   threadEnvironment: {
     pendingSyncAtom: () => "pending-sync",
@@ -520,6 +520,38 @@ describe("thread reorder connection availability", () => {
       ]);
     },
   );
+
+  it("moves a moved thread's copy that a list shows because it filters out the continuation", async () => {
+    const moved = makeThread({
+      activeOrderKey: "m",
+      handoff: {
+        state: "departed",
+        handoffId: "handoff-1",
+        environmentId: otherEnvironmentId,
+        label: "Box",
+        threadId: ThreadId.make("continuation"),
+      },
+    });
+    state.shells = [
+      moved,
+      makeThread({ id: ThreadId.make("neighbor"), activeOrderKey: "g" }),
+      makeThread({
+        id: ThreadId.make("continuation"),
+        environmentId: otherEnvironmentId,
+        activeOrderKey: "z",
+      }),
+    ];
+    const { moveThread } = useThreadListActions();
+
+    // Unfiltered, the list shows the continuation in its place.
+    expect(await moveThread(moved, "up")).toBe(false);
+    expect(
+      await moveThread(moved, "up", { environmentId: primaryEnvironmentId, projectRefs: null }),
+    ).toBe(true);
+    expect(state.requests).toEqual([
+      expect.objectContaining({ action: "reorderActive", environmentId: primaryEnvironmentId }),
+    ]);
+  });
 });
 
 describe("thread action undo", () => {

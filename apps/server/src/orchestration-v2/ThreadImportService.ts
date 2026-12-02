@@ -148,6 +148,7 @@ const make = Effect.gen(function* () {
             modelSelection: input.modelSelection,
             runtimeMode: input.runtimeMode,
             interactionMode: input.interactionMode,
+            ...(input.toolOverrides === undefined ? {} : { toolOverrides: input.toolOverrides }),
             branch: workspace === undefined ? (input.branch ?? null) : workspace.branch,
             worktreePath:
               workspace === undefined ? (input.worktreePath ?? null) : workspace.worktreePath,
