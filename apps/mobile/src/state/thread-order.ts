@@ -10,10 +10,12 @@ import {
 import {
   getThreadListV2OrderedSection,
   nextSnoozeWakeAfter,
+  threadListV2MovableThreads,
+  type ThreadListV2Scope,
 } from "../features/threads/threadListV2";
 import { appAtomRegistry } from "./atom-registry";
 import { environmentServerConfigsAtom } from "./server";
-import { steadyNavigationThreadShellsAtom } from "./threads";
+import { steadyListedThreadShellsAtom, steadyNavigationThreadShellsAtom } from "./threads";
 import { queuedThreadKeysAtom } from "./use-thread-outbox";
 
 export const threadArrangementOpenAtom = Atom.make(false).pipe(Atom.keepAlive);
@@ -33,12 +35,22 @@ let refreshPendingOrder: (() => void) | undefined;
 // hold's subscriptions so its clocks and listeners do not outlive it.
 let teardownPendingOrder: (() => void) | undefined;
 
+/**
+ * Fork: the rows a move plans and its hold reconciles against. A list filtered to `scope` keeps
+ * the moved copies it shows; without one, as the unfiltered arrangement sheet lists them.
+ */
+export function threadMoveRows(scope?: ThreadListV2Scope) {
+  return scope === undefined
+    ? appAtomRegistry.get(steadyNavigationThreadShellsAtom)
+    : threadListV2MovableThreads(appAtomRegistry.get(steadyListedThreadShellsAtom), scope);
+}
+
 export function getPendingThreadOrder(): PendingThreadOrder | null {
   refreshPendingOrder?.();
   return appAtomRegistry.get(pendingThreadOrderAtom);
 }
 
-export function beginPendingThreadOrder(pending: PendingThreadOrder) {
+export function beginPendingThreadOrder(pending: PendingThreadOrder, scope?: ThreadListV2Scope) {
   const unsubscribers: (() => void)[] = [];
   // A timed wake can change section membership without a shell event, so the
   // hold also re-checks on each minute and at the next snooze expiry.
@@ -65,7 +77,7 @@ export function beginPendingThreadOrder(pending: PendingThreadOrder) {
     const current = appAtomRegistry.get(pendingThreadOrderAtom);
     if (current === null) return;
     const configs = appAtomRegistry.get(environmentServerConfigsAtom);
-    const threads = appAtomRegistry.get(steadyNavigationThreadShellsAtom);
+    const threads = threadMoveRows(scope);
     const nowMs = Date.now();
     const ordered = getThreadListV2OrderedSection({
       threads,
@@ -92,12 +104,15 @@ export function beginPendingThreadOrder(pending: PendingThreadOrder) {
   teardownPendingOrder = teardown;
   appAtomRegistry.set(pendingThreadOrderAtom, pending);
   unsubscribers.push(
-    appAtomRegistry.subscribe(steadyNavigationThreadShellsAtom, refresh),
+    appAtomRegistry.subscribe(
+      scope === undefined ? steadyNavigationThreadShellsAtom : steadyListedThreadShellsAtom,
+      refresh,
+    ),
     appAtomRegistry.subscribe(environmentServerConfigsAtom, refresh),
     appAtomRegistry.subscribe(queuedThreadKeysAtom, refresh),
     minuteTick.subscribe(refresh),
   );
-  armWake(nextSnoozeWakeAfter(appAtomRegistry.get(steadyNavigationThreadShellsAtom), Date.now()));
+  armWake(nextSnoozeWakeAfter(threadMoveRows(scope), Date.now()));
   return {
     isPending: () => {
       refresh();

@@ -43,7 +43,6 @@ import {
 } from "../../state/thread-lifecycle-outbox-model";
 import {
   environmentThreadShells,
-  steadyListedThreadShellsAtom,
   steadyShellsHoldingAtom,
   threadEnvironment,
 } from "../../state/threads";
@@ -55,17 +54,14 @@ import {
   beginPendingThreadOrder,
   getPendingThreadOrder,
   threadDropBusyAtom,
+  threadMoveRows,
 } from "../../state/thread-order";
 import {
   createPendingThreadOrder,
   createThreadMovePlanner,
   threadDropLifecycle,
 } from "../threads/threadOrder";
-import {
-  getThreadListV2OrderedSection,
-  threadListV2MovableThreads,
-  type ThreadListV2Scope,
-} from "../threads/threadListV2";
+import { getThreadListV2OrderedSection, type ThreadListV2Scope } from "../threads/threadListV2";
 import { confirmQueuedMessageDiscard, threadCanArchive } from "./threadArchive";
 import { resolveThreadTitleRename } from "../threads/thread-title-rename";
 import { useForkConversation } from "../threads/useForkConversation";
@@ -155,7 +151,7 @@ function checkThreadOperationPermission(
 
 /**
  * The live row of a thread that a list passes to an action. A list holds its rows while an
- * environment synchronizes (`steadyListedThreadShellsAtom`), so its row can be older than
+ * environment synchronizes (`steadyNavigationThreadShellsAtom`), so its row can be older than
  * the client's data: an undo plan or a guard read from it would use replaced state.
  */
 function liveThread(thread: EnvironmentThreadShell): EnvironmentThreadShell {
@@ -996,17 +992,14 @@ export function useThreadListActions(
   const moveThread = async (
     thread: EnvironmentThreadShell,
     direction: ThreadMoveDestination,
-    scope: ThreadListV2Scope = { environmentId: null },
+    scope?: ThreadListV2Scope,
   ) => {
     if (!checkThreadOperationPermission(thread, m(msg("Could not move thread")))) return false;
     if (getPendingThreadOrder() !== null || appAtomRegistry.get(threadDropBusyAtom)) return false;
     // The rows on screen can be older than the server's while they wait to show. A move
     // planned from them could act on a pin or an order key that the server has replaced.
     if (appAtomRegistry.get(steadyShellsHoldingAtom)) return false;
-    const shells = threadListV2MovableThreads(
-      appAtomRegistry.get(steadyListedThreadShellsAtom),
-      scope,
-    );
+    const shells = threadMoveRows(scope);
     const current = shells.find(
       (row) => row.id === thread.id && row.environmentId === thread.environmentId,
     );
@@ -1101,6 +1094,7 @@ export function useThreadListActions(
             direction,
             assignments,
           }),
+          scope,
         );
     const reorder = section === "pinned" ? reorderPinnedMutation : reorderActiveMutation;
     const moved = await (async () => {

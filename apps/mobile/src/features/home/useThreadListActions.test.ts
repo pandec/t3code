@@ -166,25 +166,31 @@ vi.mock("../../state/use-atom-command", () => ({
   useAtomCommand: (command: unknown) => command,
 }));
 vi.mock("../../state/use-thread-outbox", () => ({ queuedThreadKeysAtom: "queued-thread-keys" }));
-vi.mock("../../state/thread-order", () => ({
-  threadDropBusyAtom: "thread-drop-busy",
-  getPendingThreadOrder: () => state.pendingOrder,
-  beginPendingThreadOrder: () => {
-    state.pendingOrder = {};
-    return {
-      isPending: () => state.pendingOrder !== null,
-      complete: () => {
-        state.pendingOrder = null;
-      },
-      cancel: () => {
-        state.pendingOrder = null;
-      },
-    };
-  },
-}));
+vi.mock("../../state/thread-order", async () => {
+  const { threadListV2MovableThreads } = await import("../threads/threadListV2");
+  return {
+    threadDropBusyAtom: "thread-drop-busy",
+    // The real rows: the unfiltered list hides every moved copy whose continuation it lists.
+    threadMoveRows: (scope?: { readonly environmentId: EnvironmentId | null }) =>
+      threadListV2MovableThreads(state.shells, scope ?? { environmentId: null }),
+    getPendingThreadOrder: () => state.pendingOrder,
+    beginPendingThreadOrder: () => {
+      state.pendingOrder = {};
+      return {
+        isPending: () => state.pendingOrder !== null,
+        complete: () => {
+          state.pendingOrder = null;
+        },
+        cancel: () => {
+          state.pendingOrder = null;
+        },
+      };
+    },
+  };
+});
 vi.mock("../../state/threads", () => ({
   environmentThreadShells: { threadShellsAtom: "thread-shells" },
-  steadyListedThreadShellsAtom: "thread-shells",
+  steadyNavigationThreadShellsAtom: "thread-shells",
   steadyShellsHoldingAtom: "steady-shells-holding",
   threadEnvironment: {
     pendingSyncAtom: () => "pending-sync",
