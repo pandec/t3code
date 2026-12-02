@@ -432,7 +432,14 @@ const make = Effect.gen(function* () {
         offSwitches !== undefined &&
         (yield* links.resolve(handoff.environmentId).pipe(
           Effect.map((resolved) => resolved.capabilities.threadImportToolOverrides === true),
-          Effect.orElseSucceed(() => false),
+          // Only a read descriptor may drop the switches; a failed probe must not lose them.
+          Effect.mapError(
+            (error) =>
+              new ThreadHandoffError({
+                reason: "failed",
+                message: `Couldn't check what the other machine supports. Try again. (${error.message})`,
+              }),
+          ),
         ))
           ? offSwitches
           : undefined;
