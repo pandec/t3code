@@ -15,6 +15,7 @@ import {
   type ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
+import { offThreadToolOverrides } from "@t3tools/shared/agentTools";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -23,6 +24,7 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as HttpBody from "effect/http/HttpBody";
@@ -40,6 +42,7 @@ import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
 import * as RepositoryIdentityResolver from "../../project/RepositoryIdentityResolver.ts";
 import { forkParked } from "../../serverActivation.ts";
+import { withWorkspaceLease } from "../../workspace/workspaceLease.ts";
 import * as PeerForwarding from "../PeerForwarding.ts";
 import * as PeerLinks from "../PeerLinks.ts";
 import * as HandoffGit from "./HandoffGit.ts";
@@ -114,8 +117,9 @@ const STILL_FENCED =
 const SUBAGENTS_STILL_WORK =
   "Background subagents are still working in this thread. Move it once they finish, or stop them.";
 
+/** Fork: a move carries only the thread's own messages, not history it shows from its source. */
 const INHERITED_HISTORY =
-  "This thread shows history forked from another thread, and a move carries only its own messages. Start a new thread there instead.";
+  "This fork shows history from the thread it came from, so it can't move to another machine yet.";
 
 /** Fork: as ProjectionStore's `inheritedRunFork`; side chats show only their own rows. */
 const inheritsForkHistory = (thread: Pick<OrchestrationV2AppThread, "forkedFrom" | "lineage">) =>
@@ -135,6 +139,7 @@ const make = Effect.gen(function* () {
   const git = yield* HandoffGit.HandoffGit;
   const httpClient = yield* HttpClient.HttpClient;
   const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
   const random = yield* SecureRandom.SecureRandom;
   const hereId = yield* ServerEnvironment.ServerEnvironment.pipe(
     Effect.flatMap((environment) => environment.getEnvironmentId),
@@ -404,7 +409,13 @@ const make = Effect.gen(function* () {
       const packed =
         cwd === undefined
           ? undefined
-          : yield* git.pack({ cwd, handoffId: handoff.handoffId, outDir: tempDir }).pipe(
+          : yield* withWorkspaceLease(
+              cwd,
+              // Fork: storage cleanup takes this lease to remove a checkout; hold it while packing.
+              git.pack({ cwd, handoffId: handoff.handoffId, outDir: tempDir }),
+            ).pipe(
+              Effect.provideService(FileSystem.FileSystem, fileSystem),
+              Effect.provideService(Path.Path, path),
               Effect.catchTags({
                 // A thread outside git moves with its conversation only.
                 HandoffNotARepositoryError: () => Effect.undefined,
@@ -415,6 +426,23 @@ const make = Effect.gen(function* () {
             );
       const attachmentId =
         packed === undefined ? undefined : yield* upload(scope, handoff.environmentId, packed);
+      // Fork: a peer from before the field refuses the whole import for it.
+      const offSwitches = offThreadToolOverrides(thread.toolOverrides);
+      const toolOverrides =
+        offSwitches !== undefined &&
+        (yield* links.resolve(handoff.environmentId).pipe(
+          Effect.map((resolved) => resolved.capabilities.threadImportToolOverrides === true),
+          // Only a read descriptor may drop the switches; a failed probe must not lose them.
+          Effect.mapError(
+            (error) =>
+              new ThreadHandoffError({
+                reason: "failed",
+                message: `Couldn't check what the other machine supports. Try again. (${error.message})`,
+              }),
+          ),
+        ))
+          ? offSwitches
+          : undefined;
       const importThere = forwarding.call(
         scope,
         ProjectToolkit.tools.t3_thread_import,
@@ -430,6 +458,8 @@ const make = Effect.gen(function* () {
           modelSelection: thread.modelSelection,
           runtimeMode: yield* modeWithinLink(handoff.environmentId, thread.runtimeMode),
           interactionMode: thread.interactionMode,
+          // Fork: only off switches, by name; servers, keys and secrets stay here.
+          ...(toolOverrides === undefined ? {} : { toolOverrides }),
           messages: yield* conversation(threadId),
           continuationPrompt:
             handoff.continuationPrompt ??
@@ -972,8 +1002,10 @@ const make = Effect.gen(function* () {
     forkParked(
       Effect.gen(function* () {
         // Moves a restart cut short, or that were waiting for a turn that ended meanwhile.
+        // Fork: archived too, as a move archived before the archive guard existed must settle.
+        // One read, so a thread unarchived meanwhile is in one list or the other.
         const shells = yield* projections.getShellSnapshot().pipe(
-          Effect.map((snapshot) => snapshot.threads),
+          Effect.map((snapshot) => [...snapshot.threads, ...snapshot.archivedThreads]),
           Effect.orElseSucceed(() => []),
         );
         yield* Effect.forEach(

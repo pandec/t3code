@@ -4903,6 +4903,7 @@
   "af227160f4ea1d2a": "Could not move the thread.",
   "f174b5d3c91658f9": "The thread moves with its conversation and its code, including commits you have not pushed and uncommitted changes. This copy becomes read-only.",
   "a87c05459518cd4a": "A message is still waiting to send from this device. Send or discard it first.",
+  "75cfbe16d11a3201": "This fork shows history from the thread it came from, so it can't move to another machine yet.",
   "7fa8a4d836b4d075": "This machine has no linked machines. Link one in Settings on desktop or web.",
   "05ba3b5f06a7acfe": "Close files",
   "c7e4f052c3d6c066": "Open files",

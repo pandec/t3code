@@ -4482,6 +4482,7 @@
   "b86bf0a7bb25c28a": "Przenieś na {machine}",
   "5c22704c8f35eb62": "Kontynuuj na innym komputerze",
   "f174b5d3c91658f9": "Wątek przenosi się z rozmową i kodem, łącznie z niewypchniętymi commitami i niezatwierdzonymi zmianami. Ta kopia staje się tylko do odczytu.",
+  "75cfbe16d11a3201": "Ten fork pokazuje historię wątku, z którego powstał, więc nie można go jeszcze przenieść na inny komputer.",
   "619892264737e0aa": "Odpytywanie powiązanych komputerów…",
   "ac6f0547a17af482": "w toku",
   "ff6a691011a6c521": "zakończone niepowodzeniem",

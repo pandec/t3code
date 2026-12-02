@@ -165,3 +165,23 @@ it.effect("a continuation failure still confirms the imported thread", () =>
     }).pipe(Effect.provide(layerFor(dispatched, true)));
   }),
 );
+
+it.effect("an import keeps only the switches that turn tools off", () =>
+  Effect.gen(function* () {
+    const dispatched = yield* Ref.make<ReadonlyArray<CommandId>>([]);
+    yield* Effect.gen(function* () {
+      const imports = yield* ThreadImportService.ThreadImportService;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      // A name here may be another server, which its owner here turned off.
+      const imported = yield* imports.importThread({
+        ...request,
+        toolOverrides: {
+          mcpServers: { github: true, linear: false },
+          skills: { "deploy-docs": true },
+        },
+      });
+      const projection = yield* projections.getThreadProjection(imported.threadId);
+      assert.deepEqual(projection.thread.toolOverrides, { mcpServers: { linear: false } });
+    }).pipe(Effect.provide(layerFor(dispatched)));
+  }),
+);

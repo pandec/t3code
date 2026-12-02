@@ -4482,6 +4482,7 @@
   "b86bf0a7bb25c28a": "Move to {machine}",
   "5c22704c8f35eb62": "Continue on another machine",
   "f174b5d3c91658f9": "The thread moves with its conversation and its code, including commits you have not pushed and uncommitted changes. This copy becomes read-only.",
+  "75cfbe16d11a3201": "This fork shows history from the thread it came from, so it can't move to another machine yet.",
   "619892264737e0aa": "Asking linked machines…",
   "ac6f0547a17af482": "running",
   "ff6a691011a6c521": "failed",

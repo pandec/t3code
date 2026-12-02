@@ -13,6 +13,7 @@ import {
   type RuntimeMode,
   ThreadId,
 } from "@t3tools/contracts";
+import { offThreadToolOverrides } from "@t3tools/shared/agentTools";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -137,6 +138,7 @@ const make = Effect.gen(function* () {
         let landed = existing;
         if (existing === null) {
           const workspace = input.workspace === undefined ? undefined : yield* input.workspace;
+          const toolOverrides = offThreadToolOverrides(input.toolOverrides);
           const now = yield* DateTime.now;
           const thread: OrchestrationV2AppThread = {
             createdBy: "agent",
@@ -148,6 +150,8 @@ const make = Effect.gen(function* () {
             modelSelection: input.modelSelection,
             runtimeMode: input.runtimeMode,
             interactionMode: input.interactionMode,
+            // Fork: names are this environment's own; a moved thread never turns one on.
+            ...(toolOverrides === undefined ? {} : { toolOverrides }),
             branch: workspace === undefined ? (input.branch ?? null) : workspace.branch,
             worktreePath:
               workspace === undefined ? (input.worktreePath ?? null) : workspace.worktreePath,

@@ -3,6 +3,10 @@ import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import type { Atom } from "effect/reactivity";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import {
+  getThreadListV2OrderedSection,
+  threadListV2MovableThreads,
+} from "../features/threads/threadListV2";
 import { createPendingThreadOrder } from "../features/threads/threadOrder";
 import { makeThreadShellFixture } from "../test-fixtures";
 import { appAtomRegistry } from "./atom-registry";
@@ -12,7 +16,7 @@ import {
   pendingThreadOrderAtom,
 } from "./thread-order";
 import { environmentServerConfigsAtom } from "./server";
-import { steadyNavigationThreadShellsAtom } from "./threads";
+import { steadyListedThreadShellsAtom, steadyNavigationThreadShellsAtom } from "./threads";
 
 vi.mock("./atom-registry", async () => {
   const { AtomRegistry } = await import("effect/reactivity");
@@ -22,6 +26,7 @@ vi.mock("./threads", async () => {
   const { Atom } = await import("effect/reactivity");
   return {
     steadyNavigationThreadShellsAtom: Atom.make([]).pipe(Atom.keepAlive),
+    steadyListedThreadShellsAtom: Atom.make([]).pipe(Atom.keepAlive),
   };
 });
 vi.mock("./server", async () => {
@@ -40,6 +45,7 @@ const shellsAtom = steadyNavigationThreadShellsAtom as Atom.Writable<
   readonly EnvironmentThreadShell[],
   readonly EnvironmentThreadShell[]
 >;
+const listedAtom = steadyListedThreadShellsAtom as typeof shellsAtom;
 
 function fixture() {
   const rows = ["a", "b"].map((id, index) =>
@@ -166,5 +172,54 @@ describe("shared mobile pending move", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("holds a move planned in a filtered list that shows a moved thread's copy", () => {
+    const here = EnvironmentId.make("env");
+    const box = EnvironmentId.make("box");
+    const source = makeThreadShellFixture({
+      id: ThreadId.make("source"),
+      environmentId: here,
+      createdAt: "2026-06-01T02:00:00.000Z",
+      handoff: {
+        state: "departed",
+        handoffId: "handoff-1",
+        environmentId: box,
+        label: "Box",
+        threadId: ThreadId.make("continuation"),
+      },
+    });
+    const other = makeThreadShellFixture({
+      id: ThreadId.make("other"),
+      environmentId: here,
+      createdAt: "2026-06-01T01:00:00.000Z",
+    });
+    const continuation = makeThreadShellFixture({
+      id: ThreadId.make("continuation"),
+      environmentId: box,
+      createdAt: "2026-06-01T00:00:00.000Z",
+    });
+    // The unfiltered rows hide the copy, which a list filtered to this environment shows.
+    appAtomRegistry.set(listedAtom, [source, other, continuation]);
+    appAtomRegistry.set(shellsAtom, [other, continuation]);
+    const scope = { environmentId: here };
+    const ordered = getThreadListV2OrderedSection({
+      threads: threadListV2MovableThreads([source, other, continuation], scope),
+      section: "active",
+      now: "2026-06-01T03:00:00.000Z",
+    });
+    const move = beginPendingThreadOrder(
+      createPendingThreadOrder({
+        section: "active",
+        ordered,
+        movedId: "env:other",
+        direction: "up",
+        assignments: [{ id: "env:other", orderKey: "aa" }],
+      }),
+      scope,
+    );
+
+    expect(move.isPending()).toBe(true);
+    move.cancel();
   });
 });

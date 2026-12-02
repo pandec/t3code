@@ -4481,6 +4481,7 @@
   "b86bf0a7bb25c28a": "Déplacer vers {machine}",
   "5c22704c8f35eb62": "Continuer sur une autre machine",
   "f174b5d3c91658f9": "Le fil est déplacé avec sa conversation et son code, y compris les commits non poussés et les modifications non commitées. Cette copie passe en lecture seule.",
+  "75cfbe16d11a3201": "Ce fork affiche l'historique du fil dont il est issu ; il ne peut donc pas encore être déplacé sur une autre machine.",
   "619892264737e0aa": "Interrogation des machines associées…",
   "ac6f0547a17af482": "en cours",
   "ff6a691011a6c521": "en échec",

@@ -51,6 +51,7 @@ import {
   threadListV2ShowMoreAccessibilityLabel,
   threadHasUnseenCompletion,
   type ThreadListV2ListItem,
+  threadListV2MovableThreads,
 } from "./threadListV2";
 
 const environmentId = EnvironmentId.make("environment-1");
@@ -1849,6 +1850,13 @@ it("keeps a moved thread's copy when the environment filter hides its continuati
 
   expect(listed(environmentId)).toEqual([source.id]);
   expect(listed(null)).toEqual([destination.id]);
+  // A move plans against what the list shows: the copy stays movable where it is listed.
+  const movable = (environment: EnvironmentId | null) =>
+    threadListV2MovableThreads([source, destination], { environmentId: environment }).map(
+      (thread) => thread.id,
+    );
+  expect(movable(environmentId)).toEqual([source.id, destination.id]);
+  expect(movable(null)).toEqual([destination.id]);
 });
 
 const BASE_MS = Date.parse(NOW);

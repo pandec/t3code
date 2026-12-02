@@ -4480,6 +4480,7 @@
   "b86bf0a7bb25c28a": "Mover para {machine}",
   "5c22704c8f35eb62": "Continuar em outra máquina",
   "f174b5d3c91658f9": "A thread é movida com a conversa e o código, incluindo commits que você não enviou e alterações não commitadas. Esta cópia passa a ser somente leitura.",
+  "75cfbe16d11a3201": "Este fork mostra o histórico da thread de onde veio, então ainda não pode ser movido para outra máquina.",
   "619892264737e0aa": "Consultando as máquinas vinculadas…",
   "ac6f0547a17af482": "em execução",
   "ff6a691011a6c521": "com falha",

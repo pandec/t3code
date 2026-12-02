@@ -4901,6 +4901,7 @@
   "af227160f4ea1d2a": "Der Thread konnte nicht verschoben werden.",
   "f174b5d3c91658f9": "Der Thread zieht mit seiner Unterhaltung und seinem Code um, einschließlich nicht gepushter Commits und nicht committeter Änderungen. Diese Kopie wird schreibgeschützt.",
   "a87c05459518cd4a": "Auf diesem Gerät wartet noch eine Nachricht auf den Versand. Sende oder verwirf sie zuerst.",
+  "75cfbe16d11a3201": "Dieser Fork zeigt den Verlauf des Threads, aus dem er stammt, und kann deshalb noch nicht auf einen anderen Rechner umziehen.",
   "7fa8a4d836b4d075": "Dieser Rechner hat keine verknüpften Rechner. Verknüpfe einen in den Einstellungen der Desktop- oder Web-App.",
   "05ba3b5f06a7acfe": "Dateien schließen",
   "c7e4f052c3d6c066": "Dateien öffnen",

@@ -230,6 +230,8 @@ export function useThreadHandoffBannerItem(
                       viaEnvironmentId: shell.environmentId,
                       ...there,
                     }),
+                    // As the follower does: pair with that machine without asking.
+                    search: { connect: true },
                   })
             }
           >

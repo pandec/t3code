@@ -43,7 +43,6 @@ import {
 } from "../../state/thread-lifecycle-outbox-model";
 import {
   environmentThreadShells,
-  steadyNavigationThreadShellsAtom,
   steadyShellsHoldingAtom,
   threadEnvironment,
 } from "../../state/threads";
@@ -55,13 +54,14 @@ import {
   beginPendingThreadOrder,
   getPendingThreadOrder,
   threadDropBusyAtom,
+  threadMoveRows,
 } from "../../state/thread-order";
 import {
   createPendingThreadOrder,
   createThreadMovePlanner,
   threadDropLifecycle,
 } from "../threads/threadOrder";
-import { getThreadListV2OrderedSection } from "../threads/threadListV2";
+import { getThreadListV2OrderedSection, type ThreadListV2Scope } from "../threads/threadListV2";
 import { confirmQueuedMessageDiscard, threadCanArchive } from "./threadArchive";
 import { resolveThreadTitleRename } from "../threads/thread-title-rename";
 import { useForkConversation } from "../threads/useForkConversation";
@@ -434,9 +434,11 @@ export function useThreadListActions(
     thread: EnvironmentThreadShell,
     marked: boolean,
   ) => Promise<boolean>;
+  /** Plans against what the list filtered to `scope` shows; without one, as an unfiltered list. */
   readonly moveThread: (
     thread: EnvironmentThreadShell,
     direction: ThreadMoveDestination,
+    scope?: ThreadListV2Scope,
   ) => Promise<boolean>;
   readonly renameThread: (thread: EnvironmentThreadShell) => void;
   readonly regenerateThreadTitle: (thread: EnvironmentThreadShell) => Promise<boolean>;
@@ -987,13 +989,17 @@ export function useThreadListActions(
   const setCustomGroupMutation = useAtomCommand(threadEnvironment.setCustomGroup, {
     reportFailure: false,
   });
-  const moveThread = async (thread: EnvironmentThreadShell, direction: ThreadMoveDestination) => {
+  const moveThread = async (
+    thread: EnvironmentThreadShell,
+    direction: ThreadMoveDestination,
+    scope?: ThreadListV2Scope,
+  ) => {
     if (!checkThreadOperationPermission(thread, m(msg("Could not move thread")))) return false;
     if (getPendingThreadOrder() !== null || appAtomRegistry.get(threadDropBusyAtom)) return false;
     // The rows on screen can be older than the server's while they wait to show. A move
     // planned from them could act on a pin or an order key that the server has replaced.
     if (appAtomRegistry.get(steadyShellsHoldingAtom)) return false;
-    const shells = appAtomRegistry.get(steadyNavigationThreadShellsAtom);
+    const shells = threadMoveRows(scope);
     const current = shells.find(
       (row) => row.id === thread.id && row.environmentId === thread.environmentId,
     );
@@ -1088,6 +1094,7 @@ export function useThreadListActions(
             direction,
             assignments,
           }),
+          scope,
         );
     const reorder = section === "pinned" ? reorderPinnedMutation : reorderActiveMutation;
     const moved = await (async () => {

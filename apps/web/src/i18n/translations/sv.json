@@ -4481,6 +4481,7 @@
   "b86bf0a7bb25c28a": "Flytta till {machine}",
   "5c22704c8f35eb62": "Fortsätt på en annan dator",
   "f174b5d3c91658f9": "Tråden flyttas med sin konversation och sin kod, inklusive commits som du inte har pushat och ändringar som inte är committade. Den här kopian blir skrivskyddad.",
+  "75cfbe16d11a3201": "Den här forken visar historik från tråden den kom från, så den kan inte flyttas till en annan dator än.",
   "619892264737e0aa": "Frågar länkade datorer…",
   "ac6f0547a17af482": "körs",
   "ff6a691011a6c521": "misslyckad",
