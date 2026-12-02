@@ -80,7 +80,7 @@ import * as PeerLinkRequests from "../PeerLinkRequests.ts";
 // its conversation and its git work, and only one copy stays live.
 
 const laptop = descriptorOf("environment-laptop", "Laptop");
-const box = descriptorOf("environment-box", "Box");
+const box = descriptorOf("environment-box", "Box", { threadImportToolOverrides: true });
 const modelSelection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" };
 
 const git = (cwd: string, args: ReadonlyArray<string>) =>
@@ -233,6 +233,7 @@ const serveBox = (
   stateDir: string,
   captured: Ref.Ref<ReadonlyArray<CapturedTurn>>,
   projects: ReadonlyArray<Project> = [projectAt("project:box", boxRepo)],
+  descriptor = box,
 ) =>
   Effect.gen(function* () {
     const core = yield* Layer.mergeAll(
@@ -285,7 +286,7 @@ const serveBox = (
       Layer.provide(AttachmentHandlers.layerUploadOwners),
       Layer.provide(NodeCrypto.layer),
     );
-    const served = yield* servePeer(box, tools, ServerHttp.layerAttachmentUploadRoute).pipe(
+    const served = yield* servePeer(descriptor, tools, ServerHttp.layerAttachmentUploadRoute).pipe(
       Effect.provide(Layer.merge(layerCore, layerUploads)),
     );
     return {
@@ -401,6 +402,18 @@ const makeLaptop = (
   });
 
 const threadId = ThreadId.make("thread:laptop-login");
+
+/** Switches that turn one server and one skill on, and one of each off. */
+const switchTools = (laptopEnv: Effect.Success<ReturnType<typeof makeLaptop>>) =>
+  laptopEnv.orchestrator.dispatch({
+    type: "thread.tool-overrides.set",
+    commandId: CommandId.make("command:tool-overrides:laptop-login"),
+    threadId,
+    toolOverrides: {
+      mcpServers: { linear: false, github: true },
+      skills: { "deploy-docs": true, review: false },
+    },
+  });
 
 /** The laptop's thread: one finished turn about the bug, on the laptop's checkout. */
 const createThread = (
@@ -547,13 +560,7 @@ it.live.each([0, 2])(
         const a = yield* makeLaptop(laptopRepo, laptopTurns, undefined, dropped);
         yield* linkTo(a.links, b, "full-access");
         yield* seedThread(a, laptopRepo);
-        const toolOverrides = { mcpServers: { linear: false }, skills: { "deploy-docs": true } };
-        yield* a.orchestrator.dispatch({
-          type: "thread.tool-overrides.set",
-          commandId: CommandId.make("command:tool-overrides:laptop-login"),
-          threadId,
-          toolOverrides,
-        });
+        yield* switchTools(a);
 
         // The thread's work on the laptop: an unpushed commit, then uncommitted edits.
         yield* git(laptopRepo, ["checkout", "--quiet", "-b", "fix/login"]);
@@ -593,7 +600,11 @@ it.live.each([0, 2])(
         // On the box: the thread, its history, its first run with that context.
         const there = yield* idle(b.orchestrator, moved.threadId);
         expect(there.thread.historyOrigin).toBe("v1_import");
-        expect(there.thread.toolOverrides).toEqual(toolOverrides);
+        // Only the off switches: a name there may be another server its owner turned off.
+        expect(there.thread.toolOverrides).toEqual({
+          mcpServers: { linear: false },
+          skills: { review: false },
+        });
         expect(there.messages.some((message) => message.text.includes("LAPTOP_QUESTION"))).toBe(
           true,
         );
@@ -630,6 +641,33 @@ it.live.each([0, 2])(
         expect(refused.message).toBe("This thread moved to Box. Continue it there.");
       }),
     ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live("a move to a destination from before tool switches leaves them out", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const { root, laptopRepo, boxRepo } = yield* makeRepos;
+      const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      const b = yield* serveBox(
+        boxRepo,
+        path.join(root, "box-state"),
+        turns,
+        undefined,
+        descriptorOf("environment-box", "Box"),
+      );
+      const a = yield* makeLaptop(laptopRepo, turns);
+      yield* linkTo(a.links, b, "full-access");
+      yield* seedThread(a, laptopRepo);
+      yield* switchTools(a);
+
+      yield* a.handoff.start({ threadId, environmentId: box.environmentId });
+      const moved = (yield* a.orchestrator.getThreadProjection(threadId)).thread.handoff;
+      if (moved?.state !== "departed") return expect.fail(`not departed: ${moved?.state}`);
+      const there = yield* b.orchestrator.getThreadProjection(moved.threadId);
+      expect(there.thread.toolOverrides).toBeUndefined();
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
 );
 
 it.live("a thread on a branch ending in a nonbreaking space lands on that branch", () =>

@@ -15,6 +15,7 @@ import {
   type ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
+import { offThreadToolOverrides } from "@t3tools/shared/agentTools";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -425,6 +426,16 @@ const make = Effect.gen(function* () {
             );
       const attachmentId =
         packed === undefined ? undefined : yield* upload(scope, handoff.environmentId, packed);
+      // Fork: a peer from before the field refuses the whole import for it.
+      const offSwitches = offThreadToolOverrides(thread.toolOverrides);
+      const toolOverrides =
+        offSwitches !== undefined &&
+        (yield* links.resolve(handoff.environmentId).pipe(
+          Effect.map((resolved) => resolved.capabilities.threadImportToolOverrides === true),
+          Effect.orElseSucceed(() => false),
+        ))
+          ? offSwitches
+          : undefined;
       const importThere = forwarding.call(
         scope,
         ProjectToolkit.tools.t3_thread_import,
@@ -440,8 +451,8 @@ const make = Effect.gen(function* () {
           modelSelection: thread.modelSelection,
           runtimeMode: yield* modeWithinLink(handoff.environmentId, thread.runtimeMode),
           interactionMode: thread.interactionMode,
-          // Fork: only on/off switches by name; servers, keys and secrets stay here.
-          ...(thread.toolOverrides === undefined ? {} : { toolOverrides: thread.toolOverrides }),
+          // Fork: only off switches, by name; servers, keys and secrets stay here.
+          ...(toolOverrides === undefined ? {} : { toolOverrides }),
           messages: yield* conversation(threadId),
           continuationPrompt:
             handoff.continuationPrompt ??
@@ -985,12 +996,9 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         // Moves a restart cut short, or that were waiting for a turn that ended meanwhile.
         // Fork: archived too, as a move archived before the archive guard existed must settle.
-        const shells = yield* Effect.all([
-          projections.getShellSnapshot(),
-          projections.getShellSnapshot({ location: "archive" }),
-        ]).pipe(
-          // An archive-location snapshot lists its rows under archivedThreads.
-          Effect.map(([active, archived]) => [...active.threads, ...archived.archivedThreads]),
+        // One read, so a thread unarchived meanwhile is in one list or the other.
+        const shells = yield* projections.getShellSnapshot().pipe(
+          Effect.map((snapshot) => [...snapshot.threads, ...snapshot.archivedThreads]),
           Effect.orElseSucceed(() => []),
         );
         yield* Effect.forEach(

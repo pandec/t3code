@@ -57,6 +57,26 @@ export function applyThreadToolOverrides<Tools extends EffectiveTools>(
 }
 
 /**
+ * Fork: only the switches that turn a tool off. Names are each environment's own, so a thread
+ * moved to another environment must not turn on what that environment's owner turned off.
+ */
+export function offThreadToolOverrides(
+  overrides: ThreadToolOverrides | undefined,
+): ThreadToolOverrides | undefined {
+  const off = (switches: Readonly<Record<string, boolean>> | undefined) => {
+    const names = Object.entries(switches ?? {}).filter(([, on]) => !on);
+    return names.length === 0 ? undefined : Object.fromEntries(names);
+  };
+  const mcpServers = off(overrides?.mcpServers);
+  const skills = off(overrides?.skills);
+  if (mcpServers === undefined && skills === undefined) return undefined;
+  return {
+    ...(mcpServers === undefined ? {} : { mcpServers }),
+    ...(skills === undefined ? {} : { skills }),
+  };
+}
+
+/**
  * A thread's overrides with one switch set. A switch that matches what
  * settings give is dropped, so the thread follows settings again.
  */

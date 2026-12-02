@@ -722,7 +722,7 @@ export const OrchestratorMcpThreadImportInput = Schema.Struct({
   modelSelection: ModelSelection,
   runtimeMode: Schema.optional(RuntimeMode),
   interactionMode: Schema.optional(ProviderInteractionMode),
-  /** Fork: the thread's MCP server and skill switches, by name. Older peers omit it. */
+  /** Fork: the thread's off switches for MCP servers and skills, by name. Only to peers with `threadImportToolOverrides`. */
   toolOverrides: Schema.optional(ThreadToolOverrides),
   /** The checkout the thread works in here, already prepared. Omit for the project root. */
   worktreePath: Schema.optional(TrimmedNonEmptyString),
