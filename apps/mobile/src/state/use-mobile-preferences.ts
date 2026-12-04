@@ -10,6 +10,7 @@ import {
   type ArchivedSectionVisibleCount,
   type SteerGraceWindowMs,
 } from "@t3tools/contracts/settings";
+import type { ThreadWorkFilter } from "@t3tools/client-runtime/state/thread-active-work";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useContext } from "react";
 
@@ -30,8 +31,14 @@ import { useAtomCommand } from "./use-atom-command";
 const EMPTY_PREFERENCES: Preferences = {};
 const NO_FOLDS: ReadonlySet<string> = new Set();
 
+/** Fork: the flame (running) filter wins if both flags were ever stored. */
+function workFilterOf(preferences: Preferences): ThreadWorkFilter | null {
+  if (preferences.runningFilter === true) return "running";
+  return preferences.activeWorkFilter === true ? "active" : null;
+}
+
 /**
- * Fork: while the Active work filter is on, every section opens and folds live in memory only,
+ * Fork: while a work filter is on, every section opens and folds live in memory only,
  * keyed like `threadGroupFold`, so turning the filter off restores the saved folds.
  */
 const activeWorkFoldsAtom = Atom.make(NO_FOLDS).pipe(Atom.keepAlive);
@@ -92,7 +99,7 @@ export function useThreadShelfExpansion(shelf: ThreadShelfId): {
   const savePreferences = useAtomCommand(saveMobilePreferences);
   const registry = useContext(RegistryContext);
   const activeWorkFolds = useAtomValue(activeWorkFoldsAtom);
-  const activeWork = preferences.activeWorkFilter === true;
+  const activeWork = workFilterOf(preferences) !== null;
   const expanded = activeWork
     ? !activeWorkFolds.has(shelf)
     : resolveThreadShelfExpanded({ shelf, preferences });
@@ -160,7 +167,7 @@ export function useCollapsedThreadGroups() {
   const save = useAtomCommand(saveMobilePreferences);
   const registry = useContext(RegistryContext);
   const activeWorkFolds = useAtomValue(activeWorkFoldsAtom);
-  const activeWork = preferences.activeWorkFilter === true;
+  const activeWork = workFilterOf(preferences) !== null;
   const ids = activeWork
     ? new Set(
         [...activeWorkFolds].flatMap((key) =>
@@ -180,20 +187,24 @@ export function useCollapsedThreadGroups() {
   return { ids, toggle };
 }
 
-/** Fork: the thread list's Active work filter, remembered on this device. */
+/** Fork: the thread list's work filters (bolt and flame), remembered on this device. */
 export function useActiveWorkFilter() {
   const { preferences } = useMobilePreferences();
   const save = useAtomCommand(saveMobilePreferences);
   const registry = useContext(RegistryContext);
-  const toggle = () => {
+  const set = (next: (current: ThreadWorkFilter | null) => ThreadWorkFilter | null) => {
     registry.set(activeWorkFoldsAtom, NO_FOLDS);
     void save({
-      transform: (current) => ({ activeWorkFilter: current.activeWorkFilter !== true }),
+      transform: (current) => {
+        const filter = next(workFilterOf(current));
+        return { activeWorkFilter: filter === "active", runningFilter: filter === "running" };
+      },
     });
   };
   return {
-    enabled: preferences.activeWorkFilter === true,
+    filter: workFilterOf(preferences),
     includeDone: preferences.activeFilterIncludeDone === true,
-    toggle,
+    toggle: (filter: ThreadWorkFilter) => set((current) => (current === filter ? null : filter)),
+    clear: () => set(() => null),
   };
 }

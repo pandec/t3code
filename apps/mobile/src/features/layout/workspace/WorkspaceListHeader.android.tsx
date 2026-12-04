@@ -7,7 +7,12 @@ import { AppBar } from "../../../components/ui/AppBar";
 import { useActiveWorkFilter } from "../../../state/use-mobile-preferences";
 import { useWorkspaceConnectionState } from "../../../state/workspace";
 import { useHardwareKeyboardCommand } from "../../keyboard/hardwareKeyboardCommands";
-import { ACTIVE_WORK_TOGGLE_LABEL, activeWorkToggleIcon } from "../../threads/active-work-toggle";
+import {
+  ACTIVE_WORK_TOGGLE_LABEL,
+  RUNNING_TOGGLE_LABEL,
+  activeWorkToggleIcon,
+  runningToggleIcon,
+} from "../../threads/active-work-toggle";
 import { WorkspaceBrandTitle } from "./WorkspaceBrandTitle";
 import { useWorkspaceTabControls, useWorkspaceTabsSelector } from "./WorkspaceTabsContext";
 import {
@@ -84,9 +89,15 @@ export function WorkspaceListHeader(props: WorkspaceListHeaderProps) {
           ? [
               {
                 accessibilityLabel: ACTIVE_WORK_TOGGLE_LABEL,
-                icon: activeWorkToggleIcon(activeWork.enabled),
-                selected: activeWork.enabled,
-                onPress: activeWork.toggle,
+                icon: activeWorkToggleIcon(activeWork.filter === "active"),
+                selected: activeWork.filter === "active",
+                onPress: () => activeWork.toggle("active"),
+              },
+              {
+                accessibilityLabel: RUNNING_TOGGLE_LABEL,
+                icon: runningToggleIcon(activeWork.filter === "running"),
+                selected: activeWork.filter === "running",
+                onPress: () => activeWork.toggle("running"),
               },
             ]
           : undefined

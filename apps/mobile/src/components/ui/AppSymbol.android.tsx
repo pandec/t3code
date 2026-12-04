@@ -69,6 +69,8 @@ import IconFileText from "@tabler/icons-react-native/IconFileText";
 import IconFileDiff from "@tabler/icons-react-native/IconFileDiff";
 import IconFilter from "@tabler/icons-react-native/IconFilter";
 import IconFilterFilled from "@tabler/icons-react-native/IconFilterFilled";
+import IconFlame from "@tabler/icons-react-native/IconFlame";
+import IconFlameFilled from "@tabler/icons-react-native/IconFlameFilled";
 import IconFlask from "@tabler/icons-react-native/IconFlask";
 import IconFolder from "@tabler/icons-react-native/IconFolder";
 import IconFolderOpen from "@tabler/icons-react-native/IconFolderOpen";
@@ -279,6 +281,8 @@ const ANDROID_ICON_BY_SF_SYMBOL = {
   "exclamationmark.triangle": IconAlertTriangle,
   eye: IconEye,
   "eye.slash": IconEyeOff,
+  flame: IconFlame,
+  "flame.fill": IconFlameFilled,
   flask: IconFlask,
   folder: IconFolder,
   "folder.badge.plus": IconFolderPlus,

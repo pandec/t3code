@@ -5,7 +5,12 @@ import type { EnvironmentId } from "@t3tools/contracts";
 import { Chip } from "../../components/ui/Chip";
 import { useActiveWorkFilter } from "../../state/use-mobile-preferences";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
-import { ACTIVE_WORK_TOGGLE_LABEL, activeWorkToggleIcon } from "../threads/active-work-toggle";
+import {
+  ACTIVE_WORK_TOGGLE_LABEL,
+  RUNNING_TOGGLE_LABEL,
+  activeWorkToggleIcon,
+  runningToggleIcon,
+} from "../threads/active-work-toggle";
 import { ListFilterMenu } from "../layout/workspace/ListFilterMenu";
 import type {
   HomeListFilterMenuEnvironment,
@@ -41,11 +46,20 @@ export function ThreadListFilters(props: {
       <Chip
         label=""
         accessibilityLabel={ACTIVE_WORK_TOGGLE_LABEL}
-        icon={activeWorkToggleIcon(activeWork.enabled)}
-        selected={activeWork.enabled}
+        icon={activeWorkToggleIcon(activeWork.filter === "active")}
+        selected={activeWork.filter === "active"}
         glass
         colorScheme={themeAppearance}
-        onPress={activeWork.toggle}
+        onPress={() => activeWork.toggle("active")}
+      />
+      <Chip
+        label=""
+        accessibilityLabel={RUNNING_TOGGLE_LABEL}
+        icon={runningToggleIcon(activeWork.filter === "running")}
+        selected={activeWork.filter === "running"}
+        glass
+        colorScheme={themeAppearance}
+        onPress={() => activeWork.toggle("running")}
       />
       <ListFilterMenu
         label={selectedEnvironment?.label ?? gt`All environments`}
@@ -104,7 +118,7 @@ export function ThreadListFilters(props: {
       />
       {props.selectedEnvironmentId !== null ||
       props.selectedProjectKey !== null ||
-      activeWork.enabled ? (
+      activeWork.filter !== null ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={gt`Reset thread filters`}
@@ -112,7 +126,7 @@ export function ThreadListFilters(props: {
           onPress={() => {
             props.onEnvironmentChange(null);
             props.onProjectChange(null);
-            if (activeWork.enabled) activeWork.toggle();
+            if (activeWork.filter !== null) activeWork.clear();
           }}
         >
           <SymbolView name="xmark.circle.fill" size={18} tintColorClassName="accent-icon-muted" />

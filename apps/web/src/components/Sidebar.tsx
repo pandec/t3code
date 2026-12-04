@@ -99,6 +99,7 @@ import {
   FolderPlusIcon,
   GroupIcon,
   InboxIcon,
+  FlameIcon,
   ListFilterIcon,
   ZapIcon,
   PlusIcon,
@@ -242,6 +243,7 @@ import { useSplitSecondaryThreadKey } from "./thread-split/SplitPaneMarker";
 import { useThreadSplitStore } from "./thread-split/threadSplitStore";
 import { SidebarEnvironmentFilterMenu } from "./sidebar/SidebarEnvironmentFilter";
 import { resolveSidebarEmptyStateCause } from "./sidebar/sidebarEmptyState";
+import type { ThreadWorkFilter } from "@t3tools/client-runtime/state/thread-active-work";
 import {
   matchesSidebarActiveWorkFilter,
   useActiveWorkThreadKeys,
@@ -429,6 +431,7 @@ const COLLAPSED_GROUP_IDS_SCHEMA = Schema.Array(Schema.String);
 const WORKING_SHELF_EXPANDED_KEY = "t3code:sidebar:working-expanded";
 const ARCHIVED_SHELF_EXPANDED_KEY = "t3code:sidebar-v2:archived-expanded";
 const ACTIVE_WORK_FILTER_KEY = "t3code:sidebar-v2:active-work-filter";
+const RUNNING_FILTER_KEY = "t3code:sidebar-v2:running-filter";
 
 const inboxReturns = createInboxReturnTracker();
 const foldedAttention = createFoldedAttentionTracker();
@@ -467,8 +470,8 @@ interface SidebarThreadPartitionInput {
   readonly workingShelfEnabled: boolean;
   /** Boring mode: folders list active threads by the user's latest message. */
   readonly sortActiveBySend: boolean;
-  /** Fork: retains active work for the current filter session. */
-  readonly activeWorkFilter: boolean;
+  /** Fork: retains active or running work for the current filter session. */
+  readonly workFilter: ThreadWorkFilter | null;
   readonly activeWorkThreadKeys: ReadonlySet<string>;
   readonly includeDone: boolean;
   readonly threadLastVisitedAtById: Readonly<Record<string, string>>;
@@ -555,7 +558,7 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     optimisticDrop,
     workingShelfEnabled,
     sortActiveBySend,
-    activeWorkFilter,
+    workFilter,
     activeWorkThreadKeys,
     includeDone,
     threadLastVisitedAtById,
@@ -577,8 +580,9 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
       !hiddenProjectKeys.has(projectKey) &&
       (scopedProjectKeys === null || scopedProjectKeys.has(projectKey));
     if (
-      activeWorkFilter &&
+      workFilter !== null &&
       !matchesSidebarActiveWorkFilter(thread, {
+        filter: workFilter,
         retainedKeys: activeWorkThreadKeys,
         includeDone,
         routeThreadKey:
@@ -1022,7 +1026,7 @@ function useSidebarThreads(input: {
   readonly connectedEnvironmentIds: readonly EnvironmentId[];
   readonly optimisticDrop: SidebarOptimisticDrop | null;
   readonly workingShelfEnabled: boolean;
-  readonly activeWorkFilter: boolean;
+  readonly workFilter: ThreadWorkFilter | null;
   readonly routeRowThreadKey: string | null;
   readonly departingThreadKey: string | null;
   readonly secondaryRowThreadKey: string | null;
@@ -1046,7 +1050,7 @@ function useSidebarThreads(input: {
     connectedEnvironmentIds,
     optimisticDrop,
     workingShelfEnabled,
-    activeWorkFilter,
+    workFilter,
     routeRowThreadKey,
     departingThreadKey,
     secondaryRowThreadKey,
@@ -1109,6 +1113,7 @@ function useSidebarThreads(input: {
     Schema.Boolean,
   );
 
+  const activeWorkFilter = workFilter !== null;
   const activeWorkFolds = useActiveWorkFolds(activeWorkFilter);
   const shelfExpanded = (key: SidebarShelfKey, stored: boolean) =>
     activeWorkFilter ? !activeWorkFolds.folds.shelves.has(key) : stored;
@@ -1129,11 +1134,11 @@ function useSidebarThreads(input: {
     : new Set(collapsedGroupIds);
   const includeDone = useClientSettings((s) => s.sidebarActiveFilterIncludeDone);
   const threadLastVisitedAtById = useUiStateStore((s) =>
-    activeWorkFilter && includeDone ? s.threadLastVisitedAtById : NO_LOCAL_VISITS,
+    workFilter === "active" && includeDone ? s.threadLastVisitedAtById : NO_LOCAL_VISITS,
   );
   const liveEnvironmentIds = useAtomValue(liveShellEnvironmentIdsAtom);
   const activeWorkThreadKeys = useActiveWorkThreadKeys(
-    activeWorkFilter,
+    workFilter,
     threads,
     new Date(Math.max(Date.parse(nowMinute), snoozeWakeClock)).toISOString(),
     liveEnvironmentIds,
@@ -1150,7 +1155,7 @@ function useSidebarThreads(input: {
     optimisticDrop,
     workingShelfEnabled,
     sortActiveBySend: folderGroups !== null,
-    activeWorkFilter,
+    workFilter,
     activeWorkThreadKeys,
     includeDone,
     threadLastVisitedAtById,
@@ -1596,11 +1601,32 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRevealSta
   useProjectAccentColorMigration(projects);
   const hideSettleButton = useClientSettings((s) => s.sidebarHideSettleButton);
   const projectFilterRowRef = useRef<HTMLDivElement>(null);
-  const [activeWorkFilter, setActiveWorkFilter] = useLocalStorage(
+  const [activeWorkFilterStored, setActiveWorkFilter] = useLocalStorage(
     ACTIVE_WORK_FILTER_KEY,
     false,
     Schema.Boolean,
   );
+  // Fork: the flame filter shows only running threads; it and the bolt exclude each other.
+  const [runningFilter, setRunningFilter] = useLocalStorage(
+    RUNNING_FILTER_KEY,
+    false,
+    Schema.Boolean,
+  );
+  const workFilter: ThreadWorkFilter | null = runningFilter
+    ? "running"
+    : activeWorkFilterStored
+      ? "active"
+      : null;
+  const activeWorkFilter = workFilter !== null;
+  const toggleWorkFilter = (filter: ThreadWorkFilter) => {
+    const enable = workFilter !== filter;
+    setActiveWorkFilter(enable && filter === "active");
+    setRunningFilter(enable && filter === "running");
+  };
+  const clearWorkFilter = () => {
+    setActiveWorkFilter(false);
+    setRunningFilter(false);
+  };
   const newThreadButtonInProjectRow = useClientSettings(
     (s) => s.sidebarV2NewThreadButtonInProjectRow,
   );
@@ -2248,12 +2274,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRevealSta
     connectedEnvironmentIds,
     optimisticDrop,
     workingShelfEnabled,
-    activeWorkFilter,
+    workFilter,
     routeRowThreadKey,
     departingThreadKey,
     secondaryRowThreadKey,
     // The settled tail restarts whenever a project or environment filter changes.
-    settledResetKey: `${projectFilterSignature}:${environmentFilter.signature}:${activeWorkFilter}`,
+    settledResetKey: `${projectFilterSignature}:${environmentFilter.signature}:${workFilter}`,
     isSearchingThreads,
     groups: customGroups.groups,
     // Older settled pages hold no live or marked threads.
@@ -4474,15 +4500,34 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRevealSta
                       size="icon"
                       className="shrink-0"
                       type="button"
-                      isActive={activeWorkFilter}
-                      aria-pressed={activeWorkFilter}
+                      isActive={workFilter === "active"}
+                      aria-pressed={workFilter === "active"}
                       aria-label="Show only active threads"
-                      onClick={() => setActiveWorkFilter((value) => !value)}
+                      onClick={() => toggleWorkFilter("active")}
                     />
                   }
-                  label={activeWorkFilter ? "Show all threads" : "Show only active threads"}
+                  label={workFilter === "active" ? "Show all threads" : "Show only active threads"}
                 >
-                  <ZapIcon className={cn(activeWorkFilter && "fill-current")} />
+                  <ZapIcon className={cn(workFilter === "active" && "fill-current")} />
+                </SharedTooltipTrigger>
+                <SharedTooltipTrigger
+                  side="right"
+                  render={
+                    <SidebarMenuButton
+                      size="icon"
+                      className="shrink-0"
+                      type="button"
+                      isActive={workFilter === "running"}
+                      aria-pressed={workFilter === "running"}
+                      aria-label="Show only running threads"
+                      onClick={() => toggleWorkFilter("running")}
+                    />
+                  }
+                  label={
+                    workFilter === "running" ? "Show all threads" : "Show only running threads"
+                  }
+                >
+                  <FlameIcon className={cn(workFilter === "running" && "fill-current")} />
                 </SharedTooltipTrigger>
                 <div className="relative min-w-0 flex-1">
                   <Menu open={projectScopeMenuOpen} onOpenChange={handleProjectScopeMenuOpenChange}>
@@ -5367,10 +5412,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRevealSta
                 </>
               ) : activeWorkFilter ? (
                 <>
-                  <span>No active threads</span>
+                  <span>
+                    {workFilter === "running" ? "No running threads" : "No active threads"}
+                  </span>
                   <button
                     type="button"
-                    onClick={() => setActiveWorkFilter(false)}
+                    onClick={clearWorkFilter}
                     className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-sidebar-border px-2.5 py-1 text-2xs font-medium text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
                   >
                     Show all threads

@@ -474,7 +474,7 @@ export function HomeScreen(props: HomeScreenProps) {
   const { expanded: activeShelfExpanded, toggle: toggleActiveShelf } =
     useThreadShelfExpansion("active");
   const now = useThreadListNow(props.threads);
-  const { toggle: toggleActiveWork } = useActiveWorkFilter();
+  const { filter: workFilter, clear: clearWorkFilter } = useActiveWorkFilter();
   const listEnvironments = useAtomValue(threadListEnvironmentsAtom);
   const rowPermissionsByEnvironmentId = useAtomValue(threadRowPermissionsAtom);
   const {
@@ -920,10 +920,14 @@ export function HomeScreen(props: HomeScreenProps) {
       />
     ) : activeWork ? (
       <EmptyState
-        title="No active threads"
-        detail="Threads that are working or need you, and threads you mark as active, appear here."
+        title={workFilter === "running" ? "No running threads" : "No active threads"}
+        detail={
+          workFilter === "running"
+            ? "Threads that are working, monitoring, or waiting on subagents appear here."
+            : "Threads that are working or need you, and threads you mark as active, appear here."
+        }
         actionLabel="Show all threads"
-        onAction={toggleActiveWork}
+        onAction={clearWorkFilter}
         variant={Platform.OS === "android" ? "plain" : undefined}
       />
     ) : v2ScopedProjectGroup !== null ? (

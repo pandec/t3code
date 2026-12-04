@@ -14,11 +14,15 @@ import { makeRawThreadShell } from "../../test-fixtures";
 import { useThreadListV2 } from "./useThreadListV2";
 
 // Fork: the Active work filter reads device preferences and live shell environments.
+type WorkFilterMock = { filter: "active" | "running" | null; includeDone: boolean };
 const activeWork = vi.hoisted(() => ({
-  filter: { enabled: false, includeDone: false },
+  filter: { filter: null, includeDone: false } as WorkFilterMock,
   keys: [] as readonly string[],
 }));
-function setup(filter = { enabled: false, includeDone: false }, keys: readonly string[] = []) {
+function setup(
+  filter: WorkFilterMock = { filter: null, includeDone: false },
+  keys: readonly string[] = [],
+) {
   activeWork.filter = filter;
   activeWork.keys = keys;
 }
@@ -276,7 +280,7 @@ it("keeps the Active filter's list across tab renders and loads no older settled
   const environmentId = EnvironmentId.make("environment-1");
   const kept = [ThreadId.make("thread-0"), ThreadId.make("thread-2")];
   setup(
-    { enabled: true, includeDone: false },
+    { filter: "active", includeDone: false },
     kept.map((id) => scopedThreadKey(environmentId, id)),
   );
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);

@@ -4,7 +4,11 @@ import { parseScopedThreadKey, scopeThreadRef, scopedThreadKey } from "../enviro
 import type { EnvironmentThreadShell } from "./models.ts";
 import { effectiveSnoozed } from "./threadSettled.ts";
 
-/** Fork: the Active work filter shared by the web sidebar and the mobile thread list. */
+/**
+ * Fork: the thread list's work filters, shared by the web sidebar and the mobile thread list.
+ * "active" (bolt) shows active work and marked threads; "running" (flame) shows agent activity only.
+ */
+export type ThreadWorkFilter = "active" | "running";
 
 const ACTIVE_WORK_STATUSES: ReadonlySet<string> = new Set([
   "working",
@@ -15,14 +19,23 @@ const ACTIVE_WORK_STATUSES: ReadonlySet<string> = new Set([
   "request",
 ]);
 
+const RUNNING_STATUSES: ReadonlySet<string> = new Set([
+  "working",
+  "preparing",
+  "monitoring",
+  "waiting",
+]);
+
 /** A client's list status for a thread; "ready" is the resting state. */
 type ResolveStatus<T> = (thread: T) => string;
 
-/** Marked threads plus threads that are running or need the user right now. */
-function isActiveWorkThread<T extends Pick<EnvironmentThreadShell, "activeMarkedAt">>(
+/** Active: marked threads plus threads that run or need the user. Running: agent activity only. */
+function isWorkThread<T extends Pick<EnvironmentThreadShell, "activeMarkedAt">>(
   thread: T,
+  filter: ThreadWorkFilter,
   status: ResolveStatus<T>,
 ): boolean {
+  if (filter === "running") return RUNNING_STATUSES.has(status(thread));
   return thread.activeMarkedAt != null || ACTIVE_WORK_STATUSES.has(status(thread));
 }
 
@@ -41,13 +54,13 @@ function isEligible(thread: EnvironmentThreadShell, now: string): boolean {
 /** Threads stay in the filter after their work stops, until it is turned off or they are parked. */
 export function nextActiveWorkThreadKeys<T extends EnvironmentThreadShell>(
   previous: readonly string[],
-  enabled: boolean,
+  filter: ThreadWorkFilter | null,
   threads: readonly T[],
   now: string,
   liveEnvironmentIds: ReadonlySet<EnvironmentId>,
   status: ResolveStatus<T>,
 ): readonly string[] {
-  if (!enabled) return previous.length === 0 ? previous : [];
+  if (filter === null) return previous.length === 0 ? previous : [];
   // Live snapshots omit archived/deleted threads; missing offline shells prove no removal.
   const present = new Set(threads.map(threadKey));
   const next = new Set(
@@ -61,7 +74,7 @@ export function nextActiveWorkThreadKeys<T extends EnvironmentThreadShell>(
     if (!liveEnvironmentIds.has(thread.environmentId)) continue;
     const key = threadKey(thread);
     if (!isEligible(thread, now)) next.delete(key);
-    else if (isActiveWorkThread(thread, status)) next.add(key);
+    else if (isWorkThread(thread, filter, status)) next.add(key);
   }
   return next.size === previous.length && previous.every((key) => next.has(key))
     ? previous
@@ -71,11 +84,12 @@ export function nextActiveWorkThreadKeys<T extends EnvironmentThreadShell>(
 export function matchesActiveWorkFilter<T extends EnvironmentThreadShell>(
   thread: T,
   options: {
+    readonly filter: ThreadWorkFilter;
     readonly retainedKeys: ReadonlySet<string>;
     readonly openThreadKey: string | null;
     readonly now: string;
     readonly status: ResolveStatus<T>;
-    /** Unread completed replies, when the Include Done setting is on. */
+    /** Active filter only: unread completed replies, when the Include Done setting is on. */
     readonly includesDone?: ((thread: T) => boolean) | undefined;
   },
 ): boolean {
@@ -84,8 +98,9 @@ export function matchesActiveWorkFilter<T extends EnvironmentThreadShell>(
   if (!isEligible(thread, options.now)) return false;
   return (
     options.retainedKeys.has(key) ||
-    isActiveWorkThread(thread, options.status) ||
-    (options.includesDone !== undefined &&
+    isWorkThread(thread, options.filter, options.status) ||
+    (options.filter === "active" &&
+      options.includesDone !== undefined &&
       options.status(thread) === "ready" &&
       options.includesDone(thread))
   );

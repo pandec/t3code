@@ -44,7 +44,7 @@ function SidebarColumnHeader(
       title: gt`Thread list options`,
       items: props.filter.items,
     },
-    activeWork: { enabled: activeWork.enabled, onToggle: activeWork.toggle },
+    activeWork: { filter: activeWork.filter, onToggle: activeWork.toggle },
     onOpenSettings: props.onOpenSettings,
     resolve: m,
   });

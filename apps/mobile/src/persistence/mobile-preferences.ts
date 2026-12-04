@@ -222,6 +222,10 @@ export interface Preferences {
   readonly activeWorkFilter?: boolean;
   /** Threads the Active work filter keeps after their work stops, until it is turned off. */
   readonly activeWorkThreadKeys?: readonly string[];
+  /** Fork: the flame filter, which shows only running threads; it and the bolt exclude each other. */
+  readonly runningFilter?: boolean;
+  /** Threads the running filter keeps after they stop, until it is turned off. */
+  readonly runningThreadKeys?: readonly string[];
   readonly activeFilterIncludeDone?: boolean;
   readonly threadListFilters?: ThreadListFilters;
   readonly pullRequestListFilters?: PullRequestListPreferences;
@@ -330,6 +334,8 @@ export function sanitizePreferences(parsed: Preferences): Preferences {
     accentTintIntensityPercent?: number;
     activeWorkFilter?: boolean;
     activeWorkThreadKeys?: readonly string[];
+    runningFilter?: boolean;
+    runningThreadKeys?: readonly string[];
     activeFilterIncludeDone?: boolean;
     threadListFilters?: ThreadListFilters;
     pullRequestListFilters?: PullRequestListPreferences;
@@ -554,6 +560,14 @@ export function sanitizePreferences(parsed: Preferences): Preferences {
   }
   if (Array.isArray(parsed.activeWorkThreadKeys)) {
     preferences.activeWorkThreadKeys = parsed.activeWorkThreadKeys.filter(
+      (key): key is string => typeof key === "string",
+    );
+  }
+  if (typeof parsed.runningFilter === "boolean") {
+    preferences.runningFilter = parsed.runningFilter;
+  }
+  if (Array.isArray(parsed.runningThreadKeys)) {
+    preferences.runningThreadKeys = parsed.runningThreadKeys.filter(
       (key): key is string => typeof key === "string",
     );
   }

@@ -6,7 +6,13 @@ import { msg } from "gt-react-native";
 
 import type { AppBarMenuItem } from "../../../components/ui/AppBar.types";
 import { m, type MessageResolver } from "../../../i18n/messages";
-import { ACTIVE_WORK_TOGGLE_LABEL, activeWorkToggleIcon } from "../../threads/active-work-toggle";
+import type { ThreadWorkFilter } from "@t3tools/client-runtime/state/thread-active-work";
+import {
+  ACTIVE_WORK_TOGGLE_LABEL,
+  RUNNING_TOGGLE_LABEL,
+  activeWorkToggleIcon,
+  runningToggleIcon,
+} from "../../threads/active-work-toggle";
 import { withNativeGlassHeaderItem } from "../native-glass-header-items";
 
 type NativeHeaderMenuItems = NativeStackHeaderItemMenu["menu"]["items"];
@@ -42,12 +48,16 @@ export function createWorkspaceListHeaderItems(input: {
     readonly title: string;
     readonly items: ReadonlyArray<AppBarMenuItem>;
   };
-  /** Fork: the Active work filter toggle, beside the filter menu. */
-  readonly activeWork?: { readonly enabled: boolean; readonly onToggle: () => void };
+  /** Fork: the work filter toggles (bolt and flame), beside the filter menu. */
+  readonly activeWork?: {
+    readonly filter: ThreadWorkFilter | null;
+    readonly onToggle: (filter: ThreadWorkFilter) => void;
+  };
   readonly onOpenSettings?: () => void;
   readonly resolve?: MessageResolver;
 }): NativeStackHeaderItem[] {
   const resolve = input.resolve ?? m;
+  const { activeWork } = input;
   return [
     withNativeGlassHeaderItem({
       type: "menu",
@@ -60,16 +70,25 @@ export function createWorkspaceListHeaderItems(input: {
         items: toNativeHeaderMenuItems(input.filter.items),
       },
     }),
-    ...(input.activeWork
+    ...(activeWork
       ? [
           withNativeGlassHeaderItem({
             type: "button",
             axisBehavior: "horizontalOnly",
             label: "",
             accessibilityLabel: ACTIVE_WORK_TOGGLE_LABEL,
-            icon: sfSymbolIcon(activeWorkToggleIcon(input.activeWork.enabled)),
-            selected: input.activeWork.enabled,
-            onPress: input.activeWork.onToggle,
+            icon: sfSymbolIcon(activeWorkToggleIcon(activeWork.filter === "active")),
+            selected: activeWork.filter === "active",
+            onPress: () => activeWork.onToggle("active"),
+          }),
+          withNativeGlassHeaderItem({
+            type: "button",
+            axisBehavior: "horizontalOnly",
+            label: "",
+            accessibilityLabel: RUNNING_TOGGLE_LABEL,
+            icon: sfSymbolIcon(runningToggleIcon(activeWork.filter === "running")),
+            selected: activeWork.filter === "running",
+            onPress: () => activeWork.onToggle("running"),
           }),
         ]
       : []),

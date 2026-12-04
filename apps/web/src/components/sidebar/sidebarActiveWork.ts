@@ -4,6 +4,7 @@ import type { EnvironmentId } from "@t3tools/contracts";
 import {
   matchesActiveWorkFilter,
   nextActiveWorkThreadKeys as nextSharedActiveWorkThreadKeys,
+  type ThreadWorkFilter,
 } from "@t3tools/client-runtime/state/thread-active-work";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 
@@ -16,14 +17,14 @@ import {
 
 export function nextActiveWorkThreadKeys(
   previous: readonly string[],
-  enabled: boolean,
+  filter: ThreadWorkFilter | null,
   threads: readonly SidebarThreadSummary[],
   now: string,
   liveEnvironmentIds: ReadonlySet<EnvironmentId>,
 ): readonly string[] {
   return nextSharedActiveWorkThreadKeys(
     previous,
-    enabled,
+    filter,
     threads,
     now,
     liveEnvironmentIds,
@@ -34,6 +35,7 @@ export function nextActiveWorkThreadKeys(
 export function matchesSidebarActiveWorkFilter(
   thread: SidebarThreadSummary,
   options: {
+    readonly filter: ThreadWorkFilter;
     readonly retainedKeys: ReadonlySet<string>;
     readonly includeDone: boolean;
     readonly routeThreadKey: string | null;
@@ -42,6 +44,7 @@ export function matchesSidebarActiveWorkFilter(
   },
 ): boolean {
   return matchesActiveWorkFilter(thread, {
+    filter: options.filter,
     retainedKeys: options.retainedKeys,
     openThreadKey: options.routeThreadKey,
     now: options.now,
@@ -62,27 +65,48 @@ export function matchesSidebarActiveWorkFilter(
 const RETAINED_KEYS_SCHEMA = Schema.Array(Schema.String);
 const NO_RETAINED_KEYS: readonly string[] = [];
 
-export function useActiveWorkThreadKeys(
-  enabled: boolean,
+function useRetainedThreadKeys(
+  storageKey: string,
+  filter: ThreadWorkFilter | null,
   threads: readonly SidebarThreadSummary[],
   now: string,
   liveEnvironmentIds: ReadonlySet<EnvironmentId>,
-): ReadonlySet<string> {
-  const [stored, setStored] = useLocalStorage(
-    "t3code:sidebar:active-work-thread-keys",
-    NO_RETAINED_KEYS,
-    RETAINED_KEYS_SCHEMA,
-  );
-  const next = nextActiveWorkThreadKeys(stored, enabled, threads, now, liveEnvironmentIds);
+): readonly string[] {
+  const [stored, setStored] = useLocalStorage(storageKey, NO_RETAINED_KEYS, RETAINED_KEYS_SCHEMA);
+  const next = nextActiveWorkThreadKeys(stored, filter, threads, now, liveEnvironmentIds);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Persist filter membership across sidebar remounts and reloads.
   useEffect(() => {
     if (next !== stored) {
       setStored((previous) =>
-        nextActiveWorkThreadKeys(previous, enabled, threads, now, liveEnvironmentIds),
+        nextActiveWorkThreadKeys(previous, filter, threads, now, liveEnvironmentIds),
       );
     }
-  }, [enabled, liveEnvironmentIds, next, now, setStored, stored, threads]);
-  return new Set(next);
+  }, [filter, liveEnvironmentIds, next, now, setStored, stored, threads]);
+  return next;
+}
+
+/** Each filter keeps its own membership, so switching between them starts the new one fresh. */
+export function useActiveWorkThreadKeys(
+  filter: ThreadWorkFilter | null,
+  threads: readonly SidebarThreadSummary[],
+  now: string,
+  liveEnvironmentIds: ReadonlySet<EnvironmentId>,
+): ReadonlySet<string> {
+  const active = useRetainedThreadKeys(
+    "t3code:sidebar:active-work-thread-keys",
+    filter === "active" ? filter : null,
+    threads,
+    now,
+    liveEnvironmentIds,
+  );
+  const running = useRetainedThreadKeys(
+    "t3code:sidebar:running-thread-keys",
+    filter === "running" ? filter : null,
+    threads,
+    now,
+    liveEnvironmentIds,
+  );
+  return new Set(filter === "running" ? running : active);
 }
 
 export type SidebarShelfKey = "pinned" | "active" | "working" | "snoozed" | "settled";
@@ -108,7 +132,7 @@ function without<T>(set: ReadonlySet<T>, key: T): ReadonlySet<T> {
 
 const NO_FOLDS = new Set<never>();
 
-/** Fork: while the Active filter is on, every section opens and folds live in
+/** Fork: while a work filter is on, every section opens and folds live in
     memory only, so turning the filter off restores the remembered folds. */
 export function useActiveWorkFolds(enabled: boolean) {
   const [state, setState] = useState<ActiveWorkFoldState>({
