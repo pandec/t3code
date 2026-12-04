@@ -20056,9 +20056,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             { messageRoles: ["user"] },
           )
           .pipe(mapDispatchError(command));
-        const followUpRun = child.runs
-          .filter((run) => run.delegatedTaskId === input.taskId)
-          .toSorted((a, b) => b.ordinal - a.ordinal)[0];
+        // Not simply the newest tagged run: a steer folded into the turn leaves a cancelled one.
+        const followUpRun = delegatedTaskResultRun(delegatedTaskRuns(child, input.taskId));
         const unsettled =
           followUpRun === undefined
             ? child.thread.forkedFrom?.type === "node" &&
@@ -20082,9 +20081,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 { messageRoles: ["user"] },
               )
               .pipe(mapDispatchError(command));
-            const followUpRun = child.runs
-              .filter((run) => run.delegatedTaskId === input.taskId)
-              .toSorted((a, b) => b.ordinal - a.ordinal)[0];
+            const followUpRun = delegatedTaskResultRun(delegatedTaskRuns(child, input.taskId));
             const activeRun = child.runs
               .filter(isLiveRun)
               .toSorted((a, b) => b.ordinal - a.ordinal)[0];

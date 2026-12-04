@@ -4213,6 +4213,43 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
           .pipe(Effect.flip);
         assert.instanceOf(refused, Orchestrator.OrchestratorDispatchError);
         assert.equal((yield* childRun(queuedMessageId)).status, "queued");
+
+        // Both steers fold into the turn; their runs end cancelled with higher ordinals.
+        const folded = [yield* childRun(steerMessageId), yield* childRun(parkedMessageId)];
+        yield* eventSink.write({
+          commandId: reconcileCommandId("followup-steer-folded"),
+          events: folded.map((run) => ({
+            id: EventId.make(`event:followup-steer-folded-${run.id}`),
+            type: "run.updated" as const,
+            threadId: child.childThreadId,
+            runId: run.id,
+            occurredAt: now,
+            payload: {
+              ...run,
+              status: "cancelled" as const,
+              queuePosition: null,
+              completedAt: now,
+            },
+          })),
+        });
+        // task_cancel still targets the follow-up's running turn.
+        yield* orchestrator.cancelDelegatedTask({
+          parentThreadId,
+          taskId: followup.delegatedTaskId!,
+          command: {
+            type: "thread.stop",
+            commandId: CommandId.make("cancel-followup-steer"),
+            threadId: child.childThreadId,
+            stopDelegatedTasks: false,
+          },
+          stopDescendants: () => Effect.void,
+        });
+        assert.equal(
+          (yield* orchestrator.getThreadProjection(parentThreadId)).subagents.find(
+            (task) => task.id === followup.delegatedTaskId,
+          )?.cancelledRunId,
+          followup.id,
+        );
       }),
     );
 
