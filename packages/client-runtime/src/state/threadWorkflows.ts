@@ -33,7 +33,10 @@ export interface QueuedThreadRun {
   readonly messageId: Message["id"];
   readonly context?: Message["context"];
   readonly inputOrigin?: Message["inputOrigin"];
-  /** After Stop the server still moves a queued command first, but rejects a steer. */
+  /**
+   * After Stop, or for another delegated task's message, the server still moves a queued
+   * command first, but rejects a steer.
+   */
   readonly stopBlocksPromotion: boolean;
   /** Carries the attribution a sent message shows: automation, agent sender, or guest. */
   readonly message?: Message;
@@ -264,7 +267,13 @@ export function deriveThreadQueueWorkflowState(
       text: message?.context?.guest?.text ?? message?.text ?? resolve(msg("Queued message")),
       attachments: message?.attachments ?? [],
       messageId: run.userMessageId,
-      stopBlocksPromotion: stopRequested && !(message !== undefined && isSlashCommand(message)),
+      stopBlocksPromotion:
+        (stopRequested ||
+          (!promoteSkipsCompaction &&
+            activeRun !== null &&
+            run.delegatedTaskId !== undefined &&
+            run.delegatedTaskId !== activeRun.delegatedTaskId)) &&
+        !(message !== undefined && isSlashCommand(message)),
       ...(message?.context ? { context: message.context } : {}),
       ...(message?.inputOrigin ? { inputOrigin: message.inputOrigin } : {}),
       ...(message ? { message } : {}),

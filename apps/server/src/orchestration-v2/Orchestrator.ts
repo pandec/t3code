@@ -11340,27 +11340,30 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         (row) => row.id === message.runId,
       );
     if (run === undefined || run.delegatedTaskId !== undefined) return;
-    // A fork-held steer queues only until it joins the running turn, so it stays with that
-    // turn's task; its own task would end cancelled once promotion folds it in.
-    if (run.steerDeadlineAt !== undefined) {
-      const active = (yield* projectionStore
+    // A held or parked steer queues only until it joins its turn, so it stays with that turn's
+    // task; its own task would end cancelled once promotion folds it in. Against an untagged
+    // turn it keeps its own task, and the steer guards then run it as its own turn.
+    if (run.steerDeadlineAt !== undefined || run.steerWhenReadyRunId !== undefined) {
+      const target = (yield* projectionStore
         .getThreadRecords(command.threadId, ["runs"], {
           runStatuses: ["preparing", "starting", "running", "waiting"],
         })
-        .pipe(mapDispatchError(command))).runs.find(isActiveRun);
-      if (active !== undefined) {
-        if (active.delegatedTaskId !== undefined) {
-          yield* emit(
-            events,
-            command,
-          )({
-            type: "run.updated",
-            threadId: child.id,
-            runId: run.id,
-            occurredAt: message.createdAt,
-            payload: { ...run, delegatedTaskId: active.delegatedTaskId },
-          });
-        }
+        .pipe(mapDispatchError(command))).runs.find((row) =>
+        run.steerWhenReadyRunId === undefined
+          ? isActiveRun(row)
+          : row.id === run.steerWhenReadyRunId,
+      );
+      if (target?.delegatedTaskId !== undefined) {
+        yield* emit(
+          events,
+          command,
+        )({
+          type: "run.updated",
+          threadId: child.id,
+          runId: run.id,
+          occurredAt: message.createdAt,
+          payload: { ...run, delegatedTaskId: target.delegatedTaskId },
+        });
         return;
       }
     }

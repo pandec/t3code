@@ -199,10 +199,13 @@ describe("thread workflows", () => {
   });
 
   it.each([
-    ["a message before Stop", "Follow up", false, false],
-    ["a message once Stop reaches the run", "Follow up", true, true],
-    ["a command once Stop reaches the run", "/review", true, false],
-  ] as const)("gates promoting %s", (_, text, stopped, blocked) => {
+    ["a message before Stop", "Follow up", false, undefined, false],
+    ["a message once Stop reaches the run", "Follow up", true, undefined, true],
+    ["a command once Stop reaches the run", "/review", true, undefined, false],
+    ["the running delegated task's message", "Follow up", false, "task:a", false],
+    ["another delegated task's message", "Follow up", false, "task:b", true],
+    ["another delegated task's command", "/review", false, "task:b", false],
+  ] as const)("gates promoting %s", (_, text, stopped, delegatedTaskId, blocked) => {
     const state = deriveThreadQueueWorkflowState({
       thread: { id: "thread", activeProviderThreadId: "provider-thread" },
       runs: [
@@ -212,8 +215,9 @@ describe("thread workflows", () => {
           status: "running",
           userMessageId: "first",
           activeAttemptId: "attempt",
+          delegatedTaskId: "task:a",
         },
-        { id: "queued", ordinal: 2, status: "queued", userMessageId: "second" },
+        { id: "queued", ordinal: 2, status: "queued", userMessageId: "second", delegatedTaskId },
       ],
       messages: [
         { id: "first", text: "First" },

@@ -4155,6 +4155,32 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
         const steer = yield* childRun(steerMessageId);
         assert.isDefined(steer.steerDeadlineAt);
         assert.equal(steer.delegatedTaskId, followup.delegatedTaskId);
+        // Steer now: the turn has no live provider turn yet, so the steer parks for it.
+        yield* orchestrator.dispatch({
+          type: "queued-message.promote-to-steer",
+          commandId: CommandId.make("command:followup-steer-steer-now"),
+          threadId: child.childThreadId,
+          queuedRunId: steer.id,
+          targetRunId: followup.id,
+        });
+        assert.equal((yield* childRun(steerMessageId)).steerWhenReadyRunId, followup.id);
+
+        // Without a recall window the steer parks at once and also joins the follow-up.
+        const parkedMessageId = MessageId.make("message:followup-steer-parked");
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("command:followup-steer-parked"),
+          threadId: child.childThreadId,
+          messageId: parkedMessageId,
+          text: "Also run the tests.",
+          attachments: [],
+          dispatchMode: { type: "steer_active", targetRunId: followup.id },
+        });
+        const parked = yield* childRun(parkedMessageId);
+        assert.equal(parked.steerWhenReadyRunId, followup.id);
+        assert.equal(parked.delegatedTaskId, followup.delegatedTaskId);
         assert.equal(
           (yield* orchestrator.getThreadProjection(parentThreadId)).subagents.length,
           tasksBefore,
