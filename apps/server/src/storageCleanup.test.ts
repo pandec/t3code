@@ -1361,7 +1361,6 @@ it.live("removes a task folder's clean worktrees and keeps the one with uncommit
   ),
 );
 
-// Fork policy: a checkout that left its recorded branch stays, task folders included.
 it.live("removes a task folder's clean checkout whose branch was renamed", () =>
   runCleanupTest(
     Effect.gen(function* () {
@@ -4387,6 +4386,42 @@ describe("storage cleanup reports and local file policies", () => {
         yield* command(worktree, ["bisect", "start"]);
         expect((yield* service.runNow).entries[0]).toMatchObject({ outcome: "kept" });
         yield* command(worktree, ["bisect", "reset"]);
+        expect((yield* service.runNow).entries[0]).toMatchObject({ outcome: "removed" });
+      }),
+    ),
+  );
+  // Fork: paused operations keep a clean checkout on its own branch or a detached HEAD.
+  it.live("keeps a clean worktree with a paused merge autostash or cherry-pick", () =>
+    runCleanupTest(
+      Effect.gen(function* () {
+        const { service, fs, worktree, command } = yield* cleanupFixture();
+        yield* command(worktree, ["checkout", "-b", "topic"]);
+        yield* command(worktree, ["commit", "--allow-empty", "-m", "topic"]);
+        yield* command(worktree, ["checkout", "feature"]);
+        yield* fs.writeFileString(`${worktree}/tracked.txt`, "autostashed\n");
+        yield* command(worktree, ["merge", "--autostash", "--no-ff", "--no-commit", "topic"]);
+        expect((yield* service.runNow).entries[0]).toMatchObject({
+          outcome: "kept",
+          reason: "A Git operation is paused",
+        });
+        yield* command(worktree, ["merge", "--abort"]);
+        expect(yield* fs.readFileString(`${worktree}/tracked.txt`)).toBe("autostashed\n");
+        yield* command(worktree, ["checkout", "--", "tracked.txt"]);
+        yield* command(worktree, ["checkout", "--detach", "feature"]);
+        const statePath = (yield* command(worktree, [
+          "rev-parse",
+          "--git-path",
+          "CHERRY_PICK_HEAD",
+        ])).stdout.trim();
+        // A linked worktree's git paths are absolute.
+        const cherryPick = statePath.startsWith("/") ? statePath : `${worktree}/${statePath}`;
+        const topic = (yield* command(worktree, ["rev-parse", "topic"])).stdout.trim();
+        yield* fs.writeFileString(cherryPick, `${topic}\n`);
+        expect((yield* service.runNow).entries[0]).toMatchObject({
+          outcome: "kept",
+          reason: "A Git operation is paused",
+        });
+        yield* fs.remove(cherryPick);
         expect((yield* service.runNow).entries[0]).toMatchObject({ outcome: "removed" });
       }),
     ),

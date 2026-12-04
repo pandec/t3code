@@ -121,6 +121,19 @@ const SETTLE_SCRIPT_GRACE_MS = 60_000;
 const ORPHAN_WORKTREE_GRACE_MS = 60 * 60 * 1_000;
 // Fork (SP Labs): sp-labs owns lab worktrees; see labs/labWorktree.ts.
 const LAB_WORKTREE_REASON = "worktree is an SP Labs lab (.sp-lab.json)";
+// Fork: Git state paths whose presence means a paused operation (and any autostash) lives in
+// the checkout's admin directory, which removal deletes.
+const PAUSED_OPERATION_STATES = [
+  "rebase-merge",
+  "rebase-apply",
+  "MERGE_HEAD",
+  "MERGE_AUTOSTASH",
+  "BISECT_LOG",
+  "CHERRY_PICK_HEAD",
+  "REVERT_HEAD",
+  "sequencer",
+];
+const PAUSED_OPERATION_REASON = "a Git operation is paused";
 
 const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const REPORT_ENTRY_LIMIT = 200;
@@ -979,6 +992,21 @@ const make = Effect.gen(function* () {
     return branch !== undefined && name !== branch;
   });
 
+  // Fork: upstream's `branchChanged` checks paused operations only on a detached HEAD, but a
+  // paused merge or cherry-pick can leave a clean checkout on any branch.
+  const pausedOperation = Effect.fn("StorageCleanup.pausedOperation")(function* (cwd: string) {
+    const states = yield* git.execute({
+      operation: "StorageCleanup.pausedOperation",
+      cwd,
+      args: ["rev-parse", ...PAUSED_OPERATION_STATES.flatMap((state) => ["--git-path", state])],
+      env: { LC_ALL: "C" },
+    });
+    for (const state of states.stdout.trim().split(/\r?\n/)) {
+      if (yield* fs.exists(path.resolve(cwd, state))) return true;
+    }
+    return false;
+  });
+
   // Nothing watches an idle worktree, so its threads still record the branch it left.
   // Record the checked-out one so the next sweep can apply the rules to it.
   const followBranch = Effect.fn("StorageCleanup.followBranch")(
@@ -1501,6 +1529,7 @@ const make = Effect.gen(function* () {
         const recheck = Effect.gen(function* () {
           if (yield* isLabWorktree(checkoutPath)) return LAB_WORKTREE_REASON;
           if (yield* branchChanged(checkoutPath, undefined)) return "repository or branch changed";
+          if (yield* pausedOperation(checkoutPath)) return PAUSED_OPERATION_REASON;
           return (yield* localChangesReason(checkoutPath, rules)) ?? (yield* unshippedReason);
         }).pipe(
           Effect.catch((error) => Effect.succeed(cleanupFailureReason(error))),
@@ -2032,6 +2061,7 @@ const make = Effect.gen(function* () {
           if (!deleted) yield* followBranch(worktreePath);
           return keep("repository or branch changed");
         }
+        if (yield* pausedOperation(worktreePath)) return keep(PAUSED_OPERATION_REASON);
         const head = yield* git.resolveCommit({ cwd: worktreePath, revision: "HEAD" });
         if (!eligible) {
           const repositoryCwd = path.resolve(project.workspaceRoot);
@@ -2202,6 +2232,7 @@ const make = Effect.gen(function* () {
             if (blockedWhileMeasuring !== null) return keep(blockedWhileMeasuring);
             if (yield* branchChanged(worktreePath, thread.branch))
               return keep("repository or branch changed since check");
+            if (yield* pausedOperation(worktreePath)) return keep(PAUSED_OPERATION_REASON);
             if (
               (yield* git.resolveCommit({ cwd: worktreePath, revision: "HEAD" })).commitSha !==
               head.commitSha
