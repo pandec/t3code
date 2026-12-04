@@ -302,12 +302,12 @@ function IssueDetails({ issue }: { issue: LinearIssue }) {
               unavailableMessage: msg("Clipboard API is unavailable while copying branch name."),
               failureMessage: msg("Failed to copy branch name to the clipboard."),
             }}
-            copyLabel={gt("Copy branch name")}
-            copiedLabel={gt("Branch name copied")}
+            copyLabel={gt`Copy branch name`}
+            copiedLabel={gt`Branch name copied`}
             onError={(error) =>
               toastManager.add({
                 type: "error",
-                title: gt("Failed to copy"),
+                title: gt`Failed to copy`,
                 description: error.message,
               })
             }

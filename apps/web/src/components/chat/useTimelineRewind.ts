@@ -16,6 +16,7 @@ import {
 } from "@t3tools/contracts";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { formatForkedThreadTitle } from "@t3tools/shared/composerTrigger";
+import { useRouter } from "@tanstack/react-router";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -87,6 +88,7 @@ export function useTimelineRewind(input: TimelineRewindInput) {
   } = input;
   const isSecondaryPane = useThreadPaneId() === "secondary";
   const openThreadInPane = useOpenThreadInPane();
+  const router = useRouter();
   const createAttachmentAssetUrl = useAtomQueryRunner(assetEnvironment.createUrl, {
     reportFailure: false,
     refresh: true,
@@ -130,9 +132,7 @@ export function useTimelineRewind(input: TimelineRewindInput) {
       setThreadError(
         activeThread.id,
         m(
-          msg("Reconnect {environment} before reverting checkpoints.", {
-            environment: activeEnvironmentUnavailableLabel,
-          }),
+          msg`Reconnect ${{ environment: activeEnvironmentUnavailableLabel }} before reverting checkpoints.`,
         ),
       );
       return;
@@ -199,6 +199,7 @@ export function useTimelineRewind(input: TimelineRewindInput) {
   }) => {
     if (!activeThread || activeEnvironmentUnavailable) return;
     const paneThreadKey = routeThreadKey;
+    const sourcePathname = (router.state.resolvedLocation ?? router.state.location).pathname;
     const targetThreadId = newThreadId();
     const targetThreadRef = scopeThreadRef(environmentId, targetThreadId);
     const result = await forkThreadFromRun({
@@ -237,6 +238,9 @@ export function useTimelineRewind(input: TimelineRewindInput) {
     if (isSecondaryPane) {
       const secondaryRef = useThreadSplitStore.getState().secondaryRef;
       if (secondaryRef === null || scopedThreadKey(secondaryRef) !== paneThreadKey) return;
+    } else if (router.latestLocation.pathname !== sourcePathname) {
+      // The source is the chat on screen; latestLocation also holds a pending navigation away from it.
+      return;
     }
     await openThreadInPane(targetThreadRef).completion;
   };

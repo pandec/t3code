@@ -122,6 +122,7 @@ export interface PreviewTabState {
   audible: boolean;
   controller: "human" | "agent" | "none";
   capturing: boolean;
+  viewerSize: { readonly width: number; readonly height: number } | null;
   favicon?: DesktopPreviewFavicon;
   serverTab?: { readonly threadId: string; readonly tabId: string };
   updatedAt: string;
@@ -1613,7 +1614,10 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
         syncMenuShortcuts(window.webContents, input);
       });
     };
-    const findForwardedShortcut = (keys: Parameters<typeof matchesKeybindingShortcut>[0]) =>
+    const matchForwardedShortcut = (
+      keys: Parameters<typeof matchesKeybindingShortcut>[0],
+      allowDottedIFallback: boolean,
+    ) =>
       !(
         hostPlatform !== "darwin" &&
         keys.ctrlKey &&
@@ -1625,8 +1629,13 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
           keys,
           shortcut,
           hostPlatform === "darwin" ? "MacIntel" : hostPlatform,
+          undefined,
+          allowDottedIFallback,
         ),
       );
+    const findForwardedShortcut = (keys: Parameters<typeof matchesKeybindingShortcut>[0]) =>
+      matchForwardedShortcut(keys, false) ??
+      (keys.key.toLowerCase() === "i\u0307" ? matchForwardedShortcut(keys, true) : undefined);
     const beforeInput = (event: Electron.Event, input: Electron.Input): void => {
       syncMenuShortcuts(wc, input);
       const host = wc.hostWebContents;
@@ -1836,6 +1845,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
           audible: false,
           controller: "none",
           capturing: false,
+          viewerSize: null,
           updatedAt,
         };
         return [
@@ -1914,6 +1924,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
       audible: false,
       controller: "none",
       capturing: false,
+      viewerSize: null,
       updatedAt,
     };
     yield* emit(tabId, closed);
@@ -2228,6 +2239,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
         audible: current?.audible ?? false,
         controller: current?.controller ?? "none",
         capturing: current?.capturing ?? false,
+        viewerSize: current?.viewerSize ?? null,
         ...(current?.favicon ? { favicon: current.favicon } : {}),
         ...(current?.serverTab ? { serverTab: current.serverTab } : {}),
         updatedAt,
@@ -3226,10 +3238,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
               height: PICTURE_IN_PICTURE_INITIAL_HEIGHT,
               minWidth: PICTURE_IN_PICTURE_MIN_WIDTH,
               minHeight: PICTURE_IN_PICTURE_MIN_HEIGHT,
-              title:
-                title.length > 0
-                  ? m(msg("Preview · {title}"), { title })
-                  : m(msg("Browser preview")),
+              title: title.length > 0 ? m(msg`Preview · ${{ title }}`) : m(msg("Browser preview")),
               show: false,
               alwaysOnTop: true,
               autoHideMenuBar: true,
@@ -3782,6 +3791,19 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
       }
     },
   );
+  const updateServerTabViewerSize = Effect.fn("PreviewManager.updateServerTabViewerSize")(
+    function* (viewer: {
+      readonly key: { readonly threadId: string; readonly tabId: string };
+      readonly size: { readonly width: number; readonly height: number } | null;
+    }) {
+      const tab = [...(yield* SynchronizedRef.get(tabsRef)).values()].find(
+        (candidate) =>
+          candidate.serverTab?.threadId === viewer.key.threadId &&
+          candidate.serverTab.tabId === viewer.key.tabId,
+      );
+      if (tab) yield* update(tab.tabId, { viewerSize: viewer.size });
+    },
+  );
   let browserHostStarted = false;
   // Subscribes before the attach that follows, so no event falls between the two.
   const listenToBrowserHost = Effect.suspend(() => {
@@ -3792,6 +3814,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
       [
         browserHost.pointers.pipe(Stream.runForEach(emitAgentPointer), listen),
         browserHost.painting.pipe(Stream.runForEach(updateServerTabCapturing), listen),
+        browserHost.viewerSizes.pipe(Stream.runForEach(updateServerTabViewerSize), listen),
       ],
       { discard: true },
     );
@@ -4189,7 +4212,6 @@ export const make = Effect.gen(function* PreviewManagerMake() {
   const downloadSessions = new WeakSet<Electron.Session>();
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const runForkDownload = Effect.runForkWith(yield* Effect.context<never>());
   const copyToDownloads = Effect.fn("PreviewManager.copyToDownloads")(function* (
     source: string,
     fileName: string,
@@ -4223,19 +4245,18 @@ export const make = Effect.gen(function* PreviewManagerMake() {
     if (downloadSessions.has(session)) return;
     downloadSessions.add(session);
     session.on("will-download", (_event, item, source) => {
-      // Decided before the server's path is set: placing it consumes the guid.
-      const human = browserHost.humanStartedDownload(source);
-      if (!browserHost.placeDownload(source, item) || !human) return;
-      item.once("done", (_doneEvent, state) => {
-        if (state !== "completed") return;
-        runForkDownload(
-          copyToDownloads(item.getSavePath(), item.getFilename()).pipe(
-            Effect.catch((error) =>
-              Effect.logWarning("preview download copy failed", { cause: error }),
-            ),
-          ),
-        );
-      });
+      browserHost.placeDownload(
+        source,
+        item,
+        browserHost.humanStartedDownload(source)
+          ? (savePath, fileName) =>
+              copyToDownloads(savePath, fileName).pipe(
+                Effect.catch((error) =>
+                  Effect.logWarning("preview download copy failed", { cause: error }),
+                ),
+              )
+          : undefined,
+      );
     });
   };
 

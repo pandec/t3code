@@ -277,7 +277,8 @@ export async function restoreQueuedEditAttachments(input: {
   const store = useComposerDraftStore.getState();
   const accepted =
     store.addImages(input.target, images, { allowDuplicates: true, allowOverflow: true }).length +
-    store.addFiles(input.target, files, { allowDuplicates: true, allowOverflow: true }).length;
+    store.addFiles(input.target, files, { allowDuplicates: true, allowOverflow: true }).addedIds
+      .length;
   return { skippedAttachmentCount: input.attachments.length - accepted };
 }
 

@@ -35,7 +35,7 @@ import { runtimeModeRank } from "../../mcp/delegatedTaskModes.ts";
 import type * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
 import { AttachmentToolkit } from "../../mcp/toolkits/attachment/tools.ts";
 import { ProjectToolkit } from "../../mcp/toolkits/project/tools.ts";
-import { forkWorkBlockingMove } from "../../orchestration-v2/Orchestrator.ts";
+import { forkWorkBlockingMove, inheritsForkHistory } from "../../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
@@ -120,10 +120,6 @@ const SUBAGENTS_STILL_WORK =
 /** Fork: a move carries only the thread's own messages, not history it shows from its source. */
 const INHERITED_HISTORY =
   "This fork shows history from the thread it came from, so it can't move to another machine yet.";
-
-/** Fork: as ProjectionStore's `inheritedRunFork`; side chats show only their own rows. */
-const inheritsForkHistory = (thread: Pick<OrchestrationV2AppThread, "forkedFrom" | "lineage">) =>
-  thread.forkedFrom?.type === "run" && thread.lineage.sideChat !== true;
 
 const fromRemote = (cause: OrchestratorMcpFailure) =>
   new ThreadHandoffError({ reason: "failed", message: cause.message, cause });

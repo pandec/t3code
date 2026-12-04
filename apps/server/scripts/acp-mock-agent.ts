@@ -18,6 +18,8 @@ import { beginAcpMockPrompt } from "./acpMockCancellationState.ts";
 
 const requestLogPath = process.env.T3_ACP_REQUEST_LOG_PATH;
 const permissionLogPath = process.env.T3_ACP_PERMISSION_LOG_PATH;
+const sessionListNextCursor = process.env.T3_ACP_SESSION_LIST_NEXT_CURSOR;
+const listedAdditionalDirectory = process.env.T3_ACP_LIST_ADDITIONAL_DIRECTORY;
 const antigravityProfile = process.env.T3_ACP_ANTIGRAVITY === "1";
 const antigravityThoughtLevel = process.env.T3_ACP_ANTIGRAVITY_THOUGHT_LEVEL === "1";
 const antigravityResumeThoughtLevel = process.env.T3_ACP_RESUME_THOUGHT_LEVEL;
@@ -333,6 +335,7 @@ function configOptions(): ReadonlyArray<AcpSchema.SessionConfigOption> {
             options: [
               { value: "", name: "Copilot" },
               { value: "example", name: "example" },
+              { value: "_t3/empty", name: "Literal" },
             ],
           },
         ]
@@ -772,10 +775,14 @@ const program = Effect.gen(function* () {
           {
             sessionId,
             cwd: request.cwd ?? process.cwd(),
+            ...(listedAdditionalDirectory === undefined
+              ? {}
+              : { additionalDirectories: [listedAdditionalDirectory] }),
             title: "Mock session",
             updatedAt: "1970-01-01T00:00:00.000Z",
           },
         ],
+        ...(sessionListNextCursor === undefined ? {} : { nextCursor: sessionListNextCursor }),
       };
     }),
   );

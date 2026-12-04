@@ -79,8 +79,8 @@ import {
   type ServerConfigProjection,
   withoutEnvironmentThemes,
 } from "./serverConfigProjection.ts";
-import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import { mFallback, msg, select, type Msg } from "gt-i18n";
+import type { M } from "gt-i18n";
 
 // Compatibility export for callers that used the original state/server module.
 export type { ServerConfigProjection } from "./serverConfigProjection.ts";
@@ -135,10 +135,7 @@ export class ServerUpdateResumeTimeoutError extends Schema.TaggedError<ServerUpd
 
   get i18nMessage(): MarkedText {
     return [
-      msg(
-        "Could not confirm that the server resumed on t3@{version}. Reconnect to check the update outcome.",
-        { version: this.targetVersion },
-      ),
+      msg`Could not confirm that the server resumed on t3@${{ version: this.targetVersion }}. Reconnect to check the update outcome.`,
     ];
   }
 }
@@ -155,9 +152,7 @@ export class ServerUpdateProgressIncompleteError extends Schema.TaggedError<Serv
 
   get i18nMessage(): MarkedText {
     return [
-      msg("The t3@{version} update ended before the server accepted the restart.", {
-        version: this.targetVersion,
-      }),
+      msg`The t3@${{ version: this.targetVersion }} update ended before the server accepted the restart.`,
     ];
   }
 }
@@ -190,11 +185,11 @@ export class ServerUpdateTerminalError extends Schema.TaggedError<ServerUpdateTe
     const version = this.targetVersion;
     switch (this.status) {
       case "committed":
-        return [msg("The t3@{version} update committed.", { version })];
+        return [msg`The t3@${{ version }} update committed.`];
       case "rolled-back":
-        return [msg("The t3@{version} update rolled-back.", { version })];
+        return [msg`The t3@${{ version }} update rolled-back.`];
       case "failed":
-        return [msg("The t3@{version} update failed.", { version })];
+        return [msg`The t3@${{ version }} update failed.`];
     }
   }
 }
@@ -386,7 +381,7 @@ export function serverUpdateStateForServerVersion(
     : IDLE_SERVER_UPDATE_STATE;
 }
 
-function serverUpdateFailureMessage(error: unknown, resolve: MFunctionType = mFallback): string {
+function serverUpdateFailureMessage(error: unknown, resolve: M = mFallback): string {
   return error instanceof Error
     ? (thrownErrorMessage(error, resolve) ?? error.message)
     : resolve(msg("Server update failed."));
@@ -408,11 +403,32 @@ export function serverUpdateFailure(error: unknown): {
 export function desktopTrackMismatchText(mismatch: {
   readonly buildChannel: DesktopUpdateChannel;
   readonly savedChannel: DesktopUpdateChannel;
-}): string {
-  return msg(
-    "This {build, select, nightly {Nightly} other {Stable}} build can't update from the {saved, select, nightly {Nightly} other {Stable}} track on its own. Switch the update track back to {build, select, nightly {Nightly} other {Stable}}, or use Review beside Update track to retry the switch to {saved, select, nightly {Nightly} other {Stable}}.",
-    { build: mismatch.buildChannel, saved: mismatch.savedChannel },
-  );
+}): string | Msg {
+  return msg`This ${select(
+    { build: mismatch.buildChannel },
+    {
+      nightly: "Nightly",
+      other: "Stable",
+    },
+  )} build can't update from the ${select(
+    { saved: mismatch.savedChannel },
+    {
+      nightly: "Nightly",
+      other: "Stable",
+    },
+  )} track on its own. Switch the update track back to ${select(
+    { build: mismatch.buildChannel },
+    {
+      nightly: "Nightly",
+      other: "Stable",
+    },
+  )}, or use Review beside Update track to retry the switch to ${select(
+    { saved: mismatch.savedChannel },
+    {
+      nightly: "Nightly",
+      other: "Stable",
+    },
+  )}.`;
 }
 
 const isServerSelfUpdateError = Schema.is(ServerSelfUpdateError);
@@ -429,7 +445,7 @@ export function localizeServerSelfUpdateError<E>(error: E): E {
 
 export function serverUpdateFailureText(
   state: Extract<ServerUpdateState, { status: "failed" }>,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): string {
   return state.i18nMessage === undefined
     ? state.message

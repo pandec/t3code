@@ -14,6 +14,7 @@ import {
   getComposerDraftSnapshot,
   mergeComposerDraftContent,
   undoComposerDraftMerge,
+  updateComposerDraftSettings,
   waitForComposerDraftsLoaded,
 } from "./use-composer-drafts";
 import {
@@ -59,6 +60,10 @@ export async function editPendingThreadMessage(
     try {
       await mergeComposerDraftContent(draftKey, message);
     } finally {
+      rollback = { snapshot, merged: getComposerDraftSnapshot(draftKey) };
+    }
+    if (message.freshContext) {
+      updateComposerDraftSettings(draftKey, { freshContext: true });
       rollback = { snapshot, merged: getComposerDraftSnapshot(draftKey) };
     }
     await flushComposerDrafts();

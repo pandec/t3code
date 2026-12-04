@@ -7,6 +7,7 @@ import {
   threadPrewarmRunGateLayer,
   threadPrewarmTriggersLayer,
 } from "@t3tools/client-runtime/state/threads";
+import { Platform } from "react-native";
 import * as Layer from "effect/Layer";
 import { Atom } from "effect/reactivity";
 
@@ -41,6 +42,7 @@ type ConnectionLayerSource =
 const layerProvidedClientConnection = layerSnapshotLoader.pipe(
   Layer.provideMerge(
     Connection.layerWithOptions({
+      routeOrder: Platform.OS === "android" ? "saved" : "responsive",
       omitKeybindings: true,
       usageLimitSources: true,
       hostPressure: true,

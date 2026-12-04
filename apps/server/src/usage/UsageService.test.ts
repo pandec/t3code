@@ -1,6 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off - the suite seeds and grows real
 // transcript trees on disk, outside the service's Effect FileSystem.
-import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -403,127 +402,132 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("UsageService", (
   });
 
   describe("source reporting", () => {
-    it.effect("reports unreadable transcripts as a partial source and counts malformed rows", () =>
-      Effect.gen(function* () {
-        const fileSystem = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const config = yield* ServerConfig.ServerConfig;
+    it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32" || process.getuid?.() === 0)(
+      "reports unreadable transcripts as a partial source and counts malformed rows",
+      () =>
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const config = yield* ServerConfig.ServerConfig;
 
-        const claudeHome = path.join(config.baseDir, "claude-home");
-        const codexHome = path.join(config.baseDir, "codex-home");
-        const claudeTranscriptDir = path.join(claudeHome, "projects");
-        const codexTranscriptDir = path.join(codexHome, "sessions");
-        // Target of the unreadable transcript, kept outside the walked root so
-        // it is not itself enumerated.
-        const symlinkTarget = path.join(config.baseDir, "not-a-transcript");
+          const claudeHome = path.join(config.baseDir, "claude-home");
+          const codexHome = path.join(config.baseDir, "codex-home");
+          const claudeTranscriptDir = path.join(claudeHome, "projects");
+          const codexTranscriptDir = path.join(codexHome, "sessions");
 
-        yield* fileSystem.makeDirectory(claudeTranscriptDir, { recursive: true });
-        yield* fileSystem.makeDirectory(codexTranscriptDir, { recursive: true });
-        yield* fileSystem.makeDirectory(symlinkTarget, { recursive: true });
+          yield* fileSystem.makeDirectory(claudeTranscriptDir, { recursive: true });
+          yield* fileSystem.makeDirectory(codexTranscriptDir, { recursive: true });
 
-        const scannedAt = DateTime.formatIso(yield* DateTime.now);
-        const today = UsageDay.make(scannedAt.slice(0, 10));
+          const scannedAt = DateTime.formatIso(yield* DateTime.now);
+          const today = UsageDay.make(scannedAt.slice(0, 10));
 
-        yield* fileSystem.writeFileString(
-          path.join(claudeTranscriptDir, "good.jsonl"),
-          `${claudeAssistantLine("msg_good", scannedAt)}\n`,
-        );
-        // Two lines advertise a usage payload but cannot be parsed into one.
-        // They must be counted, not silently dropped.
-        yield* fileSystem.writeFileString(
-          path.join(claudeTranscriptDir, "damaged.jsonl"),
-          [
-            claudeAssistantLine("msg_damaged", scannedAt),
-            '{"type":"assistant","message":{"usage":"not-an-object"}}',
-            '{"type":"assistant","message":{"usage":null}}',
-            "",
-          ].join("\n"),
-        );
-        // A dangling-into-a-directory symlink lists as a file but fails to
-        // open, which is exactly the "exists but unreadable" case.
-        yield* fileSystem.symlink(
-          symlinkTarget,
-          path.join(claudeTranscriptDir, "unreadable.jsonl"),
-        );
+          yield* fileSystem.writeFileString(
+            path.join(claudeTranscriptDir, "good.jsonl"),
+            `${claudeAssistantLine("msg_good", scannedAt)}\n`,
+          );
+          // Two lines advertise a usage payload but cannot be parsed into one.
+          // They must be counted, not silently dropped.
+          yield* fileSystem.writeFileString(
+            path.join(claudeTranscriptDir, "damaged.jsonl"),
+            [
+              claudeAssistantLine("msg_damaged", scannedAt),
+              '{"type":"assistant","message":{"usage":"not-an-object"}}',
+              '{"type":"assistant","message":{"usage":null}}',
+              "",
+            ].join("\n"),
+          );
+          // A regular file without read permission lists but fails to open,
+          // which is exactly the "exists but unreadable" case.
+          const unreadableTranscript = path.join(claudeTranscriptDir, "unreadable.jsonl");
+          yield* fileSystem.writeFileString(
+            unreadableTranscript,
+            `${claudeAssistantLine("msg_unreadable", scannedAt)}\n`,
+          );
+          yield* Effect.promise(() => NodeFSP.chmod(unreadableTranscript, 0));
 
-        const usage = yield* UsageService.make.pipe(
-          Effect.provideService(HttpClient.HttpClient, httpClientStub),
-          Effect.provide(
-            ServerSettings.layerTest(
-              grantUsageAccess({
-                providerInstances: {
-                  [ProviderInstanceId.make("claudeAgent")]: {
-                    driver: ProviderDriverKind.make("claudeAgent"),
-                    config: { homePath: claudeHome },
+          const usage = yield* UsageService.make.pipe(
+            Effect.provideService(HttpClient.HttpClient, httpClientStub),
+            Effect.provide(
+              ServerSettings.layerTest(
+                grantUsageAccess({
+                  providerInstances: {
+                    [ProviderInstanceId.make("claudeAgent")]: {
+                      driver: ProviderDriverKind.make("claudeAgent"),
+                      config: { homePath: claudeHome },
+                    },
+                    [ProviderInstanceId.make("codex")]: {
+                      driver: ProviderDriverKind.make("codex"),
+                      config: { homePath: codexHome, shadowHomePath: "" },
+                    },
                   },
-                  [ProviderInstanceId.make("codex")]: {
-                    driver: ProviderDriverKind.make("codex"),
-                    config: { homePath: codexHome, shadowHomePath: "" },
-                  },
-                },
-              }),
+                }),
+              ),
             ),
-          ),
-        );
+          );
 
-        const summary = yield* usage.readSummary({
-          sinceDay: today,
-          untilDay: today,
-          timeZone: "UTC",
-        });
+          const summary = yield* usage.readSummary({
+            sinceDay: today,
+            untilDay: today,
+            timeZone: "UTC",
+          });
 
-        const claudeSource = summary.sources.find(
-          (source) => source.fingerprint.provider === "claude",
-        );
-        assert.isDefined(claudeSource);
-        assert.equal(claudeSource?.status, "partial");
-        assert.equal(claudeSource?.scannedFiles, 2);
-        // The unreadable file contributed nothing, so it is skipped like an
-        // empty one — the status and message are what tell them apart.
-        assert.equal(claudeSource?.skippedFiles, 1);
-        assert.equal(claudeSource?.malformedRecords, 2);
-        assert.include(claudeSource?.message ?? "", "1 transcript file could not be read");
+          const claudeSource = summary.sources.find(
+            (source) => source.fingerprint.provider === "claude",
+          );
+          assert.isDefined(claudeSource);
+          assert.equal(claudeSource?.status, "partial");
+          assert.equal(claudeSource?.scannedFiles, 2);
+          // The unreadable file contributed nothing, so it is skipped like an
+          // empty one — the status and message are what tell them apart.
+          assert.equal(claudeSource?.skippedFiles, 1);
+          assert.equal(claudeSource?.malformedRecords, 2);
+          assert.include(claudeSource?.message ?? "", "1 transcript file could not be read");
 
-        // A clean directory alongside a damaged one still reports as ok.
-        const codexSource = summary.sources.find(
-          (source) => source.fingerprint.provider === "codex",
-        );
-        assert.equal(codexSource?.status, "ok");
-        assert.equal(codexSource?.malformedRecords, 0);
-        assert.isNull(codexSource?.message ?? null);
+          // A clean directory alongside a damaged one still reports as ok.
+          const codexSource = summary.sources.find(
+            (source) => source.fingerprint.provider === "codex",
+          );
+          assert.equal(codexSource?.status, "ok");
+          assert.equal(codexSource?.malformedRecords, 0);
+          assert.isNull(codexSource?.message ?? null);
 
-        // The readable records still landed despite the damage.
-        assert.isAbove(summary.buckets.length, 0);
+          // The readable records still landed despite the damage.
+          assert.isAbove(summary.buckets.length, 0);
 
-        const firstBuckets = summary.buckets;
-        const goodTranscript = path.join(claudeTranscriptDir, "good.jsonl");
-        yield* Effect.promise(async () => {
-          await NodeFSP.rm(goodTranscript);
-          await NodeFSP.symlink(symlinkTarget, goodTranscript);
-        });
-        const withCachedReadFailure = yield* usage.readSummary({
-          sinceDay: today,
-          untilDay: today,
-          timeZone: "UTC",
-        });
-        assert.deepStrictEqual(withCachedReadFailure.buckets, firstBuckets);
-        const cachedFailureSource = withCachedReadFailure.sources.find(
-          (source) => source.fingerprint.provider === "claude",
-        );
-        assert.equal(cachedFailureSource?.status, "partial");
-        assert.include(cachedFailureSource?.message ?? "", "2 transcript files could not be read");
-        yield* usage.awaitPersisted;
-      }).pipe(
-        Effect.provide(
-          layerUsageReaders.pipe(
-            Layer.provideMerge(
-              Layer.fresh(
-                ServerConfig.layerTest(process.cwd(), { prefix: "t3code-usage-source-test-" }),
+          const firstBuckets = summary.buckets;
+          const goodTranscript = path.join(claudeTranscriptDir, "good.jsonl");
+          // A new mtime makes the scan reopen the file instead of trusting its cache entry.
+          yield* Effect.promise(async () => {
+            await NodeFSP.chmod(goodTranscript, 0);
+            const later = Date.parse(scannedAt) / 1000 + 60;
+            await NodeFSP.utimes(goodTranscript, later, later);
+          });
+          const withCachedReadFailure = yield* usage.readSummary({
+            sinceDay: today,
+            untilDay: today,
+            timeZone: "UTC",
+          });
+          assert.deepStrictEqual(withCachedReadFailure.buckets, firstBuckets);
+          const cachedFailureSource = withCachedReadFailure.sources.find(
+            (source) => source.fingerprint.provider === "claude",
+          );
+          assert.equal(cachedFailureSource?.status, "partial");
+          assert.include(
+            cachedFailureSource?.message ?? "",
+            "2 transcript files could not be read",
+          );
+          yield* usage.awaitPersisted;
+        }).pipe(
+          Effect.provide(
+            layerUsageReaders.pipe(
+              Layer.provideMerge(
+                Layer.fresh(
+                  ServerConfig.layerTest(process.cwd(), { prefix: "t3code-usage-source-test-" }),
+                ),
               ),
             ),
           ),
         ),
-      ),
     );
   });
 });
@@ -761,18 +765,6 @@ const NARROW_WINDOW: UsageSummaryInput = {
   sinceDay: UsageDay.make("2026-09-01"),
   untilDay: UsageDay.make("2026-09-02"),
 };
-
-// Each waiting gate holds a libuv thread; allow at most three.
-const makeGate = (path: string, lastWriteSeconds?: number) =>
-  Effect.promise(async () => {
-    NodeChildProcess.execFileSync("mkfifo", [path]);
-    if (lastWriteSeconds !== undefined) {
-      await NodeFSP.utimes(path, lastWriteSeconds, lastWriteSeconds);
-    }
-  });
-
-const openGate = (path: string) =>
-  Effect.promise(async () => (await NodeFSP.open(path, "w")).close());
 
 const replaceFile = (path: string, content: string) =>
   Effect.promise(async () => {
@@ -2200,8 +2192,10 @@ describe("UsageService", () => {
       for (const [agentDir, sessionDir, relativeDir, launchArgs, instanceHome, platform] of [
         [undefined, undefined, ".pi/agent/sessions", undefined],
         ["~/custom-pi", undefined, "custom-pi/sessions", undefined],
+        ["~/spaced-pi ", "", "spaced-pi /sessions", undefined],
         ["~/ignored-pi", "~/custom-sessions", "custom-sessions", undefined],
         ["~/ignored-pi", NodePath.join(home, "absolute-sessions"), "absolute-sessions", undefined],
+        ["~/ignored-pi", NodePath.join(home, "spaced-sessions "), "spaced-sessions ", undefined],
         ["~/ignored-pi", undefined, "launch-sessions", "--session-dir ~/launch-sessions"],
         [
           "~/ignored-pi",
@@ -5283,39 +5277,49 @@ describe("UsageService", () => {
   // Fork: scans of different windows are serialized (see `scanMutex`), so a
   // scan of another window waits for the one in flight and then caches the
   // newer read; neither can replace the other's newer history with older.
-  it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
-    "serializes scans of different windows and keeps the newer cached read",
-    () =>
-      Effect.gen(function* () {
-        const { transcript, settings, home } = yield* setup;
-        const dir = NodePath.dirname(transcript);
-        const probe = NodePath.join(dir, "probe.jsonl");
-        const hold = NodePath.join(dir, "hold.jsonl");
-        yield* Effect.promise(() => NodeFSP.writeFile(transcript, claudeLine(1, 5)));
-        yield* makeGate(probe, BEFORE_NARROW_WINDOW);
-        yield* makeGate(hold, BEFORE_NARROW_WINDOW);
-        yield* Effect.gen(function* () {
-          const service = yield* UsageService.make;
-          const wide = yield* service.readSummary(WINDOW).pipe(Effect.forkChild);
-          yield* openGate(probe);
-          yield* replaceFile(transcript, claudeLine(1, 5) + claudeLine(2, 7));
-          // The narrow scan waits for the wide one, which `hold` keeps in flight.
-          const narrow = yield* service.readSummary(NARROW_WINDOW).pipe(Effect.forkChild);
-          yield* Effect.yieldNow;
-          assert.isUndefined(narrow.pollUnsafe());
-          yield* openGate(hold);
-          yield* Fiber.join(wide);
-          // Once it runs, the narrow scan caches the newer read.
-          assert.strictEqual(totalOutputTokens(yield* Fiber.join(narrow)), 0);
+  it.effect("serializes scans of different windows and keeps the newer cached read", () =>
+    Effect.gen(function* () {
+      const { transcript, settings, home } = yield* setup;
+      yield* Effect.promise(() => NodeFSP.writeFile(transcript, claudeLine(1, 5)));
+      // The wide scan opens the old file, then holds until the test releases it.
+      const opened = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      const { open: realOpen } = yield* Effect.promise(() =>
+        vi.importActual<typeof NodeFSP>("node:fs/promises"),
+      );
+      // The scan opens the resolved path (macOS temp dirs live under /private).
+      const resolved = yield* Effect.promise(() => NodeFSP.realpath(transcript));
+      let held = false;
+      const open = vi.spyOn(NodeFSP, "open").mockImplementation(async (path, flags, mode) => {
+        const handle = await realOpen(path, flags, mode);
+        if (path === resolved && !held) {
+          held = true;
+          opened.resolve();
+          await release.promise;
+        }
+        return handle;
+      });
+      yield* Effect.addFinalizer(() => Effect.sync(() => open.mockRestore()));
+      yield* Effect.gen(function* () {
+        const service = yield* UsageService.make;
+        const wide = yield* service.readSummary(WINDOW).pipe(Effect.forkChild);
+        yield* Effect.promise(() => opened.promise);
+        yield* replaceFile(transcript, claudeLine(1, 5) + claudeLine(2, 7));
+        // The narrow scan waits for the wide one, which the held open keeps in flight.
+        const narrow = yield* service.readSummary(NARROW_WINDOW).pipe(Effect.forkChild);
+        yield* Effect.yieldNow;
+        assert.isUndefined(narrow.pollUnsafe());
+        release.resolve();
+        yield* Fiber.join(wide);
+        // Once it runs, the narrow scan caches the newer read.
+        assert.strictEqual(totalOutputTokens(yield* Fiber.join(narrow)), 0);
 
-          yield* Effect.promise(() =>
-            Promise.all([transcript, probe, hold].map((path) => NodeFSP.rm(path))),
-          );
-          assert.strictEqual(totalOutputTokens(yield* service.readSummary(WINDOW)), 12);
-        }).pipe(
-          Effect.provide(layerService({ prefix: "usage-service-stale-read-test", home, settings })),
-        );
-      }),
+        yield* Effect.promise(() => NodeFSP.rm(transcript));
+        assert.strictEqual(totalOutputTokens(yield* service.readSummary(WINDOW)), 12);
+      }).pipe(
+        Effect.provide(layerService({ prefix: "usage-service-stale-read-test", home, settings })),
+      );
+    }),
   );
 
   it.effect(

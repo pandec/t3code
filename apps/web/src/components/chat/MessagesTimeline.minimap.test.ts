@@ -148,6 +148,20 @@ describe("computeTimelineMinimapState items", () => {
       computeTimelineMinimapState(rows, EMPTY_TIMELINE_MINIMAP_STATE).userItems[0]?.primaryText,
     ).toBe("The cache misses on a cold start. Where does README.md cover this?");
   });
+
+  it("keeps angle-bracket text literal in user messages while preserving thread autolinks", () => {
+    const rows = [
+      messageRow({
+        id: "user-1",
+        role: "user",
+        text: "Fix <Button> focus and Promise<string> handling in <t3-thread://v2/env-1/thread-1>",
+      }),
+    ];
+
+    expect(
+      computeTimelineMinimapState(rows, EMPTY_TIMELINE_MINIMAP_STATE).userItems[0]?.primaryText,
+    ).toBe("Fix <Button> focus and Promise<string> handling in a thread");
+  });
 });
 
 describe("computeTimelineMinimapState", () => {

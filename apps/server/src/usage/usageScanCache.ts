@@ -100,6 +100,7 @@ interface SerializedFile {
   /** Upstream's whole-file malformed count and v17 timestamps, read only from its layouts. */
   readonly mr?: number;
   readonly mt?: readonly number[];
+  readonly fi?: string;
   readonly o: number;
   readonly gl: number;
   readonly gh: number;
@@ -174,6 +175,7 @@ function serializeFile(entry: CachedFile, tables: InternTables): SerializedFile 
     t: entry.tailRecords.map(serializeRecord),
     tx: entry.tailUndatedMalformedRecords,
     ...(entry.tailMalformedRecords.length === 0 ? {} : { txd: entry.tailMalformedRecords }),
+    ...(entry.position.fileId === undefined ? {} : { fi: entry.position.fileId }),
     o: entry.position.resumeOffset,
     gl: entry.position.guardLength,
     gh: entry.position.guardHash,
@@ -603,6 +605,7 @@ export function decodeScanCache(
       tailUndatedMalformedRecords,
       position: resumable
         ? {
+            ...(typeof entry.fi === "string" ? { fileId: entry.fi } : {}),
             resumeOffset: entry.o,
             guardLength: entry.gl,
             guardHash: entry.gh,

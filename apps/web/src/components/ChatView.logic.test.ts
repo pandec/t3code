@@ -69,6 +69,7 @@ import {
   getAntigravitySendBlockReason,
   resolveComposerProviderSelection,
   resolveSendDispatch,
+  holdWorktreeSetupSnapshot,
   resolveWorktreeSetupProgress,
   peekRememberedThreadTimeline,
   rememberReadyThreadTimeline,
@@ -81,7 +82,6 @@ import {
   deriveLockedProvider,
   hasCompactableConversation,
   hasServerAcknowledgedLocalDispatch,
-  isComposerEmptyForQueuedMessageRecall,
   resolveDraftCreationGroup,
   startNewThreadForProject,
   waitForRevertedMessage,
@@ -380,41 +380,6 @@ describe("hasServerAcknowledgedLocalDispatch", () => {
         threadError: null,
       }),
     ).toBe(true);
-  });
-});
-
-describe("isComposerEmptyForQueuedMessageRecall", () => {
-  const emptyComposer = {
-    prompt: "",
-    imageCount: 0,
-    terminalContextCount: 0,
-    previewAnnotationCount: 0,
-    reviewCommentCount: 0,
-    hasPendingComposerRequest: false,
-  };
-
-  it("allows recall only when the composer has no text or attached context", () => {
-    expect(isComposerEmptyForQueuedMessageRecall(emptyComposer)).toBe(true);
-    for (const occupiedComposer of [
-      { ...emptyComposer, prompt: "draft" },
-      { ...emptyComposer, imageCount: 1 },
-      { ...emptyComposer, terminalContextCount: 1 },
-      { ...emptyComposer, previewAnnotationCount: 1 },
-      { ...emptyComposer, reviewCommentCount: 1 },
-    ]) {
-      expect(isComposerEmptyForQueuedMessageRecall(occupiedComposer)).toBe(false);
-    }
-  });
-
-  it("refuses recall while an approval or question owns the composer", () => {
-    // The editor shows the answer there, not the draft, so an empty draft must
-    // not turn a cursor keystroke into a queued-message recall.
-    expect(
-      isComposerEmptyForQueuedMessageRecall({
-        ...emptyComposer,
-        hasPendingComposerRequest: true,
-      }),
-    ).toBe(false);
   });
 });
 
@@ -952,6 +917,7 @@ describe("worktree setup visibility", () => {
     stages: [stage("checkout", "running"), stage("agent", "pending")],
     error: null,
     sequence: 1,
+    attemptId: "attempt-1",
   };
   const settledDone = {
     ...base,
@@ -974,6 +940,32 @@ describe("worktree setup visibility", () => {
     expect(resolve(base, newest)).toEqual({ snapshot: newest, isPreparingWorktree: false });
     const other = { ...base, threadId: ThreadId.make("another-thread") };
     expect(resolve(other, other)).toEqual({ snapshot: null, isPreparingWorktree: false });
+  });
+
+  it("lets a retried setup replace a failure held after the tracker dropped it", () => {
+    const failed = { ...settledDone, phase: "failed" as const, sequence: 9 };
+    const retry = { ...base, sequence: 0 };
+    const held = holdWorktreeSetupSnapshot({ snapshot: failed, released: false }, null);
+    expect(held?.snapshot).toBe(failed);
+    expect(holdWorktreeSetupSnapshot(held, retry)?.snapshot).toBe(retry);
+    expect(holdWorktreeSetupSnapshot({ snapshot: failed, released: false }, retry)?.snapshot).toBe(
+      failed,
+    );
+    const missedDropRetry = {
+      ...base,
+      attemptId: "attempt-2",
+      startedAt: "2026-03-28T23:59:00.000Z",
+      sequence: 4,
+    };
+    expect(
+      holdWorktreeSetupSnapshot({ snapshot: failed, released: false }, missedDropRetry)?.snapshot,
+    ).toBe(missedDropRetry);
+  });
+
+  it("drops a held running setup once the server confirms it has none", () => {
+    const expired = { ...base, sequence: 7 };
+    expect(holdWorktreeSetupSnapshot({ snapshot: expired, released: false }, null)).toBeNull();
+    expect(holdWorktreeSetupSnapshot(null, { ...base, sequence: 0 })?.snapshot.sequence).toBe(0);
   });
 });
 

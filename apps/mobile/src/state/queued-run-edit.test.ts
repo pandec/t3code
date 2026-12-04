@@ -250,6 +250,23 @@ describe("beginQueuedRunEdit", () => {
     },
   );
 
+  it.each(["polish it $ui-taste", "ask model:codex/gpt-5"])(
+    "keeps a trailing chip and treats the edit as untouched (%j)",
+    (sentText) => {
+      const threadKey = `env-exit:thread-trailing-${sentText}`;
+      const runId = RunId.make("run-1");
+      const runs = queuedRuns(runId);
+      beginQueuedRunEdit(threadKey, { ...edit([]), originalText: sentText }, runs);
+
+      expect(getComposerDraftSnapshot(queuedEditDraftKey(threadKey, runId)).text).toBe(
+        `${sentText} `,
+      );
+      appAtomRegistry.set(runs, [{ id: runId, status: "running" }]);
+      expect(getComposerDraftSnapshot(threadKey).text).toBe("");
+      expect(appAtomRegistry.get(threadComposerErrorsAtom)[threadKey]?.message).toBeUndefined();
+    },
+  );
+
   it("drops the chip of a saved attachment it could not download", async () => {
     const threadKey = "env-exit:thread-recover-chips";
     const runId = RunId.make("run-1");

@@ -16,6 +16,12 @@ import {
   stripAttachmentOnlyBootstrapPrompt,
 } from "@t3tools/shared/composerContextReferences";
 import {
+  collectComposerInlineTokens,
+  restoreTrailingTokenSpace,
+} from "@t3tools/shared/composerInlineTokens";
+import { markdownMathRanges } from "@t3tools/shared/markdownMath";
+import { collectComposerModelMentions } from "@t3tools/client-runtime/composer-model-mentions";
+import {
   makeQueuedRunEditStore,
   type QueuedRunsAtom,
 } from "@t3tools/client-runtime/queued-run-edit";
@@ -268,7 +274,15 @@ export function beginQueuedRunEdit(
   // The composer moves off the thread draft, so a paste or pick still running for it is dropped.
   abortComposerDraftOperations(threadKey);
   const draftKey = queuedEditDraftKey(threadKey, edit.runId);
-  const originalText = stripAttachmentOnlyBootstrapPrompt(edit.originalText);
+  const originalText = restoreTrailingTokenSpace(
+    stripAttachmentOnlyBootstrapPrompt(edit.originalText),
+    (text) => [
+      ...collectComposerInlineTokens(text, { findMath: markdownMathRanges }),
+      ...collectComposerModelMentions(text).filter((mention) =>
+        /\s/u.test(text[mention.end] ?? ""),
+      ),
+    ],
+  );
   clearComposerDraft(draftKey);
   setComposerDraftText(draftKey, originalText, edit.inputOrigin);
   if (edit.modelSelection && !edit.followsThreadSelection)

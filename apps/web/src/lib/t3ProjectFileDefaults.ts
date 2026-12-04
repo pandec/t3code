@@ -23,11 +23,12 @@ const T3_PROJECT_FILE_READ_TIMEOUT_MS = 1_500;
 export function boundedProjectFileRead(
   read: Promise<T3ProjectFile | null>,
   timeoutMs: number = T3_PROJECT_FILE_READ_TIMEOUT_MS,
+  fallback: T3ProjectFile | null = null,
 ): Promise<T3ProjectFile | null> {
   return Effect.runPromise(
     Effect.promise(() => read).pipe(
       Effect.timeoutOption(Duration.millis(timeoutMs)),
-      Effect.map(Option.getOrNull),
+      Effect.map(Option.getOrElse(() => fallback)),
     ),
   );
 }
@@ -47,24 +48,32 @@ function toT3ProjectFile(
   return parseT3ProjectFile(data.contents);
 }
 
+// Matches the destination read bound used when a draft changes project or machine.
+const REFRESH_WAIT_MS = 5_000;
+
 async function readProjectFileQuery(
   environmentId: EnvironmentId,
   workspaceRoot: string,
   signal?: AbortSignal,
 ): Promise<T3ProjectFile | null> {
-  const result = await executeAtomQuery(
-    appAtomRegistry,
-    getProjectFileQueryAtom(environmentId, workspaceRoot, T3_PROJECT_FILE_NAME),
-    { reportDefect: false, reportFailure: false, signal },
-  );
+  const query = getProjectFileQueryAtom(environmentId, workspaceRoot, T3_PROJECT_FILE_NAME);
+  // A refresh that fails, or stalls on a reconnecting host, keeps the last file read.
+  const lastRead = Option.getOrNull(AsyncResult.value(appAtomRegistry.get(query)));
+  const refreshWait = AbortSignal.timeout(REFRESH_WAIT_MS);
+  const result = await executeAtomQuery(appAtomRegistry, query, {
+    reportDefect: false,
+    reportFailure: false,
+    signal:
+      lastRead === null ? signal : AbortSignal.any(signal ? [signal, refreshWait] : [refreshWait]),
+  });
   return toT3ProjectFile(
     environmentId,
     workspaceRoot,
-    result._tag === "Success" ? result.value : null,
+    result._tag === "Success" ? result.value : lastRead,
   );
 }
 
-/** The project's t3.json from an earlier read, or `undefined` when none has loaded yet. */
+/** The project's settled t3.json, or `undefined` while none has loaded or a refresh is in flight. */
 export function peekT3ProjectFile(
   environmentId: EnvironmentId,
   workspaceRoot: string,
@@ -72,7 +81,7 @@ export function peekT3ProjectFile(
   const result = appAtomRegistry.get(
     getProjectFileQueryAtom(environmentId, workspaceRoot, T3_PROJECT_FILE_NAME),
   );
-  return AsyncResult.isSuccess(result)
+  return AsyncResult.isSuccess(result) && !result.waiting
     ? toT3ProjectFile(environmentId, workspaceRoot, result.value)
     : undefined;
 }
@@ -83,7 +92,21 @@ export function readT3ProjectFile(
   workspaceRoot: string,
   signal?: AbortSignal,
 ): Promise<T3ProjectFile | null> {
+  const lastRead = Option.getOrNull(
+    AsyncResult.value(
+      appAtomRegistry.get(
+        getProjectFileQueryAtom(environmentId, workspaceRoot, T3_PROJECT_FILE_NAME),
+      ),
+    ),
+  );
   const read = readProjectFileQuery(environmentId, workspaceRoot, signal);
-  // A caller's signal carries its own deadline; only draft creation needs the short bound.
-  return signal === undefined ? boundedProjectFileRead(read) : read;
+  // A caller's signal carries its own deadline; only draft creation needs the short bound,
+  // which, like a stalled refresh, keeps the last file read.
+  return signal === undefined
+    ? boundedProjectFileRead(
+        read,
+        T3_PROJECT_FILE_READ_TIMEOUT_MS,
+        toT3ProjectFile(environmentId, workspaceRoot, lastRead),
+      )
+    : read;
 }

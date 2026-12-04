@@ -231,6 +231,14 @@ export const TimelineMinimap = memo(function TimelineMinimap({
             onFocus={() =>
               setActiveIndex((current) => current ?? resolvedCurrentIndex ?? anchorIndex ?? 0)
             }
+            // Capture so Escape dismisses the preview before embedded side-chat bubble listeners.
+            onKeyDownCapture={(event) => {
+              if (event.key !== "Escape" || activeItem === null || event.defaultPrevented) return;
+              if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+              event.preventDefault();
+              event.stopPropagation();
+              setActiveIndex(null);
+            }}
             onKeyDown={(event) => {
               if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
                 setKeyboardNavigating(true);
@@ -347,7 +355,7 @@ export const TimelineMinimap = memo(function TimelineMinimap({
                   </span>
                   <span className="block max-w-full overflow-hidden text-ellipsis whitespace-nowrap text-sm font-medium leading-5">
                     {activeItem.primaryText ??
-                      (side === "left" ? gt("User message") : "Agent response")}
+                      (side === "left" ? gt`User message` : "Agent response")}
                   </span>
                   {activeItem.secondaryText ? (
                     <span
@@ -394,7 +402,7 @@ function TimelineMinimapNavigationButton({
 }) {
   const gt = useGT();
   const previous = direction === "previous";
-  const label = previous ? gt("Previous turn") : gt("Next turn");
+  const label = previous ? gt`Previous turn` : gt`Next turn`;
   const Icon = previous ? ChevronUpIcon : ChevronDownIcon;
 
   return (

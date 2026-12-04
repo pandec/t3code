@@ -190,7 +190,7 @@ const backgroundWaitExample = {
 } satisfies typeof backgroundWaitParameters.Encoded;
 
 const BackgroundWaitTool = Tool.make("t3_background_wait", {
-  description: `Keep this thread in Working while background work runs. Pass its task IDs once started. Not for dev servers or watchers. \`waiting=false\` clears without stopping tasks. Example: \`${Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))(backgroundWaitExample)}\`.`,
+  description: `Keep thread Working for a background shell/Monitor: pass \`taskIds\` once started (not subagents, delegates, dev servers). \`waiting=false\` clears without stopping tasks. Example: \`${Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))(backgroundWaitExample)}\`.`,
   parameters: backgroundWaitParameters,
   success: Schema.Struct({
     matched: Schema.Array(Schema.String),
@@ -204,6 +204,8 @@ const BackgroundWaitTool = Tool.make("t3_background_wait", {
   // Only marks which tasks keep the thread Working; Claude Plan mode blocks tools without this.
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
+  // Claude Code defers MCP tools behind ToolSearch; agents that call this without loading guess `taskId`.
+  .annotate(Tool.Meta, { "anthropic/alwaysLoad": true })
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWithoutBackgroundWait);
 
 const ScheduleTaskTool = Tool.make("schedule_task", {
@@ -335,7 +337,7 @@ const ThreadSendTool = Tool.make("t3_thread_send", {
 
 const ThreadWaitTool = Tool.make("t3_thread_wait", {
   description:
-    "Wait for a thread's run to finish. No `runId`: latest. Idle: at once. On timeout, with `next` end your turn; without, call again.",
+    "Wait for a thread's run. No `runId`: latest. Idle: at once. On timeout, with `next` end your turn; without, call again.",
   parameters: OrchestratorMcpThreadWaitInput,
   success: OrchestratorMcpThreadWaitResult,
   failure: OrchestratorMcpFailure,

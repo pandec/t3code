@@ -3,7 +3,7 @@ import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { DraftId, useComposerDraftStore } from "../composerDraftStore";
+import { composerTargetKey, DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { readPendingWorkspaceDefault } from "./draftWorkspaceDefaults";
 import { moveDraftToProject } from "./moveDraftToProject";
 
@@ -13,6 +13,10 @@ const destinationWorkspace = vi.hoisted(() => ({
 vi.mock("./projectDefaultThreadGroup", () => ({
   readProjectDefaultThreadGroupId: (ref: { projectId: string }) =>
     ref.projectId === "current" ? "group-current" : "group-added",
+}));
+const voiceInput = vi.hoisted(() => ({ ownerKey: null as string | null }));
+vi.mock("../speech/voiceInputSession", () => ({
+  hasActiveVoiceInput: (ownerKey: string) => voiceInput.ownerKey === ownerKey,
 }));
 vi.mock("./retargetDraftWorkspace", () => ({
   retargetDraftWorkspace: () => destinationWorkspace.read ?? Promise.resolve({}),
@@ -42,6 +46,7 @@ const addedRef = scopeProjectRef(environmentId, added.id);
 
 beforeEach(() => {
   destinationWorkspace.read = null;
+  voiceInput.ownerKey = null;
   useComposerDraftStore.setState({
     draftsByThreadKey: {},
     draftThreadsByThreadKey: {},
@@ -76,6 +81,15 @@ describe("moveDraftToProject", () => {
     store.setDraftThreadContext(draftId, { customGroupId: "group-picked" });
     moveDraftToProject(draftId, added);
     expect(store.getDraftSession(draftId)?.customGroupId).toBe("group-picked");
+  });
+
+  it("moves an empty draft with active voice input", () => {
+    voiceInput.ownerKey = composerTargetKey(draftId);
+
+    expect(moveDraftToProject(draftId, added)).toBe(true);
+    const store = useComposerDraftStore.getState();
+    expect(store.getDraftSessionByProjectRef(addedRef)?.draftId).toBe(draftId);
+    expect(store.getDraftSessionByProjectRef(currentRef)).toBeNull();
   });
 
   it("leaves an empty draft in its project", () => {

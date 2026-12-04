@@ -2,7 +2,7 @@ import {
   getPromptControlledTraits,
   getTraitSelectChange,
 } from "@t3tools/client-runtime/model-traits";
-import { T, useGT, useLocale, useMessages } from "gt-react-native";
+import { T, useGT, useLocale, useMessages, plural, part } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
 import { createV5StackNavigator as createNativeStackNavigator } from "../../native/createV5StackNavigator";
 import { useSheetStackOptions } from "../layout/nested-stacks";
@@ -205,13 +205,13 @@ function ProviderHeader(props: {
   if (props.collapsible) {
     return (
       <Pressable
-        accessibilityLabel={gt(
-          "{provider}, {count, plural, one {{count} model} other {{count} models}}",
+        accessibilityLabel={gt`${{ provider: props.label }}, ${plural(
+          { count: props.modelCount },
           {
-            provider: props.label,
-            count: props.modelCount,
+            one: part`${{ count: props.modelCount }} model`,
+            other: part`${{ count: props.modelCount }} models`,
           },
-        )}
+        )}`}
         accessibilityRole="button"
         accessibilityState={{ expanded: !props.collapsed }}
         className="mx-4 mt-1 flex-row items-center gap-2 rounded-xl px-1 pt-2 active:opacity-60"
@@ -573,8 +573,8 @@ function ThreadSettingsSessionProvider(
     if (pendingModel) {
       if (!canCommitPendingModel(pendingModel, props.providerGroups)) {
         Dialog.alert(
-          gt("Model unavailable"),
-          gt("Set up this provider on web or desktop, or select another model."),
+          gt`Model unavailable`,
+          gt`Set up this provider on web or desktop, or select another model.`,
         );
         return false;
       }
@@ -615,7 +615,6 @@ function ThreadSettingsSessionProvider(
       return;
     }
     if (pendingModel) {
-      rememberModelOptions(pendingModel.selection.instanceId, pendingModel.selection.model, next);
       setPendingModel({
         ...pendingModel,
         selection: { ...pendingModel.selection, options: next },
@@ -827,7 +826,7 @@ function ThreadSettingsFavoritesListHeader(props: {
       icon={
         <SymbolView name="star.fill" size={15} tintColorClassName="accent-icon" type="monochrome" />
       }
-      label={gt("Favorites", { $context: "section heading for favorite models" })}
+      label={gt({ context: "section heading for favorite models" })`Favorites`}
       modelCount={props.item.modelCount}
       onToggle={onToggle}
     />
@@ -1119,7 +1118,7 @@ function ThreadSettingsOptionsItem(props: {
         <Animated.View layout={THREAD_SETTINGS_OPTIONS_LAYOUT_TRANSITION}>
           <DisclosureRow
             isLast
-            label={gt("Runtime", { $context: "agent permission mode setting" })}
+            label={gt({ context: "agent permission mode setting" })`Runtime`}
             value={(() => {
               const label = session.runtimeModeChoices.find(
                 (choice) => choice.mode === session.runtimeMode,
@@ -1132,11 +1131,11 @@ function ThreadSettingsOptionsItem(props: {
       </Animated.View>
 
       <Text className="px-5 pb-2 pt-7 text-sm font-t3-medium text-foreground-muted">
-        {gt("Catalog", { $context: "section heading for the model catalog" })}
+        {gt({ context: "section heading for the model catalog" })`Catalog`}
       </Text>
       <View className="mx-4 overflow-hidden rounded-2xl bg-grouped-card">
         <SwitchRow
-          label={gt("Manage hidden models")}
+          label={gt`Manage hidden models`}
           value={session.manageHidden}
           onValueChange={session.setManageHidden}
           isLast
@@ -1192,7 +1191,7 @@ function ThreadSettingsMainContent(props: {
       .then((result) => {
         setIsRefreshingProviders(false);
         const error = providerCatalogRefreshError(result);
-        if (error) Dialog.alert(gt("Could not refresh models"), error);
+        if (error) Dialog.alert(gt`Could not refresh models`, error);
       });
   };
   const [listLoaded, setListLoaded] = useState(false);
@@ -1242,10 +1241,10 @@ function ThreadSettingsMainContent(props: {
             {session.favoritesOnly &&
             session.providerFilter === null &&
             session.searchQuery.trim().length === 0
-              ? gt("No favorite models")
+              ? gt`No favorite models`
               : hasActiveCatalogFilter
-                ? gt("No matching models")
-                : gt("No available models")}
+                ? gt`No matching models`
+                : gt`No available models`}
           </Text>
         </View>
       );
@@ -1349,10 +1348,8 @@ function ThreadSettingsChoiceContent(props: {
                   activeDescriptor.id === session.promptTraits.primarySelectDescriptor?.id
                 ) {
                   Dialog.alert(
-                    gt("Reasoning controlled by prompt"),
-                    gt(
-                      'Your prompt contains "ultrathink" in the text. Remove it to change this option.',
-                    ),
+                    gt`Reasoning controlled by prompt`,
+                    gt`Your prompt contains "ultrathink" in the text. Remove it to change this option.`,
                   );
                   return;
                 }
@@ -1433,14 +1430,14 @@ function ThreadSettingsModelsScreen() {
   const search: AppBarSearch = {
     value: session.searchQuery,
     onChangeText: session.setSearchQuery,
-    placeholder: gt("Find a model"),
-    clearAccessibilityLabel: gt("Clear model search"),
+    placeholder: gt`Find a model`,
+    clearAccessibilityLabel: gt`Clear model search`,
     mode: "inline",
     compactToolbar: true,
   };
   const searchToolbarInset = useSearchToolbarInset(search);
   const providerFilters = [
-    { id: "all-providers", title: gt("All providers"), value: null },
+    { id: "all-providers", title: gt`All providers`, value: null },
     ...session.providerGroups.map((group) => ({
       id: `provider:${group.providerKey}`,
       title: group.providerLabel,
@@ -1451,26 +1448,26 @@ function ThreadSettingsModelsScreen() {
   return (
     <>
       <AppBar
-        title={gt("Thread settings")}
+        title={gt`Thread settings`}
         onClose={presentation.onClose}
-        closeAccessibilityLabel={gt("Cancel thread settings")}
+        closeAccessibilityLabel={gt`Cancel thread settings`}
         search={search}
         menus={[
           {
-            title: gt("Model filters"),
+            title: gt`Model filters`,
             icon: hasCustomCatalogFilter
               ? "line.3.horizontal.decrease.circle.fill"
               : "line.3.horizontal.decrease",
             items: [
               {
                 id: "favorites-only",
-                title: gt("Favorites only"),
+                title: gt`Favorites only`,
                 selected: session.favoritesOnly,
                 onPress: () => session.setFavoritesOnly(!session.favoritesOnly),
               },
               {
                 id: "provider",
-                title: gt("Provider"),
+                title: gt`Provider`,
                 items: providerFilters.map((filter) => ({
                   id: filter.id,
                   title: filter.title,
@@ -1482,7 +1479,7 @@ function ThreadSettingsModelsScreen() {
                 ? [
                     {
                       id: "show-legacy",
-                      title: gt("Show legacy models"),
+                      title: gt`Show legacy models`,
                       selected: session.showLegacy,
                       onPress: () => session.setShowLegacy(!session.showLegacy),
                     },
@@ -1500,8 +1497,8 @@ function ThreadSettingsModelsScreen() {
         ]}
         confirm={{
           label: session.pendingModel
-            ? gt("Save", { $context: "verb, button" })
-            : gt("Done", { $context: "button that closes the sheet" }),
+            ? gt({ context: "verb, button" })`Save`
+            : gt({ context: "button that closes the sheet" })`Done`,
           onPress: commitAndClose,
         }}
         hideBottomBorder
@@ -1512,10 +1509,10 @@ function ThreadSettingsModelsScreen() {
           onOpenSubmenu={(submenu) => {
             const title =
               submenu.kind === "runtime"
-                ? gt("Runtime", { $context: "agent permission mode setting" })
+                ? gt({ context: "agent permission mode setting" })`Runtime`
                 : (session.displayedDescriptors.find(
                     (descriptor) => descriptor.type === "select" && descriptor.id === submenu.id,
-                  )?.label ?? gt("Option"));
+                  )?.label ?? gt`Option`);
             navigation.navigate("ThreadSettingsChoice", { ...submenu, title });
           }}
         />
@@ -1557,7 +1554,7 @@ function ThreadSettingsPickerNavigator(props: ThreadSettingsPickerPresentation) 
         <ThreadSettingsPickerStack.Screen
           name="ThreadSettingsModels"
           component={ThreadSettingsModelsScreen}
-          options={{ headerBackVisible: false, title: gt("Thread settings") }}
+          options={{ headerBackVisible: false, title: gt`Thread settings` }}
         />
         <ThreadSettingsPickerStack.Screen
           name="ThreadSettingsChoice"
@@ -1644,14 +1641,14 @@ export function ExistingThreadSettingsRouteScreen({
       prompt={prompt}
       onPromptChange={(text) => setComposerDraftText(draftKey, text)}
       reportedModelSelection={reportedModelSelection}
-      onSelectModel={(option) =>
-        updateModelSelection(
-          withStoredThreadModelOptions(
-            withRememberedModelOptions(option.selection),
-            selectedThread.modelSelection,
-          ),
-        )
-      }
+      onSelectModel={(option) => {
+        const selection = withStoredThreadModelOptions(
+          option.selection,
+          selectedThread.modelSelection,
+        );
+        rememberModelOptions(selection.instanceId, selection.model, selection.options ?? []);
+        updateModelSelection(selection);
+      }}
       restoreSelection={withRememberedModelOptions}
       optionDescriptors={resolveProviderOptionDescriptors({
         capabilities: currentModelOption?.capabilities,

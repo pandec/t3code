@@ -25,6 +25,7 @@ import {
   buildComposerModelItems,
   buildComposerSlashCommandItems,
   composerSelectionAtEnd,
+  detectComposerMenuTrigger,
   resolveComposerCommandSelection,
   resolveComposerMenuSelection,
 } from "./use-composer-command-menu";
@@ -32,6 +33,21 @@ import {
 describe("composerSelectionAtEnd", () => {
   it("resets a changed draft owner to the new draft end", () => {
     expect(composerSelectionAtEnd("queued task 🧪")).toEqual({ start: 14, end: 14 });
+  });
+});
+
+describe("detectComposerMenuTrigger", () => {
+  it.each([
+    { text: "`see #4 more`", cursor: 7, suppressed: true },
+    { text: "see #4 more", cursor: 6, suppressed: false },
+    { text: "`see` #4 more", cursor: 8, suppressed: false },
+    { text: "```c\n#4", cursor: 7, suppressed: true },
+    { text: "- ```c\n  #4\n\nsee #4", cursor: 11, suppressed: true },
+    { text: "- ```c\n  #4\n\nsee #4", cursor: 19, suppressed: false },
+  ])("suppresses triggers inside code in $text", ({ text, cursor, suppressed }) => {
+    const trigger = detectComposerMenuTrigger(text, cursor);
+    expect(trigger === null).toBe(suppressed);
+    if (!suppressed) expect(trigger).toMatchObject({ kind: "pull-request", query: "4" });
   });
 });
 

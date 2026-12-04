@@ -50,6 +50,7 @@ import {
   hasExplicitComposerModelSelection,
   PROJECT_DEFAULT_THREAD_GROUP,
   resolveNewDraftStartFromOrigin,
+  resolveNewThreadModelSelectionOverride,
   threadHasStarted,
 } from "../lib/chatThreadActions";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
@@ -461,14 +462,27 @@ export function createNewThreadHandler(router: AnyRouter) {
             ...(carryInteractionMode ? { interactionMode: carryInteractionMode } : {}),
           });
         }
-        // An explicit human pick always stands; anything else re-resolves here (sticky,
-        // project default, then a same-project carry) even when the draft is already
-        // open, or a changed pin could never reach the draft on screen.
-        const storedDraft = getComposerDraft(emptyStoredDraftThread.draftId);
-        const storedDraftHasExplicitModelPick = hasExplicitComposerModelSelection(storedDraft);
-        if (!storedDraftHasExplicitModelPick) {
+        const reopenedDraftId = emptyStoredDraftThread.draftId;
+        if (!isDraftAlreadyOpen) {
+          // Upstream: a reopened empty draft resets to the project model, so the same-project
+          // carry that new drafts prefer applies only when the project names no default.
+          const { applyStickyState, setModelSelection } = useComposerDraftStore.getState();
+          applyStickyState(reopenedDraftId);
+          const modelSelectionOverride = resolveNewThreadModelSelectionOverride({
+            projectDefaultSelection: projectDefaultModelSelection ?? null,
+            carrySelection: carryModelSelection,
+            carrySourceDraftId:
+              currentRouteTarget?.kind === "draft" ? currentRouteTarget.draftId : null,
+            destinationDraftId: reopenedDraftId,
+          });
+          if (modelSelectionOverride) {
+            setModelSelection(reopenedDraftId, modelSelectionOverride, { replaceOptions: true });
+          }
+        } else if (!hasExplicitComposerModelSelection(getComposerDraft(reopenedDraftId))) {
+          // An open draft keeps an explicit pick; otherwise it re-resolves like a new draft
+          // (sticky, project default, then a same-project carry) so a changed pin reaches it.
           seedNewDraftModelState({
-            draftId: emptyStoredDraftThread.draftId,
+            draftId: reopenedDraftId,
             logicalProjectKey,
             projectDefaultModelSelection,
             carryModelSelection,

@@ -377,7 +377,7 @@ export function useUsage(
       ? lastAnswered
       : null;
   const fresh = { window: input, merged, environments: visibleEnvironments };
-  const shown = answered ? fresh : (kept ?? (progress.isPending ? null : fresh));
+  const shown = progress.isPending ? kept : fresh;
 
   return {
     merged,

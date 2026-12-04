@@ -31,6 +31,7 @@ const testState = vi.hoisted(() => {
   } | null = null;
   let openDraftRoute: { readonly kind: "draft"; readonly draftId: string } | null = null;
   let labsInventory: { readonly configured: boolean; readonly projectId: string } | null = null;
+  let draftHasExplicitModelPick = false;
   const router = {
     state: {
       location: { href: "/" },
@@ -44,7 +45,15 @@ const testState = vi.hoisted(() => {
     }),
   };
   const draftStore = {
-    getComposerDraft: vi.fn((draftId: string) => ({ draftId })),
+    getComposerDraft: vi.fn((draftId: string) =>
+      draftId === "draft-carry"
+        ? {
+            draftId,
+            activeProvider: "codex",
+            modelSelectionByProvider: { codex: { instanceId: "codex", model: "carried-model" } },
+          }
+        : { draftId },
+    ),
     getDraftSessionByLogicalProjectKey: vi.fn(() => storedDraft),
     getDraftSession: vi.fn(() =>
       openDraftRoute === null
@@ -90,6 +99,12 @@ const testState = vi.hoisted(() => {
     disconnect(environmentId: string) {
       connectedEnvironmentIds = connectedEnvironmentIds.filter((id) => id !== environmentId);
     },
+    get draftHasExplicitModelPick() {
+      return draftHasExplicitModelPick;
+    },
+    pickModelInDraft() {
+      draftHasExplicitModelPick = true;
+    },
     get openDraftRoute() {
       return openDraftRoute;
     },
@@ -119,6 +134,7 @@ const testState = vi.hoisted(() => {
       storedDraft = nextStoredDraft;
       openDraftRoute = null;
       labsInventory = null;
+      draftHasExplicitModelPick = false;
       draftSession = {
         environmentId: "environment-ssh",
         projectId: "project-remote",
@@ -142,6 +158,8 @@ const testState = vi.hoisted(() => {
       draftStore.setDraftThreadContext.mockClear();
       draftStore.setLogicalProjectDraftThreadId.mockClear();
       draftStore.setPrompt.mockClear();
+      draftStore.applyStickyState.mockClear();
+      draftStore.setModelSelection.mockClear();
       projectFileRead = new Promise<ProjectFile>((resolve) => {
         completeProjectFileRead = resolve;
       });
@@ -235,8 +253,8 @@ vi.mock("../composerDraftStore", () => {
 });
 vi.mock("../lib/chatThreadActions", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../lib/chatThreadActions")>()),
-  hasExplicitComposerModelSelection: () => false,
-  resolveNewThreadModelSelectionOverride: () => null,
+  hasExplicitComposerModelSelection: () => testState.draftHasExplicitModelPick,
+  resolveNewThreadModelSelectionOverride: () => ({ instanceId: "codex", model: "project-model" }),
 }));
 vi.mock("../providerInstances", () => ({ resolveDefaultProviderModelSelection: () => null }));
 vi.mock("../lib/t3ProjectFileDefaults", () => ({
@@ -480,6 +498,44 @@ describe("useNewThreadHandler", () => {
 
     expect(opened).toEqual({ draftId: "draft-delayed", threadId: "thread-delayed" });
     expect(testState.router.navigate).toHaveBeenCalledOnce();
+  });
+});
+
+describe("useNewThreadHandler with an empty draft that has a model pick", () => {
+  const storedDraft = {
+    draftId: "draft-existing",
+    environmentId: "environment-ssh",
+    promotedTo: null,
+    threadId: "thread-existing",
+  };
+
+  it.each([
+    ["resets it to the project model when reopened from elsewhere", null, true],
+    // The viewed draft's model would carry within the project; the reset still wins.
+    ["resets it to the project model when reopened from a draft with a model", "draft-carry", true],
+    ["keeps the pick when the draft is already open", "draft-existing", false],
+  ])("%s", async (_, openDraftId, expectProjectModel) => {
+    testState.reset(storedDraft);
+    testState.pickModelInDraft();
+    if (openDraftId !== null) testState.openEmptyDraft(openDraftId);
+
+    await useNewThreadHandler()({
+      environmentId: "environment-ssh",
+      projectId: "project-remote",
+    } as never);
+
+    if (expectProjectModel) {
+      expect(testState.draftStore.applyStickyState).toHaveBeenCalledWith(storedDraft.draftId);
+      // The project model is the draft's final pick: no carried model overwrites it.
+      expect(testState.draftStore.setModelSelection).toHaveBeenCalledExactlyOnceWith(
+        storedDraft.draftId,
+        { instanceId: "codex", model: "project-model" },
+        { replaceOptions: true },
+      );
+    } else {
+      expect(testState.draftStore.applyStickyState).not.toHaveBeenCalled();
+      expect(testState.draftStore.setModelSelection).not.toHaveBeenCalled();
+    }
   });
 });
 

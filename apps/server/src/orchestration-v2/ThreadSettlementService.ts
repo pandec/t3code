@@ -215,9 +215,7 @@ export function isAutoSettlementCandidate(
   if (threadHasQueuedTurnStart(thread, nowMs)) return false;
   // Fork: a queued run is pending work. Redundant for getSettlementCandidates,
   // which already excludes queued runs, but keeps shell rows consistent.
-  if (thread.status === "queued") return false;
-  // Interrupted runs must keep the same snooze protection the sidebar shows.
-  return !isSnoozed(thread, nowMs);
+  return thread.status !== "queued";
 }
 
 /** Match client effectiveSnoozed so agents and sidebar agree. */
@@ -317,9 +315,17 @@ export function resolveAutoSettlementAt(input: {
   }
   if (!isAutoSettlementCandidate(thread, input.nowMs)) return null;
   const activityAtMs = threadActivityAtMs(thread);
-  if (pullRequest !== null && pullRequestSettles(thread, pullRequest, input.autoSettleOnMerge)) {
+  // Snooze defers inactivity settlement; a merge the project settles on still settles the thread.
+  // Fork: a closed pull request does not, since it settles even with merge settlement off.
+  const snoozed = isSnoozed(thread, input.nowMs);
+  if (
+    pullRequest !== null &&
+    (!snoozed || pullRequest.state === "merged") &&
+    pullRequestSettles(thread, pullRequest, input.autoSettleOnMerge)
+  ) {
     return DateTime.makeUnsafe(activityAtMs);
   }
+  if (snoozed) return null;
   const hasPullRequest =
     hasOpenLink ||
     pullRequest !== null ||
@@ -446,6 +452,7 @@ export const make = Effect.gen(function* () {
     const settleThread = Effect.fnUntraced(
       function* (thread: (typeof candidates)[number], pullRequest: SettlementPullRequest | null) {
         if (isDelegatedAppThread(thread)) {
+          if (isSnoozed(thread, nowMs)) return null;
           if (yield* terminals.hasActiveSubprocess({ threadId: thread.id })) return null;
           // The store returns a subagent once its parent is done, or once its own run ended and
           // the parent holds its result. A task delegated from a linked environment has no parent
