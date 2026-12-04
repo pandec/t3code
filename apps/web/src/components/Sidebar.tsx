@@ -1114,7 +1114,7 @@ function useSidebarThreads(input: {
   );
 
   const activeWorkFilter = workFilter !== null;
-  const activeWorkFolds = useActiveWorkFolds(activeWorkFilter);
+  const activeWorkFolds = useActiveWorkFolds(workFilter);
   const shelfExpanded = (key: SidebarShelfKey, stored: boolean) =>
     activeWorkFilter ? !activeWorkFolds.folds.shelves.has(key) : stored;
   const settledShelfExpanded = shelfExpanded("settled", settledShelfExpandedStored);

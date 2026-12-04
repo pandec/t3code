@@ -112,7 +112,7 @@ export function useActiveWorkThreadKeys(
 export type SidebarShelfKey = "pinned" | "active" | "working" | "snoozed" | "settled";
 
 interface ActiveWorkFoldState {
-  readonly enabled: boolean;
+  readonly filter: ThreadWorkFilter | null;
   readonly shelves: ReadonlySet<SidebarShelfKey>;
   readonly groups: ReadonlySet<string>;
 }
@@ -133,15 +133,15 @@ function without<T>(set: ReadonlySet<T>, key: T): ReadonlySet<T> {
 const NO_FOLDS = new Set<never>();
 
 /** Fork: while a work filter is on, every section opens and folds live in
-    memory only, so turning the filter off restores the remembered folds. */
-export function useActiveWorkFolds(enabled: boolean) {
+    memory only, so turning the filter off restores the remembered folds. Switching
+    filters starts with every section open again. */
+export function useActiveWorkFolds(filter: ThreadWorkFilter | null) {
   const [state, setState] = useState<ActiveWorkFoldState>({
-    enabled,
+    filter,
     shelves: NO_FOLDS,
     groups: NO_FOLDS,
   });
-  const current =
-    state.enabled === enabled ? state : { enabled, shelves: NO_FOLDS, groups: NO_FOLDS };
+  const current = state.filter === filter ? state : { filter, shelves: NO_FOLDS, groups: NO_FOLDS };
   if (current !== state) setState(current);
   return {
     folds: current,
