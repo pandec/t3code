@@ -4074,6 +4074,122 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
       }),
     );
 
+    it.effect("keeps a user's held steer with the follow-up whose turn it joins", () =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const eventSink = yield* EventSink.EventSinkV2;
+        const now = yield* DateTime.now;
+        const parentThreadId = ThreadId.make("thread:followup-steer-parent");
+        const projectId = ProjectId.make("project:followup-steer");
+        const parentRunId = RunId.make("run:followup-steer-parent");
+        const rootNodeId = NodeId.make("node:followup-steer-parent");
+        yield* seedParentWithTerminalTask({
+          threadId: parentThreadId,
+          projectId,
+          runId: parentRunId,
+          rootNodeId,
+          taskId: NodeId.make("node:followup-steer-seed"),
+          deliveryState: "acknowledged",
+          now,
+        });
+        const child = yield* seedRestartCancelledChild({
+          parentThreadId,
+          projectId,
+          parentRunId,
+          rootNodeId,
+          name: "followup-steer-child",
+          completionWake: "always",
+          continuationPending: false,
+          runStatus: "completed",
+          now,
+        });
+        yield* orchestrator.recoverDelegatedTasks;
+        const childRun = (messageId: MessageId) =>
+          orchestrator
+            .getThreadProjection(child.childThreadId)
+            .pipe(Effect.map(({ runs }) => runs.find((run) => run.userMessageId === messageId)!));
+
+        const followupMessageId = MessageId.make("message:followup-steer-followup");
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "agent",
+          creationSource: "mcp",
+          commandId: CommandId.make("command:followup-steer-followup"),
+          threadId: child.childThreadId,
+          senderThreadId: parentThreadId,
+          messageId: followupMessageId,
+          text: "Fix the review findings.",
+          attachments: [],
+          dispatchMode: { type: "queue_after_active" },
+        });
+        const followup = yield* childRun(followupMessageId);
+        yield* eventSink.write({
+          commandId: reconcileCommandId("followup-steer-running"),
+          events: [
+            {
+              id: EventId.make("event:followup-steer-running"),
+              type: "run.updated",
+              threadId: child.childThreadId,
+              runId: followup.id,
+              occurredAt: now,
+              payload: { ...followup, status: "running", startedAt: now },
+            },
+          ],
+        });
+        const tasksBefore = (yield* orchestrator.getThreadProjection(parentThreadId)).subagents
+          .length;
+
+        const steerMessageId = MessageId.make("message:followup-steer-steer");
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("command:followup-steer-steer"),
+          threadId: child.childThreadId,
+          messageId: steerMessageId,
+          text: "How far along are you?",
+          attachments: [],
+          dispatchMode: { type: "steer_active", targetRunId: followup.id },
+          steerGraceWindowMs: 5_000,
+        });
+        const steer = yield* childRun(steerMessageId);
+        assert.isDefined(steer.steerDeadlineAt);
+        assert.equal(steer.delegatedTaskId, followup.delegatedTaskId);
+        assert.equal(
+          (yield* orchestrator.getThreadProjection(parentThreadId)).subagents.length,
+          tasksBefore,
+        );
+
+        // A queued user message is its own task, so it cannot end inside the follow-up's turn.
+        const queuedMessageId = MessageId.make("message:followup-steer-queued");
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("command:followup-steer-queued"),
+          threadId: child.childThreadId,
+          messageId: queuedMessageId,
+          text: "Then summarize the diff.",
+          attachments: [],
+          dispatchMode: { type: "queue_after_active" },
+        });
+        const queued = yield* childRun(queuedMessageId);
+        assert.isDefined(queued.delegatedTaskId);
+        assert.notEqual(queued.delegatedTaskId, followup.delegatedTaskId);
+        const refused = yield* orchestrator
+          .dispatch({
+            type: "queued-message.promote-to-steer",
+            commandId: CommandId.make("command:followup-steer-promote"),
+            threadId: child.childThreadId,
+            queuedRunId: queued.id,
+            targetRunId: followup.id,
+          })
+          .pipe(Effect.flip);
+        assert.instanceOf(refused, Orchestrator.OrchestratorDispatchError);
+        assert.equal((yield* childRun(queuedMessageId)).status, "queued");
+      }),
+    );
+
     it.effect("settles a follow-up when its own work ends while another's still runs", () =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;

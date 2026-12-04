@@ -11306,7 +11306,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       )
       .at(-1);
     if (message?.runId == null) return;
-    // Only new attempts can own tasks; steers join an existing snapshot that cannot settle newly bound tasks.
+    // Only new attempts can own tasks; steers join an existing snapshot that cannot settle newly
+    // bound tasks. A held steer creates a run yet stays a steer.
     const startsAttempt = pending.some(
       (event) =>
         (event.type === "run.created" && event.payload.id === message.runId) ||
@@ -11339,6 +11340,30 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         (row) => row.id === message.runId,
       );
     if (run === undefined || run.delegatedTaskId !== undefined) return;
+    // A fork-held steer queues only until it joins the running turn, so it stays with that
+    // turn's task; its own task would end cancelled once promotion folds it in.
+    if (run.steerDeadlineAt !== undefined) {
+      const active = (yield* projectionStore
+        .getThreadRecords(command.threadId, ["runs"], {
+          runStatuses: ["preparing", "starting", "running", "waiting"],
+        })
+        .pipe(mapDispatchError(command))).runs.find(isActiveRun);
+      if (active !== undefined) {
+        if (active.delegatedTaskId !== undefined) {
+          yield* emit(
+            events,
+            command,
+          )({
+            type: "run.updated",
+            threadId: child.id,
+            runId: run.id,
+            occurredAt: message.createdAt,
+            payload: { ...run, delegatedTaskId: active.delegatedTaskId },
+          });
+        }
+        return;
+      }
+    }
     // A wake continues the follow-up whose run started the held work, else the latest, while it
     // is open, as it continues the original task.
     const latestFollowupId =
@@ -13510,6 +13535,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         targetRunId: stops ? target.id : undefined,
         reason: "Stopped to apply /goal",
         now,
+      });
+    }
+    // As in releaseDueSteers: steering would end another delegated task's run as cancelled.
+    if (
+      queuedRun.delegatedTaskId !== undefined &&
+      target !== undefined &&
+      queuedRun.delegatedTaskId !== target.delegatedTaskId
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause:
+          "This message is its own delegated task, so it runs after the current turn instead of joining it.",
       });
     }
     if (
