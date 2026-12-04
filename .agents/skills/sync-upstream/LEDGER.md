@@ -57,4 +57,4 @@ When the upstream range touches a path, spawn one reviewer for its question.
 
 ## Full audit
 
-- Last run 2026-11-21 (all areas, after the 449-commit drop through 1f8f3698b0); next due: **2026-12-21** (kept after the 1091-commit drop through eec21fa225 and the 672-commit drop through 5048c80d2a, decided 2026-12-01). Scope: fork hooks rebuilt in upstream v2 paths, especially lifecycle/worktree ownership, upstream thread actions that bypass split-pane targeting or archive-when-done, and reasoning propagation into voice and client caches.
+- Last run 2026-11-21 (all areas, after the 449-commit drop through 1f8f3698b0); next due: **2026-12-21** (kept after the 1091-commit drop through eec21fa225 the 672-commit drop through 5048c80d2a, decided 2026-12-01, and the 862-commit drop through 9719d0ad24, decided 2026-12-04). Scope: fork hooks rebuilt in upstream v2 paths, especially lifecycle/worktree ownership, upstream thread actions that bypass split-pane targeting or archive-when-done, and reasoning propagation into voice and client caches.
