@@ -1,0 +1,24 @@
+# Thread lifecycle: snoozes, holds, runs, side chats
+
+## Snoozes
+
+- Timed snoozes follow upstream's wake rules, and settling clears every snooze. Only a merged PR in a project with `sidebarAutoSettleOnMerge` settles a snoozed thread.
+- The fork owns "Until it's done", beside upstream's "Indefinitely"; it is not one of upstream's configurable presets. It ignores upstream's `awaited` flag, as do "agents" drains: commands and monitors never hold them. Archive-when-done and worktree switches follow `awaited` like upstream.
+- Upstream's pending-question snooze covers timed snoozes only: until-done rejects any pending request and always wakes for a question.
+
+## Holds and PR watches
+
+- Every PR watch holds completion (`orchestrationV2PendingBackgroundWork.ts`) until `PullRequestWatchReactor`'s merge wake or upstream's wakeless end of a merge the agent made. Upstream's post-CI release is not adopted: `until` is recorded only, and the model-facing text says so. Adapt upstream tests that settle on merge or wait for Stop.
+- A Codex process exit ends its background commands at once.
+- Only explicit resume or a non-steering user send releases a held queue; upstream's `releaseUnattendedHolds` is not adopted. Upstream's early steers (`steerWhenReadyRunId`) count as steering: they never release a held queue, inherit a hold, or set queue-tail model inheritance.
+
+## Runs and projections
+
+- Fork run presentation (`latestUnheldRun`, SQL `presentedShellRunId`) ranks a cancelled-before-start run last: route upstream shell and snapshot run selection through it, and restate upstream tests that expect that run as the shell's latest.
+- On a failed stream, `endOrphanedToolTurnItems` leaves root tool calls to upstream's lost-tool-call path and the releaser; ending them races upstream's `ProviderCommitBatch`.
+- Upstream's message pruning (`threadHistoryPaging`) keeps the presented run's messages. Every fork shell field needs a `keep` entry in `orchestrationV2ShellWire.ts` and in the shell patch schema.
+
+## Forks and side chats
+
+- Forks keep `formatForkedThreadTitle` through their first message, beside upstream's `titleRenamed`; side chats get generated titles.
+- Upstream's side-chat archive cascade and lock wrapper live in the fork's `cascadeSideChatLifecycle`/`withSideChatLocks`: port upstream edits of that loop there.
