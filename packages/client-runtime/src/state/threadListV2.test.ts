@@ -4,7 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { previewThreads } from "../threadRowPreviewThreads.ts";
 // Through the entry apps import, which evaluates threadListV2.ts before threadList.ts.
 import { buildThreadListV2Items, buildThreadListV2ListItems } from "./threadList.ts";
-import { resolveProjectFolderDot } from "./threadListV2.ts";
+import { resolveProjectFolderDot, resolveThreadListV2SnoozeGateExpiryMs } from "./threadListV2.ts";
 
 const NOW = "2026-06-02T00:00:00.000Z";
 const [pinned, active, working, settledOpen, settledOther] = previewThreads({
@@ -83,5 +83,13 @@ describe("resolveProjectFolderDot", () => {
         { ...resting, pendingBackgroundTasks: [{ kind: "monitor" }] } as never,
       ]),
     ).toBe("working");
+  });
+});
+
+describe("resolveThreadListV2SnoozeGateExpiryMs", () => {
+  it("never expires a gate, because the fork's canSnooze has no queued-turn gate", () => {
+    expect(
+      resolveThreadListV2SnoozeGateExpiryMs({ latestUserMessageAt: NOW }, { now: NOW }),
+    ).toBeNull();
   });
 });

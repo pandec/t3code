@@ -45,6 +45,7 @@ const decodeClaudeSettings = Schema.decodeUnknownSync(ClaudeSettings);
 describe("storage cleanup settings", () => {
   it("keeps cleanup disabled for existing installations", () => {
     expect(decodeServerSettings({}).worktreeCleanup).toBeNull();
+    // Fork policy: `any-local-files` keeps checkouts with ignored files such as `.env`.
     expect(decodeServerSettings({}).storageCleanup).toEqual({
       worktreeAfterDays: null,
       worktreeSettledAfterDays: null,
@@ -78,6 +79,18 @@ describe("storage cleanup settings", () => {
     expect(() =>
       decodeServerSettingsPatch({ storageCleanup: { worktreeKeepWhen: "unknown" } }),
     ).toThrow();
+  });
+});
+
+describe("ServerSettings snooze presets", () => {
+  it("defaults the fork's day presets to wake at 06:00", () => {
+    expect(decodeServerSettings({}).snoozePresets).toEqual([
+      { kind: "after", minutes: 60 },
+      { kind: "after", minutes: 180 },
+      { kind: "at", day: "today", time: "18:00" },
+      { kind: "at", day: "tomorrow", time: "06:00" },
+      { kind: "at", day: "monday", time: "06:00" },
+    ]);
   });
 });
 

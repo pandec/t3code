@@ -1,0 +1,16 @@
+# Storage cleanup, worktree ownership, thread moves
+
+## Cleanup
+
+- Cleanup takes upstream's `branchChanged` unchanged, plus the fork's `pausedOperation` check on every branch. It keeps the fork's full rechecks (active+archived snapshot; every non-stopped stored session protects): restate upstream tests that count snapshot reads or use `isLive` in those terms instead of adopting upstream's lighter rechecks. Fork test projection mocks need `getThreadShell`.
+- Parent→subagent families are removable through the canonical family recheck, including a deleted parent that owns its survivors' worktree. Unrelated sharers and `.sp-lab.json` worktrees always keep theirs.
+- Upstream's inherited parent settlement (`worktreeSettlementChain`) passes through `withoutHeldAncestors` at check and recheck.
+- Upstream's merged/unchanged task-folder cleanup runs `unshippedReason` inside the fork `recheck`. Upstream task-folder removal (`TaskFolders.remove`) takes the same guard: lease, footprint reservation, and full rechecks after measurement, before each deletion. Checkout inspection stays read-only.
+- `withWorkspaceLease` is a non-reentrant permit that canonicalizes asynchronously (needs `FileSystem`/`Path`). Never nest it for one path (upstream's whole-startup and rollback leases replace fork inner leases), provide those services where upstream calls it (`withCheckoutLease`), and in tests make a holder signal acquisition and canonicalize through the service's file system.
+
+## Thread moves
+
+- Upstream's linked handoff (`ThreadHandoff`) checks `forkWorkBlockingMove` (archive-when-done, PR-watch hold, deferred worktree switch) at propose, at start, and under the lock on entering `pending`/`departing`. Cleanup treats those states as pending work, packing holds the checkout's `withWorkspaceLease`, and the restart sweep in `start_` reads archived threads too.
+- Threads with inherited fork history (`forkedFrom.type === "run"`, not side chats) never move; clients say why (`threadHandoffInheritsForkHistory`).
+- Upstream's same-machine move (`thread.workspace.move`) checks `forkWorkspaceMoveRefusal` at preflight and under the lock, only when it relocates; project-folder repair (same-place detach, `adopt-folder`) skips it.
+- Moves carry only off `toolOverrides` (`offThreadToolOverrides`) through the optional `t3_thread_import` field, sent only to peers with `threadImportToolOverrides`.

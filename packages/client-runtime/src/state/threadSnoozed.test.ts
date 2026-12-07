@@ -322,6 +322,23 @@ describe("canSnooze", () => {
     };
     expect(canSnooze(steered)).toBe(true);
   });
+
+  it("has no queued-turn gate: a just-sent message on an idle thread stays snoozable", () => {
+    // Fork: upstream's `hasQueuedTurnStart` gate (and its `now` argument) stays out.
+    expect(canSnooze.length).toBe(1);
+    const justSent = {
+      ...makeShell({}),
+      runtime: { status: "ready" },
+      latestUserMessageAt: NOW,
+      latestRun: {
+        status: "completed",
+        requestedAt: "2026-04-10T11:00:00.000Z",
+        startedAt: "2026-04-10T11:00:01.000Z",
+        completedAt: "2026-04-10T11:30:00.000Z",
+      },
+    };
+    expect(canSnooze(justSent)).toBe(true);
+  });
 });
 
 describe("threadWokeAt", () => {
