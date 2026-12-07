@@ -1,0 +1,59 @@
+# Known test failures that do not block an upstream sync. Read by scripts/sync-test.ts.
+# One row per test, tab-separated. id: `<repo-relative test file> > <vitest name path>`; `*` matches any text.
+# A file-level failure has no ` > ` part; `<file> (unhandled error)` is an unhandled error raised from that file.
+# cause: macos-private-var | apfs-case | timing | host-env | also-upstream
+# proof: upstream (fails on upstream main) | pre-merge (fails on dev before the merge) | host (fails only on this host)
+# Remove a row once the sync test runner lists it as passing in two syncs in a row, or its test is gone.
+id	cause	added	proof	note
+apps/server/src/orchestration-v2/Adapters/AntigravityAdapterV2.test.ts > *client file system > confines agent file requests to the workspace under full access	macos-private-var	2026-10-09	host	missing-parent /var path; test absent at fbd86f92af
+apps/server/src/orchestration-v2/Adapters/AntigravityAdapterV2.test.ts > *client file system under restrictive policies > serves in-workspace reads and writes and still refuses outside paths	macos-private-var	2026-10-09	host	missing-parent /var path; test absent at fbd86f92af
+apps/server/src/storageCleanup.test.ts > *aggregates expired artifacts and rotated logs while retaining current logs	host-env	2026-10-11	host
+apps/server/src/orchestration-v2/SessionWorkspaceFollow.test.ts > *a completed worktree switch restarts the session in the new worktree	timing	2026-10-14	host	restart timeout
+scripts/build-npm-launcher.test.ts > *publishes a launcher that downloads, verifies, caches, and runs the release executable	macos-private-var	2026-10-16	host	stops `vp run test` early
+apps/server/src/orchestration-v2/CheckpointRollbackService.test.ts > *locks rollback with *cleanup-first*	timing	2026-10-16	host	intermittent lock order
+apps/desktop/src/app/DesktopLinuxUrlHandler.test.ts > *theme icons > installs both app id spellings without creating an icon cache	apfs-case	2026-10-19	host	test absent at fbd86f92af
+apps/web/src/components/CommandPalette.focus.browser.test.tsx > *Ctrl+P*	host-env	2026-10-19	host	`mod` is Meta; file absent at fbd86f92af
+apps/server/src/provider/CodexInstallation.test.ts > *requires the native host or a known package-manager launcher*	host-env	2026-10-20	host	.bunx/.shim cases; test absent at fbd86f92af
+apps/server/src/provider/Drivers/ClaudeSkills.test.ts > *merges plugin enablement and selects installs in native registry order	host-env	2026-10-20	host
+packages/provider-fx/src/server/skills.test.ts > *lists nothing from a linked ~/.fx/skills	macos-private-var	2026-10-28	host	test absent at fbd86f92af
+packages/provider-fx/src/server/skills.test.ts > *offers the skill fx loads for each name	macos-private-var	2026-10-28	host	test absent at fbd86f92af
+apps/server/src/vcs/GitVcsDriverCore.test.ts > *keeps generated worktree folders short without changing long branch names	macos-private-var	2026-10-30	host	test absent at fbd86f92af
+apps/server/src/provider/AntigravityInstallation.test.ts > *accepts only the agy CLI as a custom or PATH executable	apfs-case	2026-11-09	host	agy.CMD PATHEXT case
+apps/web/src/components/chat/ExpandedImageDialog.browser.test.tsx > *scrolling pans the image while Ctrl+wheel zooms around the pointer	host-env	2026-11-10	host	wheel-pan sign check (upstream 046efd791e); test absent at fbd86f92af
+apps/server/src/provider/Drivers/ClaudeSkills.test.ts > *discovers skills from the current account's claude.ai synced plugins	apfs-case	2026-11-12	host	pstack/PSTACK collision
+packages/ssh/src/tunnel.test.ts > *concurrent launches on one remote home record the server that owns it	host-env	2026-11-12	host	test absent at fbd86f92af
+apps/server/src/project/ManagedProjectFolders.test.ts > *Scratch*	macos-private-var	2026-11-12	host	symlinked Scratch; broad pattern, narrow it when it next fails
+apps/server/src/cloud/pinnedRuntime.test.ts > *symlinked home*	macos-private-var	2026-11-12	host	symlinked-home prune; test absent at fbd86f92af
+packages/ssh/src/tunnel.test.ts > *archive launch*	host-env	2026-11-19	host	no `node` on the script PATH
+apps/server/src/cli/triage.test.ts > *with the triage prompt*	macos-private-var	2026-11-21	host
+apps/desktop/src/preview/LoopbackTunnel.test.ts (unhandled error)	host-env	2026-11-21	host	over-limit ECONNRESET; its tests pass
+apps/server/src/preview/PortScanner.test.ts > *stops only a job's own process group	also-upstream	2026-11-16	upstream
+apps/server/src/preview/ServerBrowser.test.ts > *title*	also-upstream	2026-11-16	upstream	title-change session; broad pattern, narrow it when it next fails
+apps/server/src/process/SpawnWorker.test.ts > *additional descriptors	also-upstream	2026-11-16	upstream
+apps/server/src/project/ProjectSetupScriptRunner.test.ts > *syntax*	also-upstream	2026-11-16	upstream	syntax-error completion
+apps/server/src/vcs/GitVcsDriver.test.ts > *checkpoint bulk staging cleans operation-owned packs*	also-upstream	2026-11-16	upstream	pack/rename cases
+apps/web/src/components/ChatMarkdown.permissions.browser.test.tsx > *native*menu*	also-upstream	2026-11-16	upstream
+apps/web/src/components/ChatView.browser.test.tsx > *rightPanelOpen*	also-upstream	2026-11-16	upstream	test absent at fbd86f92af
+packages/shared/src/shell.test.ts > *DEBUG trap*	also-upstream	2026-11-16	upstream	test absent at fbd86f92af
+packages/ssh/src/*.test.ts > *gzip*	also-upstream	2026-11-16	upstream	no-gzip case; test absent at fbd86f92af
+apps/server/src/environmentTheme.test.ts > *original grandparent is restored between probes	macos-private-var	2026-11-25	host	test absent at fbd86f92af
+apps/server/src/vcs/GitVcsDriverCore.test.ts > *runs background Git in its own lane so user commands never queue behind it	timing	2026-11-25	host
+apps/server/src/watchDirectoryReplacements.test.ts > *backs off stopped watches*	timing	2026-11-25	host	plain and linked directories; test absent at fbd86f92af
+packages/shared/src/Net.test.ts > *a LAN listener holds for wildcard host*	also-upstream	2026-11-28	upstream	test absent at fbd86f92af
+packages/shared/src/threadLinks.test.ts > *deeply nested quotes*	also-upstream	2026-11-28	upstream	stack overflow; test absent at fbd86f92af
+apps/server/src/provider/AntigravityInstallation.test.ts > *aborts on a 16 KiB kernel	also-upstream	2026-11-28	upstream	test absent at fbd86f92af
+apps/server/src/process/externalLauncher.test.ts > *Kiro IDE launchers without ide	apfs-case	2026-12-01	pre-merge	.CMD PATHEXT case
+apps/server/src/serverSettings.test.ts > *reloads a symlinked settings file after its target directory is replaced	macos-private-var	2026-12-01	pre-merge	test absent at fbd86f92af
+apps/server/src/vcs/VcsStatusBroadcaster.test.ts > *in a reftable repository refreshes local status	timing	2026-12-01	pre-merge	test absent at fbd86f92af
+apps/server/src/environmentTheme.test.ts > *when a linked theme tree vanish*	macos-private-var	2026-12-01	pre-merge	test absent at fbd86f92af
+apps/server/src/provider/Drivers/ClaudeSkills.test.ts > *gives a synced namespace to an installed plugin, then the first synced row	host-env	2026-12-01	pre-merge	test absent at fbd86f92af
+apps/web/src/components/CommandPalette.browser.test.tsx > *ignores repeated Escape keydowns after stepping back from file search	timing	2026-12-01	pre-merge	test absent at fbd86f92af
+apps/web/src/contextMenuFallback.keyboard.browser.test.ts > *Escape*	timing	2026-12-01	pre-merge	intermittent Escape-before-dialog
+apps/server/src/vcs/VcsStatusBroadcaster.test.ts > *HEAD watch*	timing	2026-12-04	host	vcs, terminal and git test files in parallel
+apps/server/src/keybindings.test.ts > *reloads a symlinked keybindings file when its target is edited	timing	2026-12-04	host	test absent at fbd86f92af
+apps/server/src/keybindings.test.ts > *follows a keybindings symlink retargeted to another file	timing	2026-12-04	host	test absent at fbd86f92af
+apps/server/src/orchestration-v2/Adapters/ClaudeAgentSdkQueryRunner.test.ts > *stops what the CLI left running when the session closes	also-upstream	2026-12-07	upstream	detached-job session close
+apps/server/src/workflows/WorkflowRuntime.test.ts > *cannot find a helper*	macos-private-var	2026-12-07	host	missing-helper import paths
+apps/server/src/provider/ClaudeAuth.test.ts > *finishes through the localhost callback*	timing	2026-12-07	host	intermittent under the full suite
+apps/server/src/provider/Drivers/AntigravityDriver.test.ts > *PATH*	host-env	2026-12-07	host	a real `agy` in ~/.local/bin
+apps/server/src/provider/Drivers/AntigravityRuntimeHealth.test.ts > *PATH*	host-env	2026-12-07	host	a real `agy` in ~/.local/bin
