@@ -144,6 +144,7 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
         pinOrderKey: null,
         activeOrderKey: null,
         activeMarkedAt: null,
+        activeOrderAt: null,
         autoSettleDisabledAt: null,
         // A guest link belongs to the thread it was made for.
         guestShare: null,

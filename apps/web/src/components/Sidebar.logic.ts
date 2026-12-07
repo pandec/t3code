@@ -6,6 +6,11 @@ import {
   resolveThreadWorkingStartedAt,
 } from "@t3tools/client-runtime/state/models";
 import { isShownUnderParent, movedThreadCopyKeys } from "@t3tools/client-runtime/state/threads";
+import {
+  filterVisibleThreadListThreads,
+  type ThreadListSection,
+} from "@t3tools/client-runtime/state/thread-list";
+import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
 import { threadPullRequestSearchTerms } from "@t3tools/shared/threadPullRequests";
 import { backgroundWorkLiveness } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as React from "react";
@@ -17,17 +22,10 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { defaultAnimateLayoutChanges, type AnimateLayoutChanges } from "@dnd-kit/sortable";
 import {
-  threadSearchMatchKey,
-  threadSearchSubject,
-  type ThreadSearchShell,
-} from "@t3tools/client-runtime/state/thread-search";
-import { foldSearchQuery, rankSearchItems, scoreThreadSearch } from "@t3tools/shared/paletteSearch";
-import {
   type ContextMenuItem,
   type EnvironmentId,
   type ResolvedKeybindingsConfig,
   type ScopedThreadRef,
-  type ThreadId,
 } from "@t3tools/contracts";
 import type { SidebarProjectSortOrder, SidebarThreadSortOrder } from "@t3tools/contracts/settings";
 import type { AsyncResult } from "effect/reactivity";
@@ -37,6 +35,7 @@ import {
   type ThreadSnoozeShell,
 } from "@t3tools/client-runtime/state/thread-settled";
 import {
+  activeOrderKeyAt,
   getThreadSortTimestamp,
   planPinnedReorder,
   sortThreads,
@@ -227,18 +226,7 @@ export const animateSidebarLayoutChanges: AnimateLayoutChanges = (args) =>
 
 // Snoozed rows cannot accept drops without a wake time. Working rows only drag out as chat context.
 
-export type SidebarSection = "pinned" | "active" | "working" | "snoozed" | "settled";
-
-export function resolveSidebarThreadSection(input: {
-  readonly snoozed: boolean;
-  readonly settled: boolean;
-  readonly pinned: boolean;
-}): SidebarSection {
-  if (input.snoozed) return "snoozed";
-  if (input.settled) return "settled";
-  if (input.pinned) return "pinned";
-  return "active";
-}
+export type SidebarSection = ThreadListSection;
 
 /** Sortable ids: thread rows use their scoped key; structural items use a
     dedicated prefix so group IDs cannot collide with thread rows. */
@@ -404,7 +392,7 @@ type SidebarThreadDropPlan =
     }
   | {
       readonly kind: "move-active";
-      readonly order: readonly string[] | null;
+      readonly order: readonly string[];
       readonly assignments: ReadonlyArray<{ readonly id: string; readonly orderKey: string }>;
       readonly unpin: boolean;
       readonly unsettle: boolean;
@@ -456,7 +444,6 @@ export function resolveSidebarReorderableThreadKeys(input: {
 }) {
   const connectedEnvironmentIds = new Set(input.connectedEnvironmentIds);
   const draggableThreadKeys = new Set<string>();
-  const activeReorderableThreadKeys = new Set<string>();
 
   for (const thread of input.threads) {
     // Config is cached for offline rendering, so its presence does not make a row writable.
@@ -468,11 +455,10 @@ export function resolveSidebarReorderableThreadKeys(input: {
     }
 
     const threadKey = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
-    activeReorderableThreadKeys.add(threadKey);
     draggableThreadKeys.add(threadKey);
   }
 
-  return { draggableThreadKeys, activeReorderableThreadKeys };
+  return draggableThreadKeys;
 }
 
 export function planSidebarThreadDrop(input: {
@@ -486,11 +472,9 @@ export function planSidebarThreadDrop(input: {
   readonly target: SidebarDropTarget;
   readonly pinnedOrder: readonly string[];
   readonly pinnedKeysById: ReadonlyMap<string, string | null | undefined>;
-  readonly reorderableKeys?: ReadonlySet<string>;
+  readonly reorderableKeys: ReadonlySet<string>;
   readonly activeOrder: readonly string[];
   readonly activeKeysById: ReadonlyMap<string, string | null | undefined>;
-  readonly activeReorderableKeys?: ReadonlySet<string>;
-  readonly activeTimeOrdered?: boolean;
 }): SidebarThreadDropPlan {
   const {
     activeKey,
@@ -500,10 +484,9 @@ export function planSidebarThreadDrop(input: {
     target,
     pinnedOrder,
     pinnedKeysById,
-    reorderableKeys,
+    reorderableKeys: writable,
     activeOrder,
     activeKeysById,
-    activeReorderableKeys,
   } = input;
   if (activeSection === "working") return { kind: "none" };
   if (input.supportsSettlement === false && (target.section === "settled" || activeSettled)) {
@@ -512,14 +495,15 @@ export function planSidebarThreadDrop(input: {
   const arrange = (
     order: readonly string[],
     keysById: ReadonlyMap<string, string | null | undefined>,
-    writable: ReadonlySet<string> | undefined,
   ) => {
-    if (!writable) return planPinnedReorder({ orderedIds: order, keysById, movedId: activeKey });
     if (!writable.has(activeKey)) return null;
     const assignments = planPinnedReorder({
       orderedIds: order.filter((key) => writable.has(key) || keysById.get(key) != null),
       keysById,
       movedId: activeKey,
+      writableIds: writable,
+      // Leave space above the first Active row for future returns.
+      topKey: target.section === "active" ? activeOrderKeyAt(Date.now()) : null,
     });
     if (assignments.some(({ id }) => !writable.has(id))) return null;
 
@@ -546,19 +530,6 @@ export function planSidebarThreadDrop(input: {
   };
   switch (target.section) {
     case "active": {
-      if (input.activeTimeOrdered) {
-        return activeSection === "active" &&
-          (input.activeCustomGroupId ?? null) === (target.customGroupId ?? null)
-          ? { kind: "none" }
-          : {
-              kind: "move-active",
-              order: null,
-              assignments: [],
-              unpin: activePinned,
-              unsettle: activeSettled,
-              unsnooze: activeSection === "snoozed",
-            };
-      }
       const order = target.activeOrder;
       if (
         (input.activeCustomGroupId ?? null) === (target.customGroupId ?? null) &&
@@ -568,7 +539,7 @@ export function planSidebarThreadDrop(input: {
       ) {
         return { kind: "none" };
       }
-      const assignments = arrange(order, activeKeysById, activeReorderableKeys);
+      const assignments = arrange(order, activeKeysById);
       if (assignments === null) return { kind: "none" };
       return {
         kind: "move-active",
@@ -590,7 +561,7 @@ export function planSidebarThreadDrop(input: {
       ) {
         return { kind: "none" };
       }
-      const assignments = arrange(order, pinnedKeysById, reorderableKeys);
+      const assignments = arrange(order, pinnedKeysById);
       if (assignments === null) return { kind: "none" };
       if (activeSection === "pinned") {
         return assignments.length === 0
@@ -1049,20 +1020,6 @@ export function resolveThreadLastVisitedAt(
   return serverLastVisitedAt ?? undefined;
 }
 
-export function hasUnseenCompletion(thread: ThreadStatusInput): boolean {
-  if (!thread.latestRun?.completedAt) return false;
-  if (thread.latestRun.status === "interrupted" || thread.latestRun.status === "cancelled") {
-    return false;
-  }
-  const completedAt = Date.parse(thread.latestRun.completedAt);
-  if (Number.isNaN(completedAt)) return false;
-  if (!thread.lastVisitedAt) return false;
-
-  const lastVisitedAt = Date.parse(thread.lastVisitedAt);
-  if (Number.isNaN(lastVisitedAt)) return true;
-  return completedAt > lastVisitedAt;
-}
-
 // Suppress trailing double-click navigation; keyboard and synthetic clicks use detail 0.
 export function isTrailingDoubleClick(detail: number): boolean {
   return detail > 1;
@@ -1323,28 +1280,23 @@ export function resolveWindowTitleThreadStatus(
 
 /**
  * The dot on a closed boring-sidebar folder: the most urgent state among its
- * hidden threads. Waiting threads stay quiet, like their rows.
+ * hidden threads. Fork: rows read the fork's status (Monitoring), so the dot does too.
  */
 export function resolveSidebarFolderDot(
   threads: ReadonlyArray<ThreadStatusInput & SidebarThreadStatusInput>,
 ): "attention" | "failed" | "unread" | "working" | null {
-  const statuses = new Set(threads.map(resolveSidebarRowStatus));
-  if (
-    statuses.has("input") ||
-    statuses.has("approval") ||
-    statuses.has("request") ||
-    statuses.has("limited")
-  ) {
-    return "attention";
+  let hasFailed = false;
+  let hasUnread = false;
+  let hasWorking = false;
+  for (const thread of threads) {
+    const status = resolveSidebarRowStatus(thread);
+    if (status === "input" || status === "approval" || status === "request" || status === "limited")
+      return "attention";
+    if (status === "failed") hasFailed = true;
+    else if (status === "ready" && hasUnseenCompletion(thread)) hasUnread = true;
+    else if (status === "working" || status === "preparing") hasWorking = true;
   }
-  if (statuses.has("failed")) return "failed";
-  // Rows show Done only for ready threads, so the dot follows the same rule.
-  const hasUnread = threads.some(
-    (thread) => resolveSidebarRowStatus(thread) === "ready" && hasUnseenCompletion(thread),
-  );
-  if (hasUnread) return "unread";
-  if (statuses.has("working") || statuses.has("preparing")) return "working";
-  return null;
+  return hasFailed ? "failed" : hasUnread ? "unread" : hasWorking ? "working" : null;
 }
 
 /**
@@ -1417,47 +1369,6 @@ export {
 
 export { pinOrderKeyBetween } from "@t3tools/client-runtime/state/thread-sort";
 export { sortPinnedThreadsByOrderKey as sortPinnedThreadsForSidebar } from "@t3tools/client-runtime/state/thread-sort";
-
-const EMPTY_CONTENT_MATCH_KEYS: ReadonlySet<string> = new Set<string>();
-
-/**
- * Sidebar search results: title, branch, and pull request matches ranked as
- * the command palette ranks them, then threads listed only because their
- * messages match, in `contentMatchKeys` order.
- */
-export function searchSidebarThreads<
-  T extends ThreadSearchShell & {
-    readonly environmentId: EnvironmentId;
-    readonly id: ThreadId;
-  },
->(
-  threads: readonly T[],
-  query: string,
-  contentMatchKeys: ReadonlySet<string> = EMPTY_CONTENT_MATCH_KEYS,
-  now = Date.now(),
-): { readonly titleMatches: T[]; readonly contentMatches: T[] } {
-  const normalizedQuery = foldSearchQuery(query);
-  if (normalizedQuery.length === 0) return { titleMatches: [], contentMatches: [] };
-  const titleMatches = rankSearchItems(threads, (thread, options) =>
-    scoreThreadSearch(normalizedQuery, threadSearchSubject(thread, null), now, {
-      ...options,
-      picks: false,
-    }),
-  ).map(({ item }) => item);
-  const listed = new Set(titleMatches);
-  // In the order the server ranked their messages, as the palette lists them.
-  const threadByKey = new Map(
-    threads.map((thread) => [
-      threadSearchMatchKey({ environmentId: thread.environmentId, threadId: thread.id }),
-      thread,
-    ]),
-  );
-  const contentMatches = [...contentMatchKeys].flatMap((key) => {
-    const thread = threadByKey.get(key);
-    return thread && !listed.has(thread) ? [thread] : [];
-  });
-  return { titleMatches, contentMatches };
-}
 
 export function pullRequestMatchesSearchQuery(
   pullRequest: Parameters<typeof threadPullRequestSearchTerms>[0],
@@ -1786,7 +1697,7 @@ export function sortSidebarV2ProjectGroups<
 ): TProject[] {
   return sortLogicalProjectsForSidebar(
     projects,
-    filterSidebarV2VisibleThreads(threads, null, delegatedUnderParent),
+    filterVisibleThreadListThreads(threads, { delegatedUnderParent }),
     sortOrder,
   );
 }

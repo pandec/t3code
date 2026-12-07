@@ -80,6 +80,7 @@ import { usePreviewMiniPlayerStore } from "../previewMiniPlayerStore";
 import { clearThreadPreviewState } from "../previewStateStore";
 import { useRightPanelStore } from "../rightPanelStore";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
+import { removeThreadDetailsExpanded } from "../threadDetailsExpandedStore";
 import { buildThreadRouteParams, resolveThreadRouteRef } from "../threadRoutes";
 import { resolveVisitTargetAfterPark } from "../threadVisitTargets";
 import { formatWorktreePathForDisplay, getOrphanedWorktreePathForThread } from "../worktreeCleanup";
@@ -383,6 +384,7 @@ function clearDeletedThreadPanelState(ref: ScopedThreadRef) {
   useRightPanelStore.getState().removeThread(ref);
   useDiffPanelStore.getState().removeThread(ref);
   usePreviewMiniPlayerStore.getState().removeThread(ref);
+  removeThreadDetailsExpanded(ref);
 }
 
 /** A No project thread that already has its own folder, on a server that can promote it. */
@@ -578,6 +580,11 @@ export function useThreadActions() {
       return result;
     }
     refreshArchivedThreadsForEnvironment(target.environmentId);
+    if (emptyDraftId === null && !wasOnLanding) {
+      return result;
+    }
+    // The reply arrives before the shell stream, and the route sends an unlisted thread home.
+    await waitForThreadShell(target);
     if (
       (emptyDraftId !== null && readEmptyNewThreadDraftId(router) === emptyDraftId) ||
       (wasOnLanding && isOnLanding())
@@ -607,18 +614,23 @@ export function useThreadActions() {
       );
     }
 
-    const requestingRouteHref = router.state.location.href;
     const currentRouteThreadRef = getCurrentRouteThreadRef();
     const wasOpen =
       currentRouteThreadRef?.threadId === threadRef.threadId &&
       currentRouteThreadRef.environmentId === threadRef.environmentId;
     // The thread the reader moves to below, which Undo leaves again.
     let landedOn: string | null = null;
+    let navigatedDuringArchive = false;
+    // The missing-thread redirect can replace this entry before the reply arrives; any other
+    // history action while the archive is pending is the user's own choice, which must win.
+    const stopWatchingHistory = router.history.subscribe(({ action }) => {
+      if (action.type !== "REPLACE") navigatedDuringArchive = true;
+    });
     const action = ThreadUndo.begin("archive", scopedThreadKey(threadRef));
     const archiveResult = await archiveThreadMutation({
       environmentId: threadRef.environmentId,
       input: { threadId: threadRef.threadId },
-    });
+    }).finally(stopWatchingHistory);
     if (archiveResult._tag === "Failure") {
       action.finish();
       return archiveResult;
@@ -658,7 +670,7 @@ export function useThreadActions() {
       returnToPreviousThread &&
       !foldedSplit &&
       routeKeyAfterArchive === threadKey &&
-      router.state.location.href === requestingRouteHref
+      !navigatedDuringArchive
     ) {
       const previous = resolveVisitTargetAfterPark(threadRef);
       if (previous?.kind === "server") landedOn = scopedThreadKey(previous.threadRef);
@@ -719,6 +731,7 @@ export function useThreadActions() {
         ]) {
           releaseComposerDraftUploads(ref);
           clearComposerDraftForThread(ref);
+          removeThreadDetailsExpanded(ref);
         }
         expireThreadUndos(target, [...LIST_PLACEMENT_UNDO_KINDS, "archive"]);
         refreshArchivedThreadsForEnvironment(target.environmentId);
@@ -748,39 +761,53 @@ export function useThreadActions() {
             }),
           )
         : undefined;
-    // Deleting a thread also deletes its side chats, which share its worktree.
+    const environmentConfig = appAtomRegistry
+      .get(environmentServerConfigsAtom)
+      .get(threadRef.environmentId);
+    const family =
+      environmentConfig?.shellThreadFamilies === true && thread.worktreePath !== null
+        ? await loadThreadFamily({
+            environmentId: threadRef.environmentId,
+            input: { threadId: threadRef.threadId },
+          })
+        : null;
+    const entries = family?._tag === "Success" ? [...threads, ...family.value.threads] : threads;
     const removedIds = new Set<ThreadId>(deletedIds);
-    for (const entry of threads) {
-      if (entry.lineage.sideChat === true && entry.lineage.parentThreadId === threadRef.threadId) {
-        removedIds.add(entry.id);
+    const visited = new Set<ThreadId>([threadRef.threadId, ...removedIds]);
+    // Mirror Orchestrator.liveDeletionCascadeIds: side chats and subagents cascade.
+    for (const parentId of visited) {
+      for (const { id, lineage } of entries) {
+        if (lineage.parentThreadId !== parentId) continue;
+        if (lineage.sideChat === true || lineage.relationshipToParent === "subagent") {
+          visited.add(id);
+          removedIds.add(id);
+        }
       }
     }
     const survivingThreads = threads.filter(
       (entry) => entry.id === threadRef.threadId || !removedIds.has(entry.id),
     );
-    const environmentConfig = appAtomRegistry
-      .get(environmentServerConfigsAtom)
-      .get(threadRef.environmentId);
-    let orphanedWorktreePath = getOrphanedWorktreePathForThread(
-      survivingThreads,
-      threadRef.threadId,
-    );
-    // A shell that leaves idle subagent children out cannot prove nobody else uses the worktree,
-    // so the server's list decides. A failed read keeps the worktree.
-    if (orphanedWorktreePath !== null && environmentConfig?.shellThreadFamilies === true) {
+    const findOrphanedWorktreePath = async (
+      candidates: ReadonlyArray<Pick<typeof thread, "id" | "worktreePath">>,
+    ) => {
+      const worktreePath = getOrphanedWorktreePathForThread(candidates, threadRef.threadId);
+      // A shell that leaves idle subagent children out cannot prove nobody else uses the
+      // worktree, so the server's list decides. A failed read keeps the worktree.
+      if (worktreePath === null || environmentConfig?.shellThreadFamilies !== true) {
+        return worktreePath;
+      }
       const occupants = await loadWorktreeThreadIds({
         environmentId: threadRef.environmentId,
-        input: { worktreePath: orphanedWorktreePath },
+        input: { worktreePath },
       });
-      if (
-        occupants._tag !== "Success" ||
-        occupants.value.threadIds.some(
+      return occupants._tag === "Success" &&
+        !occupants.value.threadIds.some(
           (threadId) => threadId !== threadRef.threadId && !removedIds.has(threadId),
         )
-      ) {
-        orphanedWorktreePath = null;
-      }
-    }
+        ? worktreePath
+        : null;
+    };
+    const orphanedWorktreePath = await findOrphanedWorktreePath(survivingThreads);
     const displayWorktreePath = orphanedWorktreePath
       ? formatWorktreePathForDisplay(orphanedWorktreePath)
       : null;
@@ -870,6 +897,7 @@ export function useThreadActions() {
       const sideChatRef = scopeThreadRef(threadRef.environmentId, entry.id);
       releaseComposerDraftUploads(sideChatRef);
       clearComposerDraftForThread(sideChatRef);
+      removeThreadDetailsExpanded(sideChatRef);
     }
     clearProjectDraftThreadById(
       scopeProjectRef(threadRef.environmentId, thread.projectId),
@@ -896,6 +924,19 @@ export function useThreadActions() {
     }
 
     if (!shouldDeleteWorktree || !orphanedWorktreePath || !threadProject) {
+      return deleteResult;
+    }
+    // Another thread may have joined the worktree while the confirmation was open.
+    const stillOrphaned = await findOrphanedWorktreePath([
+      { id: threadRef.threadId, worktreePath: orphanedWorktreePath },
+      ...readEnvironmentThreadRefs(threadRef.environmentId).flatMap((ref) => {
+        const shell = readThreadShell(ref);
+        return shell === null || shell.id === threadRef.threadId || removedIds.has(shell.id)
+          ? []
+          : [shell];
+      }),
+    ]);
+    if (stillOrphaned === null) {
       return deleteResult;
     }
 

@@ -42,7 +42,9 @@ import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
 import * as RepositoryIdentityResolver from "../../project/RepositoryIdentityResolver.ts";
 import { forkParked } from "../../serverActivation.ts";
-import { withWorkspaceLease } from "../../workspace/workspaceLease.ts";
+import * as TaskFolders from "../../workspace/TaskFolders.ts";
+import { canonicalWorkspacePath, withWorkspaceLease } from "../../workspace/workspaceLease.ts";
+import { projectFolders } from "../../workspace/WorkspaceFolders.ts";
 import * as PeerForwarding from "../PeerForwarding.ts";
 import * as PeerLinks from "../PeerLinks.ts";
 import * as HandoffGit from "./HandoffGit.ts";
@@ -133,6 +135,7 @@ const make = Effect.gen(function* () {
   const forwarding = yield* PeerForwarding.PeerForwarding;
   const links = yield* PeerLinks.PeerLinks;
   const git = yield* HandoffGit.HandoffGit;
+  const taskFolders = yield* TaskFolders.TaskFolders;
   const httpClient = yield* HttpClient.HttpClient;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -402,24 +405,77 @@ const make = Effect.gen(function* () {
             }),
         ),
       );
+      // Fork: storage cleanup takes these leases to remove a checkout. Packing holds every
+      // checkout's lease, taken in one sorted order so concurrent moves cannot deadlock.
+      const withLease = <A, E, R>(key: string, effect: Effect.Effect<A, E, R>) =>
+        withWorkspaceLease(key, effect).pipe(
+          Effect.provideService(FileSystem.FileSystem, fileSystem),
+          Effect.provideService(Path.Path, path),
+        );
+      const canonical = (target: string) =>
+        canonicalWorkspacePath(target).pipe(
+          Effect.provideService(FileSystem.FileSystem, fileSystem),
+          Effect.provideService(Path.Path, path),
+        );
       const packed =
         cwd === undefined
           ? undefined
-          : yield* withWorkspaceLease(
-              cwd,
-              // Fork: storage cleanup takes this lease to remove a checkout; hold it while packing.
-              git.pack({ cwd, handoffId: handoff.handoffId, outDir: tempDir }),
-            ).pipe(
-              Effect.provideService(FileSystem.FileSystem, fileSystem),
-              Effect.provideService(Path.Path, path),
-              Effect.catchTags({
-                // A thread outside git moves with its conversation only.
-                HandoffNotARepositoryError: () => Effect.undefined,
-              }),
-              Effect.mapError(
-                (error) => new ThreadHandoffError({ reason: "refused", message: error.message }),
-              ),
-            );
+          : yield* Effect.gen(function* () {
+              // The other repositories the thread works in: its task folder's worktrees, or the
+              // project's folders when it runs in the project folder itself. A retry confirming
+              // an import skips them: the attempt that sent it already found them clean.
+              const taskFolder =
+                thread.worktreePath === null || handoff.confirmingImport === true
+                  ? null
+                  : yield* taskFolders
+                      .find(thread.worktreePath)
+                      .pipe(
+                        Effect.mapError(
+                          (error) =>
+                            new ThreadHandoffError({ reason: "refused", message: error.message }),
+                        ),
+                      );
+              const trackedFolders =
+                handoff.confirmingImport === true
+                  ? []
+                  : taskFolder !== null
+                    ? taskFolder.repositories.map(({ worktreePath, name }) => ({
+                        path: worktreePath,
+                        name,
+                      }))
+                    : project !== undefined && cwd === project.workspaceRoot
+                      ? yield* projectFolders({
+                          workspaceRoot: project.workspaceRoot,
+                          trackedFolders: project.trackedFolders ?? [],
+                        }).pipe(
+                          Effect.provideService(FileSystem.FileSystem, fileSystem),
+                          Effect.provideService(Path.Path, path),
+                        )
+                      : [];
+              // The lease is not reentrant: alias paths share one key.
+              const leaseKeys = [
+                ...new Set(
+                  yield* Effect.forEach(
+                    [cwd, ...trackedFolders.map((folder) => folder.path)],
+                    (target) => canonical(target),
+                  ),
+                ),
+              ].toSorted();
+              const pack = git
+                .pack({ cwd, handoffId: handoff.handoffId, outDir: tempDir, trackedFolders })
+                .pipe(
+                  // A folder outside git is refused too: moving only the conversation
+                  // leaves its files behind.
+                  Effect.mapError(
+                    (error) =>
+                      new ThreadHandoffError({ reason: "refused", message: error.message }),
+                  ),
+                );
+              return yield* leaseKeys.reduceRight(
+                (inner: typeof pack, key) => withLease(key, inner),
+                pack,
+              );
+            });
       const attachmentId =
         packed === undefined ? undefined : yield* upload(scope, handoff.environmentId, packed);
       // Fork: a peer from before the field refuses the whole import for it.
@@ -488,7 +544,11 @@ const make = Effect.gen(function* () {
       }
       const reply = yield* Effect.result(importThere);
       if (reply._tag === "Success") return reply.success;
-      if (reply.failure.code !== "orchestration_error") return yield* fromRemote(reply.failure);
+      if (reply.failure.code !== "orchestration_error") {
+        // A retried import returns the thread an earlier one created, so a refusal means none landed.
+        uncertain = false;
+        return yield* fromRemote(reply.failure);
+      }
       uncertain = true;
       return yield* importThere.pipe(Effect.mapError(() => fromRemote(reply.failure)));
     }).pipe(Effect.scoped, Effect.result);

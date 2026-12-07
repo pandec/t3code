@@ -46,6 +46,9 @@ function markdownNodeText(node: Nodes): string {
 }
 
 /** Markdown as one line of the text it renders, without markup or link targets. */
-export function markdownPlainText(markdown: string, options?: { escapeHtml?: boolean }): string {
+export function markdownPlainText(
+  markdown: string,
+  options?: { escapeHtml?: boolean; singleTilde?: boolean },
+): string {
   return markdownNodeText(markdownTree(markdown, options)).replace(/\s+/g, " ").trim();
 }

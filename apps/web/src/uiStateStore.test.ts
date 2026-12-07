@@ -2,7 +2,6 @@ import { ThreadId } from "@t3tools/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
-  legacyProjectCwdPreferenceKey,
   markThreadUnread,
   markThreadVisited,
   parsePersistedState,
@@ -10,8 +9,6 @@ import {
   type PersistedUiState,
   persistState,
   reorderProjects,
-  resolveProjectExpanded,
-  setProjectExpanded,
   type UiState,
 } from "./uiStateStore";
 
@@ -53,34 +50,6 @@ describe("uiStateStore pure functions", () => {
 
     expect(next.threadLastVisitedAtById[threadId]).toBe("2026-02-25T12:29:59.999Z");
     expect(markThreadUnread(next, threadId, null)).toBe(next);
-  });
-
-  it("resolves project expansion from logical, physical, and legacy preference keys", () => {
-    const physicalKey = "environment:/repo/project";
-    const legacyKey = legacyProjectCwdPreferenceKey("/repo/project");
-
-    expect(resolveProjectExpanded({ logical: false, [physicalKey]: true }, ["logical"])).toBe(
-      false,
-    );
-    expect(resolveProjectExpanded({ [physicalKey]: false }, ["new-logical", physicalKey])).toBe(
-      false,
-    );
-    expect(resolveProjectExpanded({ [legacyKey]: false }, ["new-logical", legacyKey])).toBe(false);
-    expect(resolveProjectExpanded({}, ["new-logical"])).toBe(true);
-  });
-
-  it("sets expansion for every stable key belonging to a logical project", () => {
-    const initialState = makeUiState();
-    const keys = ["logical", "environment-a:/repo", "environment-b:/repo"];
-
-    const next = setProjectExpanded(initialState, keys, false);
-
-    expect(next.projectExpandedById).toEqual({
-      logical: false,
-      "environment-a:/repo": false,
-      "environment-b:/repo": false,
-    });
-    expect(setProjectExpanded(next, keys, false)).toBe(next);
   });
 
   it("moves grouped project members together", () => {
@@ -164,27 +133,6 @@ describe("parsePersistedState", () => {
     expect(parsed.sidebarProjectScopeKeys).toEqual(["project-a", "project-b"]);
     expect(parsed.sidebarHiddenProjectKeys).toEqual(["project-c"]);
     expect(parsePersistedState({ sidebarProjectScopeKeys: [] }).sidebarProjectScopeKeys).toBeNull();
-  });
-
-  it("keeps a persisted fast-forward merge method", () => {
-    expect(
-      parsePersistedState({ pullRequestMergeMethod: "fast-forward" }).pullRequestMergeMethod,
-    ).toBe("fast-forward");
-  });
-
-  it("migrates legacy CWD project preferences into local alias keys", () => {
-    const parsed = parsePersistedState({
-      collapsedProjectCwds: ["/repo/b"],
-      expandedProjectCwds: ["/repo/a"],
-      projectOrderCwds: ["/repo/b", "/repo/a"],
-    });
-    const projectAKey = legacyProjectCwdPreferenceKey("/repo/a");
-    const projectBKey = legacyProjectCwdPreferenceKey("/repo/b");
-
-    expect(parsed.projectOrder).toEqual([projectBKey, projectAKey]);
-    expect(resolveProjectExpanded(parsed.projectExpandedById, [projectAKey])).toBe(true);
-    expect(resolveProjectExpanded(parsed.projectExpandedById, [projectBKey])).toBe(false);
-    expect(resolveProjectExpanded(parsed.projectExpandedById, ["unknown"])).toBe(true);
   });
 });
 
@@ -282,20 +230,5 @@ describe("uiStateStore persistence", () => {
     ) as PersistedUiState;
     expect(persisted.sidebarV2EnvironmentScopeIds).toEqual(["env-a", "env-b"]);
     expect(parsePersistedState(persisted).sidebarV2EnvironmentScopeIds).toEqual(["env-a", "env-b"]);
-  });
-
-  it("keeps legacy projects omitted from the expanded list collapsed across a save and reload", () => {
-    const projectAKey = legacyProjectCwdPreferenceKey("/repo/a");
-    const projectBKey = legacyProjectCwdPreferenceKey("/repo/b");
-    const migrated = parsePersistedState({ expandedProjectCwds: ["/repo/a"] });
-    expect(resolveProjectExpanded(migrated.projectExpandedById, [projectBKey])).toBe(false);
-
-    persistState({ ...migrated, pullRequestMergeMethod: "squash" });
-    const reloaded = parsePersistedState(
-      JSON.parse(localStorageStub.getItem(PERSISTED_STATE_KEY) ?? "{}") as PersistedUiState,
-    );
-
-    expect(resolveProjectExpanded(reloaded.projectExpandedById, [projectAKey])).toBe(true);
-    expect(resolveProjectExpanded(reloaded.projectExpandedById, [projectBKey])).toBe(false);
   });
 });

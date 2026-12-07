@@ -74,6 +74,7 @@ import {
   materializeClaudeShadowHome,
   resolveClaudeHomeLayout,
 } from "./ClaudeHomeLayout.ts";
+import { makeClaudeAuth } from "../ClaudeAuth.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { makeClaudeMaintenanceResolution } from "./ClaudeMaintenance.ts";
 const decodeClaudeSettings = Schema.decodeSync(ClaudeSettings);
@@ -178,12 +179,18 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       processEnv.CLAUDE_CONFIG_DIR?.trim()
         ? yield* ClaudeResetCredits.claudeAccountConfigPath(configDir)
         : path.join(path.dirname(configDir), ".claude.json");
-    const stampIdentity = withInstanceIdentity({
+    const stampInstanceIdentity = withInstanceIdentity({
       instanceId,
       driverKind: DRIVER_KIND,
       displayName,
       accentColor,
       continuationGroupKey,
+    });
+    // The vendor install script puts `claude` where the default binary path finds it.
+    const canInstall = ["", "claude"].includes(config.binaryPath.trim());
+    const stampIdentity = (provider: Parameters<typeof stampInstanceIdentity>[0]) => ({
+      ...stampInstanceIdentity(provider),
+      setup: { canAuthenticate: true, canInstall },
     });
 
     const scopedLimitNames = yield* makeClaudeScopedLimitNames;
@@ -476,6 +483,21 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     );
     readCurrentSnapshot = snapshot.getSnapshot;
 
+    const auth = yield* makeClaudeAuth({
+      instanceId,
+      // Fork: a shadow config dir holds its own login; the continuation key would conflate it.
+      credentialKey:
+        homeLayout.shadowConfigDirPath === undefined
+          ? continuationGroupKey
+          : `claude:home:${homeLayout.shadowConfigDirPath}`,
+      binaryPath: effectiveConfig.binaryPath,
+      environment: claudeEnvironment,
+      onChanged: Cache.invalidateAll(capabilitiesProbeCache).pipe(
+        Effect.andThen(snapshot.refresh),
+        Effect.ignore,
+      ),
+    });
+
     // Same rules as Codex: serialised on the config directory that holds the
     // login, one request id kept until Claude answers (a cooldown or rate
     // limit is an answer), then a re-probe.
@@ -595,6 +617,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       textGeneration,
       consumeResetCredit,
       sessionImport,
+      auth,
     } satisfies ProviderInstance;
   }),
 };

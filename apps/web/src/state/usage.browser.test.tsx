@@ -34,6 +34,7 @@ function environment(
     isPending: cost === null,
     canReadDiagnostics: true,
     isConnected: true,
+    pinned: false,
     error: null,
     accessRequests: [],
     summary:

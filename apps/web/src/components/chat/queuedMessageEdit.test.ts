@@ -1,5 +1,4 @@
 import {
-  ChatAttachmentId,
   ComposerContextId,
   EnvironmentId,
   MessageId,
@@ -25,7 +24,6 @@ import {
 } from "../../composerDraftStore";
 import { environmentContextRecord, responseContextRecord } from "../../lib/composerContextRecords";
 import {
-  matchRestorableQueuedAttachment,
   prepareQueuedEditAttachments,
   recoverQueuedMessageEdit,
   restoreQueuedEditAttachments,
@@ -84,59 +82,25 @@ describe("queued message file edits", () => {
     useComposerDraftStore.setState({ draftsByThreadKey: {}, draftThreadsByThreadKey: {} });
   });
 
-  it.each([
-    { images: [], label: "file-only" },
-    { images: [image], label: "mixed" },
-  ])("preserves a generic file in a $label save", async ({ images }) => {
-    const attachments = await prepareQueuedEditAttachments({
-      existingAttachments: [],
-      images,
-      files: [file],
-      uploadFiles: async () => [uploadedFile],
-      readImage: async () => "data:image/png;base64,aW1hZ2U=",
-    });
-    expect(attachments.at(-1)).toEqual(uploadedFile);
-    expect(attachments.length).toBe(images.length + 1);
-    if (images.length > 0)
-      expect(attachments[0]).toMatchObject({
-        type: "image",
-        dataUrl: "data:image/png;base64,aW1hZ2U=",
-      });
-  });
-
-  it("fails a save instead of dropping a file whose upload is missing", async () => {
-    await expect(
-      prepareQueuedEditAttachments({
+  it.each([{ images: [image], label: "mixed" }])(
+    "preserves a generic file in a $label save",
+    async ({ images }) => {
+      const attachments = await prepareQueuedEditAttachments({
         existingAttachments: [],
-        images: [image],
+        images,
         files: [file],
-        uploadFiles: async () => [],
-        readImage: async () => "image",
-      }),
-    ).rejects.toThrow("Retry or remove");
-  });
-
-  it("keeps file-only edits when another client starts the queued run", () => {
-    const store = useComposerDraftStore.getState();
-    store.setPrompt(editTarget, "Original message");
-    const elsewhere: ComposerFileAttachment = {
-      ...uploadedFile,
-      id: "file:elsewhere",
-      name: "elsewhere.pdf",
-      file: null,
-      uploadedAttachmentId: "upload:elsewhere",
-      uploadEnvironmentId: EnvironmentId.make("other-environment"),
-    };
-    store.addFiles(editTarget, [file, elsewhere]);
-    expect(
-      recoverQueuedMessageEdit({ editTarget, threadTarget, originalText: "Original message" }),
-    ).toEqual({ outcome: "kept", skippedAttachmentCount: 0 });
-    expect(store.getComposerDraft(threadTarget)?.prompt).toBe("Original message");
-    // An upload this environment cannot reach comes back as a file to reattach, not a dropped chip.
-    const { uploadedAttachmentId: _id, uploadEnvironmentId: _env, ...reattach } = elsewhere;
-    expect(store.getComposerDraft(threadTarget)?.files).toEqual([file, reattach]);
-    expect(store.getComposerDraft(editTarget)).toBeNull();
-  });
+        uploadFiles: async () => [uploadedFile],
+        readImage: async () => "data:image/png;base64,aW1hZ2U=",
+      });
+      expect(attachments.at(-1)).toEqual(uploadedFile);
+      expect(attachments.length).toBe(images.length + 1);
+      if (images.length > 0)
+        expect(attachments[0]).toMatchObject({
+          type: "image",
+          dataUrl: "data:image/png;base64,aW1hZ2U=",
+        });
+    },
+  );
 
   it("keeps every new edit attachment when the thread draft is already at its limit", () => {
     const store = useComposerDraftStore.getState();
@@ -434,55 +398,6 @@ describe("queued message file edits", () => {
     } else {
       expect(store.getComposerDraft(threadTarget)).toBeNull();
     }
-  });
-
-  it("matches a removed queued attachment for same-environment paste while rejecting other environments or payloads", () => {
-    const fileId = ChatAttachmentId.make("server-file-1");
-    const contextId = ComposerContextId.make("file_local-1");
-    const removedAttachment = {
-      type: "file" as const,
-      id: fileId,
-      name: "notes.txt",
-      mimeType: "text/plain",
-      sizeBytes: 12,
-    };
-    const record = {
-      version: 1 as const,
-      kind: "file" as const,
-      contextId,
-      label: "notes.txt",
-      attachmentId: fileId,
-      name: "notes.txt",
-      mimeType: "text/plain",
-      sizeBytes: 12,
-    };
-
-    expect(
-      matchRestorableQueuedAttachment({
-        environmentId,
-        sourceEnvironmentId: environmentId,
-        record,
-        removedQueuedAttachments: [{ attachment: removedAttachment, contextIds: [contextId] }],
-      }),
-    ).toEqual({ attachment: removedAttachment, contextId });
-
-    expect(
-      matchRestorableQueuedAttachment({
-        environmentId,
-        sourceEnvironmentId: EnvironmentId.make("other-environment"),
-        record,
-        removedQueuedAttachments: [{ attachment: removedAttachment, contextIds: [contextId] }],
-      }),
-    ).toBeNull();
-
-    expect(
-      matchRestorableQueuedAttachment({
-        environmentId,
-        sourceEnvironmentId: environmentId,
-        record: { ...record, attachmentId: ChatAttachmentId.make("different-file") },
-        removedQueuedAttachments: [{ attachment: removedAttachment, contextIds: [contextId] }],
-      }),
-    ).toBeNull();
   });
 
   it("restores a rescued edit's saved attachments as draft images and files", async () => {

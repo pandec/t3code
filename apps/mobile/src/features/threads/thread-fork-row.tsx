@@ -4,7 +4,7 @@ import { StackActions, useNavigation } from "@react-navigation/native";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId, OrchestrationV2TurnItem } from "@t3tools/contracts";
 import { Pressable, type ColorValue } from "react-native";
-import { resolveForkDivider } from "../../lib/threadActivity";
+import { resolveForkDivider } from "@t3tools/client-runtime/work-log/thread-feed";
 import { useThreadShell } from "../../state/entities";
 import { environmentThreadShells } from "../../state/threads";
 import { ThreadContextDivider } from "./thread-context-divider";

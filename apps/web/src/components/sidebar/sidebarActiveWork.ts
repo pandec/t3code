@@ -9,11 +9,8 @@ import {
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 
 import type { SidebarThreadSummary } from "../../types";
-import {
-  hasUnseenCompletion,
-  resolveSidebarThreadStatus,
-  resolveThreadLastVisitedAt,
-} from "../Sidebar.logic";
+import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
+import { resolveSidebarThreadStatus, resolveThreadLastVisitedAt } from "../Sidebar.logic";
 
 export function nextActiveWorkThreadKeys(
   previous: readonly string[],

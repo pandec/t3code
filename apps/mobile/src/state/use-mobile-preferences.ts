@@ -12,7 +12,7 @@ import {
 } from "@t3tools/contracts/settings";
 import type { ThreadWorkFilter } from "@t3tools/client-runtime/state/thread-active-work";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { useContext } from "react";
+import { useContext, useMemo } from "react";
 
 import { resolveAccentTintAlphas, type AccentTintAlphas } from "../lib/accentTint";
 import type { Preferences } from "../persistence/mobile-preferences";
@@ -126,6 +126,29 @@ export function useThreadShelfExpansion(shelf: ThreadShelfId): {
 export function useWorkingShelfEnabled(): boolean {
   const { preferences, hydrated } = useMobilePreferences();
   return hydrated && preferences.workingShelfEnabled !== false;
+}
+
+/** Upstream's boring sidebar: project folders in the thread list, each folder's fold kept per device. */
+export function useThreadListProjectFolderPreferences() {
+  const { preferences, hydrated } = useMobilePreferences();
+  const savePreferences = useAtomCommand(saveMobilePreferences);
+  const boringSidebarEnabled = hydrated && preferences.boringSidebarEnabled === true;
+  const collapsedFolders = hydrated ? preferences.threadListCollapsedProjectFolders : undefined;
+  const collapsedProjectFolderKeys = useMemo(
+    () => new Set(collapsedFolders ?? []),
+    [collapsedFolders],
+  );
+  const toggleProjectFolder = (folderKey: string) => {
+    if (!hydrated) return;
+    void savePreferences({
+      transform: (current) => {
+        const next = new Set(current.threadListCollapsedProjectFolders ?? []);
+        if (!next.delete(folderKey)) next.add(folderKey);
+        return { threadListCollapsedProjectFolders: [...next] };
+      },
+    });
+  };
+  return { boringSidebarEnabled, collapsedProjectFolderKeys, toggleProjectFolder } as const;
 }
 
 export function useArchivedSectionVisibleCount(): ArchivedSectionVisibleCount {

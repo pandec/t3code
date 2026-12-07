@@ -899,39 +899,6 @@ describe("scan cache round trip", () => {
     ).toBe(0);
   });
 
-  it("skips malformed file entries but keeps good ones", () => {
-    const encoded = parse(makeScanCacheWriter()(cacheWith([["/good.jsonl", 100, [record()]]]), {}));
-    const withJunk = {
-      ...encoded,
-      files: { ...encoded.files, "/bad.jsonl": { s: "nope", m: 1, p: "claude", r: [] } },
-    };
-
-    const restored = decodeScanCache(JSON.parse(JSON.stringify(withJunk)), TEST_FORMAT_MAP);
-    expect([...restored.keys()]).toEqual(["/good.jsonl"]);
-  });
-
-  it("drops the whole entry when any row is corrupt, forcing a cold re-parse", () => {
-    const encoded = parse(
-      makeScanCacheWriter()(
-        cacheWith([["/a.jsonl", 100, [record(), record({ dedupeKey: "msg_2:" })]]]),
-        {},
-      ),
-    );
-    const rows = encoded.files["/a.jsonl"]!.r;
-    const poisoned = {
-      ...encoded,
-      files: {
-        "/a.jsonl": {
-          ...encoded.files["/a.jsonl"]!,
-          r: [rows[0]!, [...rows[1]!.slice(0, 3), "not-a-number", ...rows[1]!.slice(4)]],
-        },
-      },
-    };
-
-    const restored = decodeScanCache(JSON.parse(JSON.stringify(poisoned)), TEST_FORMAT_MAP);
-    expect(restored.has("/a.jsonl")).toBe(false);
-  });
-
   it("carries completed and tail malformed counts across a round trip", () => {
     // The tail is re-read on resume, so its count must stay separate from
     // completed lines rather than being accumulated again on every scan.

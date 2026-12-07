@@ -75,7 +75,7 @@ import {
 import { mayBeSpLabWorktree } from "./labs/labWorktree.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
-import { isNetworkPath } from "@t3tools/shared/path";
+import { isNetworkPath, isWslSharePath } from "@t3tools/shared/path";
 
 const decodeCleanupThread = Schema.decodeUnknownEffect(
   Schema.fromJsonString(OrchestrationV2AppThreadJson),
@@ -256,7 +256,7 @@ function heldForLimitRecovery(
 }
 
 /** PR metadata refreshes must not reset the inactivity clock. */
-export function storageCleanupActivityAt(thread: OrchestrationV2ThreadShell): number {
+function storageCleanupActivityAt(thread: OrchestrationV2ThreadShell): number {
   return Math.max(
     ...[
       thread.createdAt,
@@ -324,7 +324,11 @@ export const storageCleanupWorktreeInUse = Effect.fn("storageCleanupWorktreeInUs
     const uses = (cwd: string | null | undefined) =>
       cwd == null
         ? Effect.succeed(false)
-        : canonicalWorkspacePath(cwd).pipe(
+        : // Probing a WSL share from Windows goes through WSL; compare it as written.
+          (isWslSharePath(cwd)
+            ? Effect.succeed(path.resolve(cwd))
+            : canonicalWorkspacePath(cwd)
+          ).pipe(
             Effect.map((canonical) => {
               const relative = path.relative(key(input.worktreePath), key(canonical));
               return (
@@ -711,6 +715,8 @@ const make = Effect.gen(function* () {
     for (const project of projects) {
       const projectPath = path.resolve(project.workspaceRoot);
       if (contains(projectPath)) return true;
+      // Touching a WSL share from Windows goes through WSL, and opens its install prompt once WSL is removed.
+      if (isWslSharePath(project.workspaceRoot)) continue;
       // Canonical even when missing, so a removed checkout under an alias still counts.
       if (contains(yield* canonicalWorkspacePath(project.workspaceRoot))) return true;
     }
@@ -733,6 +739,7 @@ const make = Effect.gen(function* () {
     for (const row of rows) {
       const resolved = path.resolve(row.worktreePath);
       referenced.add(pathKey(resolved));
+      if (isWslSharePath(row.worktreePath)) continue;
       referenced.add(
         pathKey(yield* fs.realPath(resolved).pipe(Effect.orElseSucceed(() => resolved))),
       );
@@ -745,8 +752,10 @@ const make = Effect.gen(function* () {
       }
     }
     const resolvedProjects = yield* Effect.forEach(
-      yield* Effect.filter(projects, (project) =>
-        fs.exists(path.resolve(project.workspaceRoot)).pipe(Effect.orElseSucceed(() => true)),
+      yield* Effect.filter(
+        projects.filter((project) => !isWslSharePath(project.workspaceRoot)),
+        (project) =>
+          fs.exists(path.resolve(project.workspaceRoot)).pipe(Effect.orElseSucceed(() => true)),
       ),
       (project) => {
         const resolved = path.resolve(project.workspaceRoot);
@@ -1133,6 +1142,8 @@ const make = Effect.gen(function* () {
   const localChangesReason = Effect.fn("StorageCleanup.localChangesReason")(function* (
     cwd: string,
     rules: WorktreeCleanupRules,
+    /** Paths of checkouts inspected on their own; a gitlink there may differ only on disk. */
+    nestedCheckouts: ReadonlySet<string> = new Set(),
   ) {
     const status = yield* git.execute({
       operation: "StorageCleanup.localChanges",
@@ -1152,9 +1163,33 @@ const make = Effect.gen(function* () {
     if (status.stdoutTruncated) return "local changes exceed the inspection limit";
     const records = status.stdout.split("\0").filter(Boolean);
     let count = 0;
+    const nestedRecords: string[] = [];
     for (let i = 0; i < records.length; i++) {
+      const record = records[i]!;
+      if (record[0] === " " && nestedCheckouts.has(record.slice(3))) {
+        nestedRecords.push(record.slice(3));
+        continue;
+      }
       count++;
-      if (/^[RC]|^.[RC]/.test(records[i]!)) i++;
+      if (/^[RC]|^.[RC]/.test(record)) i++;
+    }
+    // Only a recorded path the index holds as a gitlink may differ on disk alone.
+    if (nestedRecords.length > 0) {
+      const index = yield* git.execute({
+        operation: "StorageCleanup.nestedGitlinks",
+        cwd,
+        args: ["ls-files", "--stage", "-z"],
+        maxOutputBytes: 16 * 1024 * 1024,
+      });
+      const gitlinks = new Set(
+        index.stdoutTruncated
+          ? []
+          : index.stdout
+              .split("\0")
+              .filter((entry) => entry.startsWith("160000 "))
+              .map((entry) => entry.slice(entry.indexOf("\t") + 1)),
+      );
+      count += nestedRecords.filter((file) => !gitlinks.has(file)).length;
     }
     if (count > 0) return `has uncommitted changes (${count} ${count === 1 ? "file" : "files"})`;
     const hidden = yield* hiddenTrackedChange(cwd);
@@ -1172,6 +1207,30 @@ const make = Effect.gen(function* () {
       .split("\0")
       .find((entry) => entry !== "" && !/(^|\/)node_modules\/$/.test(entry));
     return file === undefined ? null : `has ignored files (${file})`;
+  });
+
+  // Git removes a worktree whose nested checkout's gitlink is gone only with force. Force only
+  // then: status cannot see files inside any other gitlink directory.
+  const nestedGitlinksOnly = Effect.fn("StorageCleanup.nestedGitlinksOnly")(function* (
+    cwd: string,
+    nestedCheckouts: ReadonlySet<string>,
+  ) {
+    if (nestedCheckouts.size === 0) return false;
+    const index = yield* git.execute({
+      operation: "StorageCleanup.nestedGitlinks",
+      cwd,
+      args: ["ls-files", "--stage", "-z"],
+      maxOutputBytes: 16 * 1024 * 1024,
+    });
+    if (index.stdoutTruncated) return false;
+    let nested = false;
+    for (const entry of index.stdout.split("\0")) {
+      if (!entry.startsWith("160000 ")) continue;
+      const file = entry.slice(entry.indexOf("\t") + 1);
+      if (nestedCheckouts.has(file)) nested = true;
+      else if (yield* fs.exists(path.join(cwd, file))) return false;
+    }
+    return nested;
   });
 
   const submoduleRemoval = Effect.fn("StorageCleanup.submoduleRemoval")(
@@ -1523,14 +1582,22 @@ const make = Effect.gen(function* () {
         settingsChanged: Effect.Effect<boolean, ServerSettingsError>,
         /** Under the merge and unchanged rules, why this checkout's commits would be lost. */
         unshippedReason: Effect.Effect<string | null, GitCommandError>,
+        nestedCheckouts: ReadonlySet<string> = new Set(),
       ) {
         // Run before and after measuring, then again right before the layout command and each
         // deletion: files written meanwhile, such as an ignored `.env`, keep the checkout.
+        // Once force rests on nested gitlinks, it is earned again too: Git then skips that check.
+        let nestedForce = false;
         const recheck = Effect.gen(function* () {
           if (yield* isLabWorktree(checkoutPath)) return LAB_WORKTREE_REASON;
           if (yield* branchChanged(checkoutPath, undefined)) return "repository or branch changed";
           if (yield* pausedOperation(checkoutPath)) return PAUSED_OPERATION_REASON;
-          return (yield* localChangesReason(checkoutPath, rules)) ?? (yield* unshippedReason);
+          if (nestedForce && !(yield* nestedGitlinksOnly(checkoutPath, nestedCheckouts)))
+            return "nested checkouts changed since check";
+          return (
+            (yield* localChangesReason(checkoutPath, rules, nestedCheckouts)) ??
+            (yield* unshippedReason)
+          );
         }).pipe(
           Effect.catch((error) => Effect.succeed(cleanupFailureReason(error))),
           Effect.provideService(FileSystem.FileSystem, fs),
@@ -1546,15 +1613,18 @@ const make = Effect.gen(function* () {
         const submodules = yield* submoduleRemoval(checkoutPath, rules);
         if (submodules.reason !== null)
           return { keep: submodules.reason, force: submodules.force, bytes };
+        nestedForce =
+          !submodules.force && (yield* nestedGitlinksOnly(checkoutPath, nestedCheckouts));
+        const force = submodules.force || nestedForce;
         // Verdicts can be reused, so deleting ignored files waits for the final guard.
         const prepare =
-          rules.worktreeKeepWhen === "tracked-changes" && !submodules.force
+          rules.worktreeKeepWhen === "tracked-changes" && !force
             ? cleanupGit(checkoutPath, ["clean", "-ffdx"], "git clean").pipe(
                 Effect.as(null),
                 Effect.catch((error) => Effect.succeed(cleanupFailureReason(error))),
               )
             : undefined;
-        return { keep: yield* recheck, force: submodules.force, recheck, prepare, bytes };
+        return { keep: yield* recheck, force, recheck, prepare, bytes };
       },
       Effect.catch((error) =>
         Effect.succeed({
@@ -1565,9 +1635,12 @@ const make = Effect.gen(function* () {
         }),
       ),
     );
-    // Aliases of one checkout are one owner group, across active and archived threads.
+    // Aliases of one checkout are one owner group, across active and archived threads. A WSL
+    // share is keyed as written: probing it from Windows goes through WSL.
     const canonicalKey = (worktreePath: string) =>
-      canonicalWorkspacePath(worktreePath).pipe(Effect.map(pathKey));
+      isWslSharePath(worktreePath)
+        ? Effect.succeed(pathKey(worktreePath))
+        : canonicalWorkspacePath(worktreePath).pipe(Effect.map(pathKey));
     const deletedRows = yield* sql<{ payload_json: string; workspaceRoot: string }>`
           SELECT t.payload_json, p.workspace_root AS "workspaceRoot"
           FROM orchestration_v2_projection_threads t
@@ -1644,7 +1717,7 @@ const make = Effect.gen(function* () {
     );
     for (const { thread, group } of candidates) {
       const settings = resolveWorktreeCleanup(serverSettings, thread.projectId);
-      if (!worktreeCleanupEnabled(settings)) continue;
+      if (!worktreeCleanupEnabled(settings) || isWslSharePath(thread.worktreePath!)) continue;
       // Validate the recorded path itself first: a symlinked parent (a linked
       // drive) is fine, a symlinked worktree directory is not. Every later
       // check (owners, terminals, sessions, roots, reservations, revalidation)
@@ -1859,6 +1932,7 @@ const make = Effect.gen(function* () {
           for (const shell of latestSnapshot.threads)
             if (
               shell.worktreePath !== null &&
+              !isWslSharePath(shell.worktreePath) &&
               samePath(yield* canonicalWorkspacePath(shell.worktreePath), worktreePath)
             )
               latestGroup.push(shell);
@@ -2011,6 +2085,17 @@ const make = Effect.gen(function* () {
                         projectHead === null
                           ? Effect.succeed(null)
                           : unshippedReason(taskFolder, checkout, projectHead),
+                        // Removed before the checkout holding them, which then sees their gitlinks gone.
+                        new Set(
+                          taskFolder.repositories
+                            .filter((nested) => inside(checkout.worktreePath, nested.worktreePath))
+                            .map((nested) =>
+                              path
+                                .relative(checkout.worktreePath, nested.worktreePath)
+                                .split(path.sep)
+                                .join("/"),
+                            ),
+                        ),
                       ),
                     ),
                     Effect.tap(({ bytes }) =>
@@ -2052,6 +2137,8 @@ const make = Effect.gen(function* () {
         if (taskFolder !== null && eligible) return yield* removeTaskFolder(taskFolder, null);
         // The merge and unchanged rules read the thread's branch in the project checkout.
         if (taskFolder !== null && !taskFolder.projectIsWorktree) return keep(notDueReason);
+        // Only the task folder's root was checked above; its checkout may already be gone.
+        if (taskFolder !== null && !(yield* fs.exists(worktreePath))) return;
         const pathReason = yield* worktreePathReason(worktreePath);
         if (pathReason !== null) return keep(pathReason);
         if (yield* containsProjectRoot([worktreePath], [project, ...snapshot.projects]))
@@ -2419,7 +2506,7 @@ const make = Effect.gen(function* () {
       }
       // A worktree may already be gone; its refs live in the shared repository.
       for (const cwd of [row.cwd, row.worktreePath, row.workspaceRoot]) {
-        if (cwd === null) continue;
+        if (cwd === null || isWslSharePath(cwd)) continue;
         const key = path.resolve(cwd);
         const owned = targets.get(key) ?? new Set<string>();
         for (const prefix of prefixes) owned.add(prefix);

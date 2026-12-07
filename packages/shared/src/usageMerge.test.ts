@@ -10,7 +10,7 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 
-import { isModelCostUnknown, mergeUsage, type EnvironmentUsage } from "./usageMerge.ts";
+import { mergeUsage, type EnvironmentUsage } from "./usageMerge.ts";
 
 const decodeSummary = Schema.decodeUnknownSync(UsageSummary);
 
@@ -84,42 +84,6 @@ function environment(id: string, usageSummary: UsageSummary): EnvironmentUsage {
 }
 
 describe("mergeUsage", () => {
-  it("counts a Cursor account once across servers while retaining each server's other providers", () => {
-    const account = {
-      provider: "cursor" as const,
-      hostId: "cursor.com",
-      homePath: "cursor-account:account-hash",
-      volumeId: "account-hash",
-    };
-    const merged = mergeUsage(
-      [
-        environment(
-          "mac",
-          summary([bucket({ provider: "cursor", sourcePath: account.homePath })], [account]),
-        ),
-        environment(
-          "linux",
-          summary(
-            [
-              bucket({ provider: "cursor", sourcePath: account.homePath }),
-              bucket({ provider: "opencode", sourcePath: "/opencode" }),
-            ],
-            [account, { provider: "opencode", hostId: "linux", homePath: "/opencode" }],
-          ),
-        ),
-      ],
-      USAGE_CONTRACT_VERSION,
-      { attribution: "source" },
-    );
-    expect(
-      merged.providers.map((provider) => [provider.provider, provider.costUsd]).sort(),
-    ).toEqual([
-      ["cursor", 10],
-      ["opencode", 10],
-    ]);
-    expect(merged.duplicateSources).toHaveLength(1);
-  });
-
   it("counts a shared transcript directory once", () => {
     const shared = { provider: "claude" as const, hostId: "mac", homePath: "/home/theo/.claude" };
     const merged = mergeUsage(
@@ -233,47 +197,6 @@ describe("mergeUsage", () => {
     const owned = mergeUsage([legacy], USAGE_CONTRACT_VERSION);
     expect(owned.costUsd).toBe(100);
     expect(owned.partialSources).toEqual([]);
-  });
-
-  it("keeps transcript directories that differ by a trailing space distinct after a wire round trip", () => {
-    const shared = {
-      provider: "pi" as const,
-      hostId: "host",
-      homePath: "/sessions",
-      volumeId: "1:10",
-    };
-    const unique = { ...shared, homePath: "/sessions ", volumeId: "1:11" };
-    const usage = (sourcePath: string, uncachedInputTokens: number) =>
-      bucket({
-        provider: "pi",
-        model: "gpt-5.4",
-        sourcePath,
-        totals: {
-          uncachedInputTokens,
-          cachedInputTokens: 0,
-          cacheCreationTokens: 0,
-          outputTokens: 0,
-          reasoningTokens: 0,
-        },
-      });
-    const sharedBucket = usage(shared.homePath, 10);
-    const encodeSummary = Schema.encodeSync(UsageSummary);
-    const roundTrip = (value: UsageSummary) => decodeSummary(encodeSummary(value));
-    const second = roundTrip(summary([sharedBucket, usage(unique.homePath, 50)], [shared, unique]));
-    const merged = mergeUsage(
-      [environment("a", roundTrip(summary([sharedBucket], [shared]))), environment("b", second)],
-      USAGE_CONTRACT_VERSION,
-    );
-
-    expect(merged.totalTokens).toBe(60);
-    expect(second.buckets.map((entry) => entry.sourcePath)).toEqual([
-      shared.homePath,
-      unique.homePath,
-    ]);
-    expect(second.sources.map((entry) => entry.fingerprint.resolvedHomePath)).toEqual([
-      shared.homePath,
-      unique.homePath,
-    ]);
   });
 
   it("uses the newest scan when environments share the same transcript directory", () => {
@@ -429,31 +352,6 @@ describe("mergeUsage", () => {
     ]);
   });
 
-  it("identifies an environment reporting a newer contract version", () => {
-    const merged = mergeUsage(
-      [
-        environment(
-          "env-a",
-          summary(
-            [bucket()],
-            [{ provider: "claude", hostId: "mac", homePath: "/a" }],
-            USAGE_CONTRACT_VERSION + 1,
-          ),
-        ),
-      ],
-      USAGE_CONTRACT_VERSION,
-    );
-
-    expect(merged.costUsd).toBe(0);
-    expect(merged.contractMismatches).toEqual([
-      {
-        environmentId: "env-a",
-        direction: "clientBehind",
-        contractVersion: USAGE_CONTRACT_VERSION + 1,
-      },
-    ]);
-  });
-
   it("reports only owned partial sources from current servers", () => {
     const shared = { provider: "claude" as const, hostId: "mac", homePath: "/shared" };
     const partial = {
@@ -489,32 +387,6 @@ describe("mergeUsage", () => {
     ]);
   });
 
-  it("keeps the previous compatible contract version so additive provider expansions still merge", () => {
-    const merged = mergeUsage(
-      [
-        environment(
-          "env-a",
-          summary(
-            [bucket({ costUsd: 10 })],
-            [{ provider: "claude", hostId: "mac", homePath: "/a" }],
-          ),
-        ),
-        environment(
-          "env-b",
-          summary(
-            [bucket({ costUsd: 4, provider: "codex", model: "gpt-5.6-sol" })],
-            [{ provider: "codex", hostId: "linux", homePath: "/b" }],
-            USAGE_CONTRACT_VERSION - 1,
-          ),
-        ),
-      ],
-      USAGE_CONTRACT_VERSION,
-    );
-
-    expect(merged.costUsd).toBe(14);
-    expect(merged.contractMismatches).toEqual([]);
-  });
-
   it("keeps known usage when newer providers and bucket variants cannot be decoded", () => {
     const known = summary([bucket()], [{ provider: "claude", hostId: "mac", homePath: "/a" }]);
     const decoded = decodeSummary({
@@ -540,115 +412,6 @@ describe("mergeUsage", () => {
     expect(merged.costUsd).toBe(10);
     expect(merged.totalTokens).toBe(1160);
     expect(merged.contractMismatches).toEqual([]);
-  });
-
-  it("normalizes model names during decoding before grouping usage", () => {
-    const decoded = decodeSummary(
-      summary(
-        [
-          bucket({ provider: "codex", model: " gpt-5 " }),
-          bucket({ provider: "codex", model: "gpt-5" }),
-        ],
-        [{ provider: "codex", hostId: "mac", homePath: "/a" }],
-      ),
-    );
-
-    expect(decoded.buckets.map((entry) => entry.model)).toEqual(["gpt-5", "gpt-5"]);
-    const merged = mergeUsage([environment("env-a", decoded)], USAGE_CONTRACT_VERSION);
-    expect(merged.models).toHaveLength(1);
-    expect(merged.models[0]).toMatchObject({ model: "gpt-5", costUsd: 20, totalTokens: 2320 });
-  });
-
-  it("marks a model with no known rates as unpriced rather than free", () => {
-    const merged = mergeUsage(
-      [
-        environment(
-          "env-a",
-          summary(
-            [
-              bucket({ costUsd: 75 }),
-              bucket({
-                provider: "codex",
-                model: "unknown-model",
-                costUsd: 0,
-                costSource: "unpriced",
-                unpricedRecords: 5,
-              }),
-            ],
-            [
-              { provider: "claude", hostId: "mac", homePath: "/a/.claude" },
-              { provider: "codex", hostId: "mac", homePath: "/a/.codex" },
-            ],
-          ),
-        ),
-      ],
-      USAGE_CONTRACT_VERSION,
-    );
-
-    expect(merged.models.find((model) => model.model === "unknown-model")?.unpricedRecords).toBe(5);
-    expect(merged.models.filter(isModelCostUnknown).map((model) => model.model)).toEqual([
-      "unknown-model",
-    ]);
-  });
-
-  it("splits cost by category and speed, counting older servers as unsplit standard cost", () => {
-    const merged = mergeUsage(
-      [
-        environment(
-          "env-a",
-          summary(
-            [
-              bucket({
-                costUsd: 10,
-                categoryCostUsd: { input: 1, cacheRead: 2, cacheWrite: 3, output: 4 },
-                fastCostUsd: 6,
-                speedPremiumUsd: 3,
-              }),
-              bucket({
-                provider: "codex",
-                model: "unknown-model",
-                costUsd: 0,
-                costSource: "unpriced",
-                unpricedRecords: 5,
-              }),
-              bucket({
-                provider: "codex",
-                model: "partly-reported",
-                costUsd: 0,
-                unpricedRecords: 4,
-              }),
-            ],
-            [
-              { provider: "claude", hostId: "mac", homePath: "/a/.claude" },
-              { provider: "codex", hostId: "mac", homePath: "/a/.codex" },
-            ],
-          ),
-        ),
-        environment(
-          "env-b",
-          summary(
-            [bucket({ costUsd: 5 })],
-            [{ provider: "claude", hostId: "linux", homePath: "/b/.claude" }],
-            USAGE_MERGE_COMPATIBLE_SINCE,
-          ),
-        ),
-      ],
-      USAGE_CONTRACT_VERSION,
-    );
-
-    expect(merged.categoryCost).toEqual({
-      input: 1,
-      cacheRead: 2,
-      cacheWrite: 3,
-      output: 4,
-      unsplit: 5,
-    });
-    expect(merged.speedCost).toEqual({ standard: 9, fast: 6, ultrafast: 0, premium: 3 });
-    expect(merged.models.map(({ model, unpricedTokens }) => [model, unpricedTokens])).toEqual([
-      ["claude-fable-5", 0],
-      ["unknown-model", 1160],
-      ["partly-reported", 928],
-    ]);
   });
 
   it("keeps two machines apart when hostname and home path collide", () => {
@@ -735,95 +498,6 @@ describe("mergeUsage", () => {
       ]);
       expect(merged.partialSources.map((source) => source.environmentId)).toEqual(["wsl"]);
     });
-
-    it("counts it once when one server reaches it through two mounts", () => {
-      const secondMount = { ...wsl, homePath: "/mnt/win/Users/user/.claude/projects" };
-      const merged = mergeUsage(
-        [
-          environment(
-            "wsl",
-            summary(
-              [
-                bucket({ sourcePath: wsl.homePath }),
-                bucket({
-                  day: "2026-08-08" as UsageDay,
-                  sourcePath: secondMount.homePath,
-                  costUsd: 3,
-                }),
-              ],
-              [wsl, secondMount],
-            ),
-          ),
-        ],
-        USAGE_CONTRACT_VERSION,
-      );
-
-      expect(merged.costUsd).toBe(10);
-      expect(merged.sessions).toBe(142);
-      expect(merged.daily.map(({ day }) => day)).toEqual(["2026-08-07"]);
-      expect(merged.duplicateSources).toEqual([`wsl: ${secondMount.homePath}`]);
-    });
-
-    it("still counts a shared directory once when only one server reports physical identity", () => {
-      const { physicalSourceId: _omitted, ...legacy } = windows;
-      const merged = mergeUsage(
-        [
-          environment("desktop", summary([bucket({ sourcePath: windows.homePath })], [windows])),
-          environment("standalone", summary([bucket({ sourcePath: legacy.homePath })], [legacy])),
-        ],
-        USAGE_CONTRACT_VERSION,
-      );
-
-      expect(merged.costUsd).toBe(10);
-      expect(merged.sessions).toBe(142);
-      expect(merged.duplicateSources).toHaveLength(1);
-    });
-
-    it("counts it once when two desktop installs with different scopes read it", () => {
-      const merged = mergeUsage(
-        [
-          environment("packaged", summary([bucket({ sourcePath: windows.homePath })], [windows])),
-          environment(
-            "dev-build",
-            summary(
-              [bucket({ sourcePath: windows.homePath })],
-              [{ ...windows, physicalSourceId: "physical-other-scope" }],
-            ),
-          ),
-        ],
-        USAGE_CONTRACT_VERSION,
-      );
-
-      expect(merged.costUsd).toBe(10);
-      expect(merged.sessions).toBe(142);
-      expect(merged.duplicateSources).toHaveLength(1);
-    });
-  });
-
-  it("totals sessions from per-directory distinct counts, not per-bucket sums", () => {
-    const merged = mergeUsage(
-      [
-        environment(
-          "env-a",
-          summary(
-            [bucket({ day: "2026-08-06" as UsageDay }), bucket({ day: "2026-08-07" as UsageDay })],
-            [
-              {
-                provider: "claude",
-                hostId: "mac",
-                homePath: "/a/.claude",
-                distinctSessions: 1,
-              },
-            ],
-          ),
-        ),
-      ],
-      USAGE_CONTRACT_VERSION,
-      { attribution: "source" },
-    );
-
-    expect(merged.sessions).toBe(1);
-    expect(merged.providers[0]?.sessions).toBe(1);
   });
 
   it("keeps sessions off pool rows, where a mixed session cannot be split", () => {

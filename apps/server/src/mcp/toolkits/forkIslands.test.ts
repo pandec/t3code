@@ -51,6 +51,8 @@ import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
 import * as AgentVoiceReply from "../../voice/AgentVoiceReply.ts";
 import * as ProjectCloneTracker from "../../project/ProjectCloneTracker.ts";
 import * as McpHttpServer from "../McpHttpServer.ts";
+import * as McpSignIn from "../../mcpApps/McpSignIn.ts";
+import * as WorkspaceFolders from "../../workspace/WorkspaceFolders.ts";
 import type { McpCapability } from "../McpInvocationContext.ts";
 import * as McpSessionRegistry from "../McpSessionRegistry.ts";
 import * as McpToolAccessTestkit from "../McpToolAccess.testkit.ts";
@@ -120,6 +122,8 @@ const StubServicesLive = Layer.mergeAll(
   Layer.mock(HandoffImport.HandoffImport)({}),
   Layer.mock(ThreadHandoff.ThreadHandoff)({}),
   Layer.mock(ThreadImportService.ThreadImportService)({}),
+  Layer.mock(McpSignIn.McpSignIn)({}),
+  Layer.mock(WorkspaceFolders.WorkspaceFolders)({}),
   ThreadViewers.layer,
 );
 

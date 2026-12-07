@@ -1,10 +1,11 @@
 import type { EnvironmentId, EnvironmentMachineKind } from "@t3tools/contracts";
 import type { SidebarProjectAccentColor } from "@t3tools/contracts/settings";
+import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-grouping";
+import { projectSearchPathTerm } from "@t3tools/shared/paletteSearch";
 import { T, useGT } from "gt-react";
 
 import { m, type MessageResolver } from "../i18n/messages";
 import type { SidebarProjectSnapshot } from "../sidebarProjectGrouping";
-import type { Project } from "../types";
 import {
   buildCommandPaletteProjectMetadata,
   buildProjectActionItems,
@@ -31,8 +32,19 @@ interface ProjectItemsInput {
   readonly pin?: (project: CommandPaletteProject) => CommandPaletteItemPin | null;
 }
 
-function projectFaviconIcon(project: Project) {
-  return <ProjectFavicon project={project} className={ITEM_ICON_CLASS} />;
+/** A grouped project shows a nested checkout's icon when its own has none, as the sidebar does. */
+function projectFaviconIcon(input: ProjectItemsInput) {
+  return (project: CommandPaletteProject) => (
+    <ProjectFavicon
+      project={project}
+      fallbackProjects={groupIconFallbacks(
+        input.projectGroupByTargetKey.get(`${project.environmentId}:${project.id}`)
+          ?.memberProjects ?? [],
+        project,
+      )}
+      className={ITEM_ICON_CLASS}
+    />
+  );
 }
 
 /** Projects as root search results; a grouped project matches on every member. */
@@ -71,7 +83,7 @@ export function buildProjectSearchItems(input: ProjectItemsInput, resolve: Messa
       );
     },
     projectAccentColor: input.projectAccentColor,
-    icon: projectFaviconIcon,
+    icon: projectFaviconIcon(input),
     runProject: input.runProject,
     ...(input.pin ? { pin: input.pin } : {}),
   });
@@ -96,7 +108,10 @@ export function buildNewThreadInProjectItems(
       const group = input.projectGroupByTargetKey.get(`${project.environmentId}:${project.id}`);
       const location = input.locationByEnvironmentId.get(project.environmentId);
       return [
-        ...(group?.memberProjects.flatMap((member) => [member.title, member.workspaceRoot]) ?? []),
+        ...(group?.memberProjects.flatMap((member) => {
+          const pathTerm = projectSearchPathTerm(member.workspaceRoot);
+          return pathTerm ? [member.title, pathTerm] : [member.title];
+        }) ?? []),
         ...(location ? [location.label] : []),
       ];
     },
@@ -108,7 +123,7 @@ export function buildNewThreadInProjectItems(
       />
     ),
     projectAccentColor: input.projectAccentColor,
-    icon: projectFaviconIcon,
+    icon: projectFaviconIcon(input),
     runProject: input.runProject,
     ...(input.disabledReason ? { disabledReason: input.disabledReason } : {}),
     ...(input.pin ? { pin: input.pin } : {}),

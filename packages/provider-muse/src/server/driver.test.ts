@@ -220,7 +220,7 @@ it.layer(layerTest)("MuseDriver usage", (it) => {
       expect((yield* instance.snapshot.getSnapshot).auth.label).toBe("tier-2");
       // A failed or older probe keeps the pushed report.
       const callsBeforeUsageRefresh = spawn.mock.calls.length;
-      yield* instance.snapshot.refreshUsage!;
+      yield* instance.snapshot.refreshUsage!();
       expect(spawn.mock.calls.length).toBeGreaterThan(callsBeforeUsageRefresh);
       expect((yield* instance.snapshot.getSnapshot).usageLimits).toEqual(latest.usageLimits);
       usageOutput = JSON.stringify({

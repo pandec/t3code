@@ -1,17 +1,18 @@
 import type { ThreadListV2Status } from "./threadListV2";
 
 /**
- * Mirrors web's recede rule: background work fades so rows that need a
- * human (approval, input, failure, unseen completion) stand out. An unseen
- * completion cannot pull a still-working thread forward. Fork: Monitoring
- * (watch loops alone) recedes like Working.
+ * The card dims while its thread is busy; the title's weight follows the shared recede rule.
+ * Fork: Monitoring (watch loops alone) dims like Working.
  */
-export function shouldRecedeThreadRow(input: {
+export function shouldFadeThreadRow(input: {
   readonly status: ThreadListV2Status;
   readonly selected: boolean;
 }): boolean {
   return (
     !input.selected &&
-    (input.status === "working" || input.status === "monitoring" || input.status === "waiting")
+    (input.status === "preparing" ||
+      input.status === "working" ||
+      input.status === "monitoring" ||
+      input.status === "waiting")
   );
 }

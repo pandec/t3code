@@ -392,71 +392,79 @@ export function decodeScanCache(
     layout: EntryLayout,
   ): UsageRecord[] | null => {
     const records: UsageRecord[] = [];
-    for (const row of rows) {
-      if (!isRecordArray(row) || row.length < ROW_LENGTH[layout]) return null;
-      const [
-        timestampMs,
-        modelIndex,
-        sessionIndex,
-        uncached,
-        cached,
-        cacheCreation,
-        output,
-        reasoning,
-        dedupeKey,
-        reportedCostUsd,
-        speedIndex,
-        rateModelIndex,
-      ] = row as SerializedRecord;
-      // Fork v7+ layouts append provisional and one-hour columns, v8+ a tier turn, and v20+ model
-      // calls; upstream v7+ put a nullable tier turn where the fork's provisional flag sits, v13+
-      // their one-hour count after it, and v18 model calls where the fork's tier turn sits.
-      const forkTurnColumn =
-        layout === "current" ||
-        layout === "forkV19" ||
-        layout === "forkV18" ||
-        layout === "forkV13" ||
-        layout === "forkV12" ||
-        layout === "forkV11" ||
-        layout === "forkV10" ||
-        layout === "forkV9" ||
-        layout === "forkV8";
-      const forkColumns = forkTurnColumn || layout === "forkV7";
-      const upstreamOneHourColumn =
-        layout === "upstreamV18" ||
-        layout === "upstreamV17" ||
-        layout === "upstreamV16" ||
-        layout === "upstreamV15" ||
-        layout === "upstreamV14" ||
-        layout === "upstreamV13";
+    // Fork v7+ layouts append provisional and one-hour columns, v8+ a tier turn, and v20+ model
+    // calls; upstream v7+ put a nullable tier turn where the fork's provisional flag sits, v13+
+    // their one-hour count after it, and v18 model calls where the fork's tier turn sits.
+    const forkTurnColumn =
+      layout === "current" ||
+      layout === "forkV19" ||
+      layout === "forkV18" ||
+      layout === "forkV13" ||
+      layout === "forkV12" ||
+      layout === "forkV11" ||
+      layout === "forkV10" ||
+      layout === "forkV9" ||
+      layout === "forkV8";
+    const forkColumns = forkTurnColumn || layout === "forkV7";
+    const upstreamOneHourColumn =
+      layout === "upstreamV18" ||
+      layout === "upstreamV17" ||
+      layout === "upstreamV16" ||
+      layout === "upstreamV15" ||
+      layout === "upstreamV14" ||
+      layout === "upstreamV13";
+    const upstreamTurnColumn =
+      upstreamOneHourColumn ||
+      layout === "upstreamV12" ||
+      layout === "upstreamV11" ||
+      layout === "upstreamV10" ||
+      layout === "upstreamV9" ||
+      layout === "upstreamV8" ||
+      layout === "upstreamV7";
+    const modelCallsColumn = layout === "current" ? 15 : layout === "upstreamV18" ? 14 : undefined;
+    const minimumRowLength = ROW_LENGTH[layout];
+    const alwaysHasRateModel = RATE_MODEL_LAYOUTS.has(layout);
+    const isUpstreamLayout = layout.startsWith("upstream");
+    const recordsUltrafast = ULTRAFAST_LAYOUTS.has(layout);
+    const isClaude = provider === "claude";
+    const isLegacyGrok =
+      provider === "grok" &&
+      layout !== "current" &&
+      layout !== "forkV19" &&
+      layout !== "forkV18" &&
+      layout !== "upstreamV18" &&
+      layout !== "upstreamV17";
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      if (!Array.isArray(row) || row.length < minimumRowLength) return null;
+      const timestampMs = row[0];
+      const modelIndex = row[1];
+      const sessionIndex = row[2];
+      const uncached = row[3];
+      const cached = row[4];
+      const cacheCreation = row[5];
+      const output = row[6];
+      const reasoning = row[7];
+      const dedupeKey = row[8];
+      const reportedCostUsd = row[9];
+      const speedIndex = row[10];
+      const rateModelIndex = row[11];
       const provisional = forkColumns ? row[12] : undefined;
       const cacheCreation1hTokens = forkColumns || upstreamOneHourColumn ? row[13] : undefined;
-      const turnColumn = forkTurnColumn
-        ? row[14]
-        : upstreamOneHourColumn ||
-            layout === "upstreamV12" ||
-            layout === "upstreamV11" ||
-            layout === "upstreamV10" ||
-            layout === "upstreamV9" ||
-            layout === "upstreamV8" ||
-            layout === "upstreamV7"
-          ? row[12]
-          : undefined;
+      const turnColumn = forkTurnColumn ? row[14] : upstreamTurnColumn ? row[12] : undefined;
       const unresolvedServiceTierTurnId = turnColumn === null ? undefined : turnColumn;
-      const modelCalls =
-        layout === "current" ? row[15] : layout === "upstreamV18" ? row[14] : undefined;
+      const modelCalls = modelCallsColumn === undefined ? undefined : row[modelCallsColumn];
 
       // Fork v4 predates fast mode. A legacy `fast` flag (0 or 1) is the
       // speed index it maps to; only later tier-aware layouts record ultrafast.
       const speed =
         layout === "forkV4"
           ? "standard"
-          : typeof speedIndex === "number" && (speedIndex <= 1 || ULTRAFAST_LAYOUTS.has(layout))
+          : typeof speedIndex === "number" && (speedIndex <= 1 || recordsUltrafast)
             ? SPEEDS[speedIndex]
             : undefined;
       const hasRateModel =
-        RATE_MODEL_LAYOUTS.has(layout) ||
-        (layout.startsWith("upstream") && row.length > ROW_LENGTH[layout]);
+        alwaysHasRateModel || (isUpstreamLayout && row.length > minimumRowLength);
       const rateModel =
         hasRateModel && typeof rateModelIndex === "number" ? models[rateModelIndex] : undefined;
       if (hasRateModel && rateModelIndex != null && rateModel === undefined) return null;
@@ -465,10 +473,15 @@ export function decodeScanCache(
         typeof timestampMs !== "number" ||
         !Number.isFinite(timestampMs) ||
         model === undefined ||
+        typeof uncached !== "number" ||
         !Number.isFinite(uncached) ||
+        typeof cached !== "number" ||
         !Number.isFinite(cached) ||
+        typeof cacheCreation !== "number" ||
         !Number.isFinite(cacheCreation) ||
+        typeof output !== "number" ||
         !Number.isFinite(output) ||
+        typeof reasoning !== "number" ||
         !Number.isFinite(reasoning) ||
         speed === undefined ||
         (provisional !== undefined && provisional !== 0 && provisional !== 1) ||
@@ -482,13 +495,12 @@ export function decodeScanCache(
 
       // Unchanged and deleted transcripts may only exist in the cache, so the
       // parser cannot remove their previously saved local placeholders.
-      if (provider === "claude" && model === CLAUDE_SYNTHETIC_MODEL) continue;
+      if (isClaude && model === CLAUDE_SYNTHETIC_MODEL) continue;
 
-      records.push({
+      const record: { -readonly [K in keyof UsageRecord]: UsageRecord[K] } = {
         provider,
         timestampMs,
         model,
-        ...(rateModel === undefined ? {} : { rateModel }),
         sessionId: (typeof sessionIndex === "number" ? sessions[sessionIndex] : undefined) ?? "",
         totals: {
           uncachedInputTokens: uncached,
@@ -497,27 +509,26 @@ export function decodeScanCache(
           outputTokens: output,
           reasoningTokens: reasoning,
         },
-        ...(cacheCreation1hTokens ? { cacheCreation1hTokens } : {}),
         reportedCostUsd: typeof reportedCostUsd === "number" ? reportedCostUsd : null,
         speed,
-        ...(modelCalls !== undefined && modelCalls > 1 ? { modelCalls } : {}),
-        ...(unresolvedServiceTierTurnId === undefined ? {} : { unresolvedServiceTierTurnId }),
         dedupeKey:
           typeof dedupeKey !== "string"
             ? null
             : // Saved copies of moved transcripts must still match the re-parsed v17 key.
-              provider === "grok" &&
-                layout !== "current" &&
-                layout !== "forkV19" &&
-                layout !== "forkV18" &&
-                layout !== "upstreamV18" &&
-                layout !== "upstreamV17" &&
+              isLegacyGrok &&
                 dedupeKey.endsWith(`:${model}`) &&
                 !dedupeKey.endsWith(`:${timestampMs}:${model}`)
               ? `${dedupeKey.slice(0, -model.length)}${timestampMs}:${model}`
               : dedupeKey,
-        ...(provisional === 1 ? { provisional: true as const } : {}),
-      });
+      };
+      if (rateModel !== undefined) record.rateModel = rateModel;
+      if (cacheCreation1hTokens) record.cacheCreation1hTokens = cacheCreation1hTokens;
+      if (modelCalls !== undefined && modelCalls > 1) record.modelCalls = modelCalls;
+      if (unresolvedServiceTierTurnId !== undefined) {
+        record.unresolvedServiceTierTurnId = unresolvedServiceTierTurnId;
+      }
+      if (provisional === 1) record.provisional = true;
+      records.push(record);
     }
     return records;
   };
@@ -633,17 +644,6 @@ function makeStateValidator(
     ),
   );
   return (provider, value) => value === null || (validators.get(provider)?.(value) ?? false);
-}
-
-export function pruneScanCache(cache: ScanCache, retentionCutoffMs: number): number {
-  let removed = 0;
-  for (const [path, entry] of cache) {
-    if (entry.mtimeMs < retentionCutoffMs) {
-      cache.delete(path);
-      removed += 1;
-    }
-  }
-  return removed;
 }
 
 /** Pass only newline-terminated records: an unterminated tail can still change, so the aggregator merges it per scan. */

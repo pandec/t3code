@@ -92,6 +92,7 @@ it("does not mistake a one-thread group move for an unchanged order", () => {
       activeKeysById: new Map([["env:a", "m"]]),
       pinnedOrder: [],
       pinnedKeysById: new Map(),
+      reorderableKeys: new Set(["env:a"]),
     }).kind,
   ).toBe("move-active");
 });
@@ -113,27 +114,6 @@ it("releases a held group drop only for a competing move", async () => {
     shouldReleaseSidebarGroupDrop({ ...pending, currentGroupId: "target", targetSeen: true }),
   ).toBe(false);
   expect(shouldReleaseSidebarGroupDrop({ ...pending, targetExists: false })).toBe(true);
-});
-
-it("moves between groups in a time-ordered inbox without placement", () => {
-  expect(
-    planSidebarThreadDrop({
-      activeKey: "env:a",
-      activeSection: "active",
-      activeCustomGroupId: null,
-      target: {
-        section: "active",
-        customGroupId: "research",
-        activeOrder: ["env:a"],
-        pinnedOrder: [],
-      },
-      activeOrder: ["env:a"],
-      activeKeysById: new Map([["env:a", "m"]]),
-      pinnedOrder: [],
-      pinnedKeysById: new Map(),
-      activeTimeOrdered: true,
-    }),
-  ).toMatchObject({ kind: "move-active", order: null });
 });
 
 it("does not carry a group into Settled when custom groups are below Active", () => {

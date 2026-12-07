@@ -123,6 +123,17 @@ const pauseSharedAudio = () => {
   sharedAudio?.pause();
 };
 
+// Upstream Read aloud plays its own detached audio element, so neither player hears the other's
+// play events; `speech/readAloud` pauses each from the other through these.
+const listeningPlayListeners = new Set<() => void>();
+
+export function onListeningPlay(listener: () => void): () => void {
+  listeningPlayListeners.add(listener);
+  return () => listeningPlayListeners.delete(listener);
+}
+
+export const pauseListeningAudio = pauseSharedAudio;
+
 function publishProgress(element: HTMLAudioElement): void {
   listeningPlayback.setProgress({
     currentTime: element.currentTime,
@@ -136,6 +147,7 @@ function ensureSharedAudio(): HTMLAudioElement {
   element.preload = "metadata";
   registerMediaSessionActionHandlers();
   element.addEventListener("play", () => {
+    for (const listener of listeningPlayListeners) listener();
     listeningPlayback.setTrackPlaying(true);
     setMediaSessionPlaybackState("playing");
     // Re-baseline the OS position on every play/pause transition rather than

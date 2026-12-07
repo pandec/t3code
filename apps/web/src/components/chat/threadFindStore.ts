@@ -57,14 +57,12 @@ interface ThreadFindTimeline {
   readonly navigate: () => void;
 }
 
-// Fork: each split pane attaches its own timeline.
+// One per mounted timeline: each split pane and side chat shows its own.
 const attachedTimelines = new Set<ThreadFindTimeline>();
 
 function timelineFor(threadKey: string): ThreadFindTimeline | null {
   let found: ThreadFindTimeline | null = null;
-  for (const timeline of attachedTimelines) {
-    if (timeline.threadKey === threadKey) found = timeline;
-  }
+  for (const timeline of attachedTimelines) if (timeline.threadKey === threadKey) found = timeline;
   return found;
 }
 
