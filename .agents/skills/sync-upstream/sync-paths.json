@@ -1,0 +1,128 @@
+{
+  "$comment": "Path globs read by `node scripts/sync-upstream.ts preflight` (Node path.matchesGlob syntax, repo-relative). A watchpoint is printed when both upstream (old main → target) and the fork (merge base → dev) changed a matching path; a gate is printed when upstream changed one. Edit globs here, not in the script.",
+  "watchpoints": [
+    {
+      "name": "desktop-dev-flavor",
+      "question": "Does the Dev flavor still reach runtime identity, helper names, and update suppression?",
+      "paths": ["scripts/build-desktop-artifact.ts", "apps/desktop/vite.config.ts"]
+    },
+    {
+      "name": "projection-store",
+      "question": "Do all SQL and in-memory reads preserve custom groups, recent archives, active marks in shell trims (`listActiveShellIndex`), held queues as pending work, and history-page `runStatuses`?",
+      "paths": ["apps/server/src/orchestration-v2/ProjectionStore.ts"]
+    },
+    {
+      "name": "claude-adapter",
+      "question": "Are Stop grace, the parent-only cursor, context/history fixes, gateway models, and worktree-follow intact?",
+      "paths": [
+        "apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts",
+        "apps/server/src/**/claudeHistory*.ts"
+      ]
+    },
+    {
+      "name": "mcp-capabilities",
+      "question": "Does every path respect per-thread capabilities and voice tool timeouts?",
+      "paths": [
+        "apps/server/src/orchestration-v2/ProviderSessionManager.ts",
+        "apps/server/src/mcp/**",
+        "apps/server/src/orchestration-v2/Adapters/*AdapterV2.ts",
+        "packages/provider-*/src/server/**/adapter.ts",
+        "packages/provider-cursor/src/server/workspaceMcpServers.ts"
+      ]
+    },
+    {
+      "name": "codex-home",
+      "question": "Do runtime and discovery resolve the Codex home from the same merged environment?",
+      "paths": [
+        "apps/server/src/provider/Drivers/Codex*",
+        "apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts",
+        "apps/server/src/project/AgentSessionScanner.ts"
+      ]
+    },
+    {
+      "name": "usage",
+      "question": "Do fork usage semantics (homes, malformed vs deliberate skips, retained history, the gateway probe's Claude headers in `cliproxyApi.ts`) and the fork usage cache survive?",
+      "paths": [
+        "apps/server/src/usage/**",
+        "apps/server/src/provider/Drivers/*Usage*",
+        "packages/provider-*/src/server/usage.ts"
+      ]
+    },
+    {
+      "name": "storage-cleanup",
+      "question": "Do canonical ownership, Stop-held queue, pending archive/move guards and the final removal reservation still wrap removal?",
+      "paths": ["apps/server/src/storageCleanup.ts"]
+    },
+    {
+      "name": "native-patches",
+      "question": "Does each fork-carried native patch still apply, remain needed, and match the SDK's exact version?",
+      "paths": ["patches/**", "pnpm-workspace.yaml", "apps/mobile/package.json"]
+    }
+  ],
+  "gates": [
+    {
+      "name": "lint:mobile",
+      "run": "vp run lint:mobile",
+      "paths": [
+        "apps/mobile/**/*.swift",
+        "apps/mobile/**/*.kt",
+        "apps/mobile/**/*.kts",
+        "apps/mobile/modules/**",
+        "apps/mobile/plugins/**",
+        "apps/mobile/deps/**",
+        "apps/mobile/app.config.ts",
+        "apps/mobile/eas.json",
+        "apps/mobile/package.json",
+        "apps/mobile/babel.config.js",
+        "apps/mobile/metro.config.js",
+        "patches/**"
+      ]
+    },
+    {
+      "name": "desktop build and smoke",
+      "run": "vp run dist:desktop:dev, then node scripts/smoke-desktop-app.ts",
+      "paths": [
+        "apps/desktop/package.json",
+        "apps/desktop/vite.config.ts",
+        "apps/desktop/scripts/**",
+        "apps/desktop/resources/**",
+        "apps/desktop/src/*preload*.ts",
+        "apps/desktop/src/updates/**",
+        "scripts/build-desktop-artifact.ts",
+        "scripts/smoke-desktop-app.ts",
+        "scripts/linux-after-pack.ts",
+        "scripts/sign-macos.ts",
+        "patches/app-builder-lib@*",
+        "patches/electron-updater@*"
+      ]
+    },
+    {
+      "name": "MCP tool audit (SKILL step 5.5)",
+      "run": "confirm the fork's MCP tools still behave as their tests expect",
+      "paths": [
+        "apps/server/src/mcp/**",
+        "packages/contracts/src/orchestratorMcp.ts",
+        "packages/contracts/src/orchestrationDispatch.ts",
+        "packages/contracts/src/orchestrationV2.ts",
+        "apps/server/src/orchestration-v2/*Command*.ts",
+        "packages/contracts/src/threadGroups.ts",
+        "apps/server/src/orchestration-v2/ThreadArchiveScheduler.ts",
+        "packages/contracts/src/t3ProjectFile.ts",
+        "apps/server/src/project/ProjectSetupScriptRunner.ts"
+      ]
+    },
+    {
+      "name": "migrations",
+      "run": "keep upstream migration ids; fork schema only in ForkMigrations",
+      "paths": [
+        "apps/server/src/persistence/Migrations/**",
+        "apps/server/src/persistence/Migrations.ts"
+      ]
+    },
+    {
+      "name": "mobile-nitro",
+      "run": "typecheck and test apps/mobile-nitro; port fork call sites it shares",
+      "paths": ["apps/mobile-nitro/**"]
+    }
+  ]
+}
