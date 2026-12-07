@@ -1,13 +1,13 @@
 {
-  "$comment": "Path globs read by `node scripts/sync-upstream.ts preflight` (Node path.matchesGlob syntax, repo-relative). A watchpoint is printed when both upstream (old main → target) and the fork (merge base → dev) changed a matching path; a gate is printed when upstream changed one. Edit globs here, not in the script.",
+  "$comment": "Path globs read by `node scripts/sync-upstream.ts preflight` (Node path.matchesGlob syntax, repo-relative). A watchpoint is printed when both upstream (old main → target) and the fork (merge base → dev) changed a matching path; a gate is printed when upstream changed one. Each watchpoint has the area file `ledger/<name>.md`. Edit globs and questions here, not in the script or the ledger.",
   "watchpoints": [
     {
-      "name": "desktop-dev-flavor",
+      "name": "desktop-build",
       "question": "Does the Dev flavor still reach runtime identity, helper names, and update suppression?",
       "paths": ["scripts/build-desktop-artifact.ts", "apps/desktop/vite.config.ts"]
     },
     {
-      "name": "projection-store",
+      "name": "thread-lifecycle",
       "question": "Do all SQL and in-memory reads preserve custom groups, recent archives, active marks in shell trims (`listActiveShellIndex`), held queues as pending work, and history-page `runStatuses`?",
       "paths": ["apps/server/src/orchestration-v2/ProjectionStore.ts"]
     },
@@ -20,7 +20,7 @@
       ]
     },
     {
-      "name": "mcp-capabilities",
+      "name": "mcp",
       "question": "Does every path respect per-thread capabilities and voice tool timeouts?",
       "paths": [
         "apps/server/src/orchestration-v2/ProviderSessionManager.ts",
@@ -31,7 +31,7 @@
       ]
     },
     {
-      "name": "codex-home",
+      "name": "providers",
       "question": "Do runtime and discovery resolve the Codex home from the same merged environment?",
       "paths": [
         "apps/server/src/provider/Drivers/Codex*",

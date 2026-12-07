@@ -2,11 +2,14 @@
 
 After a completed sync, publish one review page that explains the sync to the user, and send its URL with the chat report. Build it with the `html-here` skill (in Claude Code, the `html-here` agent type). Put it in the `t3code` project folder. Use the house style and write in English. The reader is the fork owner. They know the product but not the code.
 
+The content comes from the feature notes the step 3 reviewers returned, plus the decisions, fixes, and follow-ups of this sync. Research a feature again only when its note is missing or unclear.
+
 ## Audience rules
 
 - Explain behavior and consequences. Leave out commit hashes, refs, file paths, the checks that ran, and which agents did the work.
 - Write each new feature as a paragraph that says where it is, what it does, and how it works. Add one concrete scenario that shows when it matters.
 - Give a fix one line. Group small fixes.
+- Keep incoming upstream features apart from repairs made during the merge. Claim a speedup only when a measurement supports it.
 - Mark every feature as **on by default**, **needs a setting** (with the exact Settings path, for example _Settings → Labs → Read aloud_), or **off by fork policy**.
 
 ## Tabs
