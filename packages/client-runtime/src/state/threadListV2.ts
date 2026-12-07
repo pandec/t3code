@@ -231,7 +231,7 @@ export function layoutThreadListV2RowMenuActions<A extends ThreadListMenuAction>
   ];
 }
 
-// The fork's `canSnooze` has no queued-turn gate (see LEDGER), so no snooze gate ever expires.
+// Fork: `canSnooze` has no queued-turn gate, so no snooze gate ever expires.
 export function resolveThreadListV2SnoozeGateExpiryMs(
   _thread: Pick<EnvironmentThreadShell, "latestUserMessageAt">,
   _options: { readonly now: string },
