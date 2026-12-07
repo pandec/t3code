@@ -80,4 +80,6 @@ Deliver as soon as the sync is verified; follow-up work is a separate task. If s
 - a rollout note: whether installed desktop and iOS apps can update one at a time against the new server or must update together, and anything needing a reinstall or data migration
 - one line if the final fetch shows upstream already past the target
 
+After a completed sync, read [REPORT-PAGE.md](REPORT-PAGE.md) and publish the report page it describes. Skip this when the sync stopped early.
+
 Then check the full-audit due date in `LEDGER.md`. If it has passed, or the upstream drop was unusually large, ask whether to run the cross-feature fork-vs-upstream audit now or postpone, and record the answer in the ledger.
