@@ -785,14 +785,17 @@ export const make = Effect.gen(function* () {
   const pass = Effect.fnUntraced(function* (changed: string | undefined) {
     held = [];
     const threads = yield* projections.getThreadsWithPullRequests();
-    const targets = threads.flatMap((thread) =>
-      visibleThreadPullRequests(thread.pullRequests ?? []).flatMap((link) =>
-        link.watch === undefined ||
-        (changed !== undefined && threadPullRequestKeyOf(link) !== changed)
-          ? []
-          : [{ thread, link, watch: link.watch }],
-      ),
-    );
+    const targets = threads.flatMap((thread) => {
+      // Duplicate links to one pull request fold when its watch records, so one watch speaks.
+      const seen = new Set<string>();
+      return visibleThreadPullRequests(thread.pullRequests ?? []).flatMap((link) => {
+        const key = threadPullRequestKeyOf(link);
+        if (link.watch === undefined || (changed !== undefined && key !== changed)) return [];
+        if (seen.has(key)) return [];
+        seen.add(key);
+        return [{ thread, link, watch: link.watch }];
+      });
+    });
     if (changed === undefined) {
       const present = new Set(targets.map(lifeKey));
       yield* Effect.forEach(

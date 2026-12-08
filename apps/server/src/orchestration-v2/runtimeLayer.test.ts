@@ -374,7 +374,7 @@ const layerTest = Layer.mergeAll(
 ).pipe(
   Layer.provide(McpSessionRegistryTestkit.layer),
   Layer.provide(McpProviderSessions.layer),
-  Layer.provide(SqlitePersistence.layerMemory),
+  Layer.provideMerge(SqlitePersistence.layerMemory),
   Layer.provide(layerCheckpointStoreTest),
   Layer.provide(layerServerConfig),
   Layer.provide(ServerSettings.layerTest()),
@@ -4977,6 +4977,107 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         ["#15: merged, stopped watching"],
       );
       assert.include(wakes[0]!.text, "merged into main by juliusmarminge as 3b2f958");
+    }),
+  );
+
+  it.effect("wakes once when a pull request watched under two link forms merges", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const maintenance = yield* ProjectionReplay.ProjectionReplay;
+      const sql = yield* SqlClient.SqlClient;
+      const threadId = ThreadId.make("runtime-pull-request-watch-duplicate-merged");
+      const projectId = ProjectId.make("pr-watch-duplicate-merged-project");
+      yield* seedProject({
+        projectId,
+        title: "Watch merged",
+        workspaceRoot: "/workspace/watch-duplicate-merged",
+        defaultModelSelection: null,
+        createdAt: "2026-10-01T00:00:00.000Z",
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make("pr-watch-duplicate-merged-create"),
+        threadId,
+        projectId,
+        title: "Watch merged",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.pull-request.watch",
+        commandId: CommandId.make("pr-watch-duplicate-merged-start"),
+        threadId,
+        host: "github.com",
+        repository: "pingdotgg/t3code",
+        number: 16,
+        watching: true,
+        link: { url: "https://github.com/pingdotgg/t3code/pull/16", source: "agent" },
+      });
+      // A link stored before upstream normalized keys names the same pull request with its own watch.
+      const [row] = yield* sql<{ payload_json: string }>`
+        SELECT payload_json FROM orchestration_events
+        WHERE command_id = ${"pr-watch-duplicate-merged-start"}
+      `;
+      const payload = JSON.parse(row!.payload_json);
+      const watched = payload.pullRequests[0];
+      payload.pullRequests.unshift({
+        ...watched,
+        repository: "PingDotGG/T3Code",
+        url: "https://github.com/PingDotGG/T3Code/pull/16",
+        watch: { ...watched.watch, startedAt: "2026-09-30T00:00:00.000Z" },
+      });
+      yield* sql`
+        UPDATE orchestration_events SET payload_json = ${JSON.stringify(payload)}
+        WHERE command_id = ${"pr-watch-duplicate-merged-start"}
+      `;
+      assert.isTrue((yield* maintenance.rebuild).valid);
+      const reactor = yield* PullRequestWatchReactor.make.pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            NodeServices.layer,
+            NodeCrypto.layer,
+            Layer.mock(PullRequestService.PullRequestService)({
+              detail: () =>
+                Effect.succeed({
+                  ...watchedPullRequestDetail({
+                    projectId,
+                    number: 16,
+                    at: "2026-10-02T12:00:00.000Z",
+                  }),
+                  state: "merged" as const,
+                  mergedAt: "2026-10-02T12:00:00.000Z",
+                  mergeCommitSha: "3b2f958603a51d8c42c4ede02eee7b8cb310b2d9",
+                  mergedBy: { login: "juliusmarminge", name: null, avatarUrl: null },
+                }),
+              activity: () =>
+                Effect.succeed({
+                  comments: [],
+                  commentCount: 0,
+                  commentsTruncated: false,
+                  reviewThreads: [],
+                  commits: [],
+                }),
+            }),
+          ),
+        ),
+      );
+      yield* reactor.sweep;
+
+      const links = (yield* orchestrator.getThreadShell(threadId))?.pullRequests ?? [];
+      assert.equal(links.length, 1);
+      assert.isUndefined(links[0]?.watch);
+      const wakes = (yield* orchestrator.getThreadRecords(threadId, ["messages"])).messages.filter(
+        (message) => message.notification != null,
+      );
+      assert.deepEqual(
+        wakes.map((message) => message.notification?.summary),
+        ["#16: merged, stopped watching"],
+      );
     }),
   );
 
@@ -12833,6 +12934,74 @@ it.layer(Layer.fresh(layerSharedApplicationDataPlaneTest))("PR link events", (it
         (yield* orchestrator.getThreadShell(threadId))?.pullRequests,
         after?.pullRequests,
       );
+    }),
+  );
+
+  it.effect("ends a watch held by the later of two links to one pull request", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const maintenance = yield* ProjectionReplay.ProjectionReplay;
+      const sql = yield* SqlClient.SqlClient;
+      const threadId = ThreadId.make("duplicate-pr-watch");
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make("duplicate-pr-create"),
+        threadId,
+        projectId: ProjectId.make("duplicate-pr-project"),
+        title: "Duplicate PR links",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+      });
+      const key = { host: "github.com", repository: "pingdotgg/t3code", number: 7 };
+      yield* orchestrator.dispatch({
+        type: "thread.pull-request.watch",
+        commandId: CommandId.make("duplicate-pr-watch"),
+        threadId,
+        ...key,
+        watching: true,
+        link: { url: "https://github.com/pingdotgg/t3code/pull/7", source: "agent" },
+      });
+      // A link stored before upstream normalized keys names the same pull request first.
+      const [row] = yield* sql<{ payload_json: string }>`
+        SELECT payload_json FROM orchestration_events WHERE command_id = ${"duplicate-pr-watch"}
+      `;
+      const payload = JSON.parse(row!.payload_json);
+      const { watch: _, ...watched } = payload.pullRequests[0];
+      payload.pullRequests.unshift({
+        ...watched,
+        repository: "PingDotGG/T3Code",
+        url: "https://github.com/PingDotGG/T3Code/pull/7",
+      });
+      yield* sql`
+        UPDATE orchestration_events SET payload_json = ${JSON.stringify(payload)}
+        WHERE command_id = ${"duplicate-pr-watch"}
+      `;
+      assert.isTrue((yield* maintenance.rebuild).valid);
+      const links = (yield* orchestrator.getThreadShell(threadId))?.pullRequests ?? [];
+      assert.equal(links.length, 2);
+      const started = links[1]?.watch;
+      assert.isDefined(started);
+      if (started === undefined) return;
+
+      yield* orchestrator.dispatch({
+        type: "thread.pull-request-watch.sync",
+        commandId: CommandId.make("duplicate-pr-merged"),
+        threadId,
+        ...key,
+        startedAt: started.startedAt,
+        watch: null,
+      });
+      const after = (yield* orchestrator.getThreadShell(threadId))?.pullRequests ?? [];
+      assert.equal(after.length, 1);
+      assert.isUndefined(after[0]?.watch);
+      assert.deepEqual(after[0]?.endedWatch, started);
+      assert.isTrue((yield* maintenance.rebuild).valid);
+      assert.deepEqual((yield* orchestrator.getThreadShell(threadId))?.pullRequests, after);
     }),
   );
 });

@@ -9,6 +9,7 @@
 ## Holds and PR watches
 
 - Every PR watch holds completion (`orchestrationV2PendingBackgroundWork.ts`) until `PullRequestWatchReactor`'s merge wake or upstream's wakeless end of a merge the agent made. Upstream's post-CI release is not adopted: `until` is recorded only, and the model-facing text says so. Adapt upstream tests that settle on merge or wait for Stop.
+- A watch sync matches the duplicate link whose watch has its `startedAt`, the watch commands fold duplicate links (`foldDuplicatesInto`), and `PullRequestWatchReactor` reads one watch per thread and pull request, so a merge ends a watch held under an older link form with one wake.
 - A Codex process exit ends its background commands at once.
 - Only explicit resume or a non-steering user send releases a held queue; upstream's `releaseUnattendedHolds` is not adopted. Upstream's early steers (`steerWhenReadyRunId`) count as steering: they never release a held queue, inherit a hold, or set queue-tail model inheritance.
 
