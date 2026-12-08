@@ -1000,10 +1000,29 @@ describe("bulk thread actions", () => {
         { kind: "background_task", taskId: "pull-request-watch:1", awaited: true } as never,
       ],
     });
-    state.shells = [queued, queuedToo, plain, watched];
-    expect(await useThreadListActions().archiveThreads([queued, queuedToo, plain, watched])).toBe(
-      2,
-    );
+    // The selection saw it idle, but its live row runs: running threads stay out.
+    const idleRow = makeThread({ id: ThreadId.make("running") });
+    const running = makeThread({
+      id: idleRow.id,
+      runtime: {
+        status: "running",
+        activeRunId: RunId.make("run-1"),
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        providerName: null,
+        lastError: null,
+        updatedAt: "2026-10-04T10:00:00.000Z",
+      },
+    });
+    state.shells = [queued, queuedToo, plain, watched, running];
+    state.failedAction = "scheduleArchive";
+    const archived = useThreadListActions().archiveThreads([
+      queued,
+      queuedToo,
+      plain,
+      watched,
+      idleRow,
+    ]);
+    await vi.waitFor(() => expect(state.requests).toHaveLength(2));
     expect(state.requests).toEqual([
       expect.objectContaining({ action: "archive", input: { threadId: plain.id } }),
       expect.objectContaining({
@@ -1011,16 +1030,20 @@ describe("bulk thread actions", () => {
         input: { threadId: watched.id, afterTurn: true },
       }),
     ]);
+    // Failures wait for the prompts, which an Android alert would replace.
     expect(state.dialogs).toHaveLength(1);
+    expect(state.alerts).toEqual([]);
 
-    state.requests = [];
+    // The second queue grew while the prompt was open: only that thread is asked again.
+    state.shells = [queued, { ...queuedToo, queuedMessageCount: 3 }, plain, watched, running];
     state.dialogs[0]!.onConfirm();
-    await vi.waitFor(() => expect(state.requests).toHaveLength(2));
-    expect(state.requests).toEqual([
+    expect(state.dialogs).toHaveLength(2);
+    state.dialogs[1]!.onCancel!();
+    expect(await archived).toBe(2);
+    expect(state.requests.slice(2)).toEqual([
       expect.objectContaining({ action: "archive", input: { threadId: queued.id } }),
-      expect.objectContaining({ action: "archive", input: { threadId: queuedToo.id } }),
     ]);
-    expect(state.dialogs).toHaveLength(1);
+    expect(state.alerts.at(-1)?.title).toBe("Could not archive 2 threads");
   });
 
   it("ignores concurrent bulk delete while confirmation or deletion is in flight", async () => {

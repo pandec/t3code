@@ -47,6 +47,7 @@ export function confirmQueuedMessageDiscard(input: {
 export function confirmBulkQueuedMessageDiscard(input: {
   readonly confirm: ReadonlyArray<BulkArchiveConfirmation<unknown>>;
   readonly onConfirm: () => void;
+  readonly onCancel: () => void;
 }): void {
   const count = input.confirm.length;
   let total = 0;
@@ -88,5 +89,6 @@ export function confirmBulkQueuedMessageDiscard(input: {
     confirmText: m(msg({ context: "verb, thread action" })`Archive`),
     destructive: true,
     onConfirm: input.onConfirm,
+    onCancel: input.onCancel,
   });
 }

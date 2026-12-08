@@ -10,7 +10,7 @@
 
 - Every PR watch holds completion (`orchestrationV2PendingBackgroundWork.ts`) until `PullRequestWatchReactor`'s merge wake or upstream's wakeless end of a merge the agent made. Upstream's post-CI release is not adopted: `until` is recorded only, and the model-facing text says so. Adapt upstream tests that settle on merge or wait for Stop.
 - A Codex process exit ends its background commands at once.
-- Mobile bulk archive splits threads with `planBulkArchive` like the single archive toggle: ready ones archive, held ones archive when done, a pending archive stays, and threads whose archive discards queued messages share one confirm. Route upstream edits of `archiveThreads` through it.
+- Mobile bulk archive splits threads with `planBulkArchive` like the single archive toggle: ready ones archive, held ones archive when done, running ones stay out, a pending archive stays, and threads whose archive discards queued messages share one confirm. Route upstream edits of `archiveThreads` through it.
 - Only explicit resume or a non-steering user send releases a held queue; upstream's `releaseUnattendedHolds` is not adopted. Upstream's early steers (`steerWhenReadyRunId`) count as steering: they never release a held queue, inherit a hold, or set queue-tail model inheritance.
 
 ## Runs and projections
