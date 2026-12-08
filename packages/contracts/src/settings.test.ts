@@ -442,48 +442,19 @@ describe("ClientSettings extras", () => {
 });
 
 describe("ServerSettings.voice", () => {
-  const unsetProfile = { provider: "openrouter", modelId: "", voiceId: "", instructions: "" };
-
-  it("defaults to an unset OpenRouter profile, so the server keeps its env/default resolution", () => {
-    expect(DEFAULT_SERVER_SETTINGS.voice).toEqual({
-      tts: unsetProfile,
-      agentReplyTts: null,
-      enableAgentVoiceReplies: true,
-    });
-    expect(decodeServerSettings({}).voice).toEqual({
-      tts: unsetProfile,
-      agentReplyTts: null,
-      enableAgentVoiceReplies: true,
-    });
+  it("has no reply voice until one is recorded with", () => {
+    expect(DEFAULT_SERVER_SETTINGS.voice).toEqual({ speech: null, enableAgentVoiceReplies: true });
   });
 
-  it("fills a partial profile and trims values in both the settings and the patch", () => {
+  it("still reads the fork's legacy profile, which seeds the reply voice", () => {
     expect(
-      decodeServerSettings({
-        voice: { tts: { provider: "elevenlabs", modelId: "  eleven_v3  " } },
-      }).voice,
+      decodeServerSettings({ voice: { tts: { provider: "elevenlabs", modelId: "eleven_v3" } } })
+        .voice,
     ).toEqual({
-      tts: { ...unsetProfile, provider: "elevenlabs", modelId: "eleven_v3" },
-      agentReplyTts: null,
+      speech: null,
+      tts: { provider: "elevenlabs", modelId: "eleven_v3" },
       enableAgentVoiceReplies: true,
     });
-    expect(
-      decodeServerSettings({ voice: { agentReplyTts: { voiceId: " Puck " } } }).voice.agentReplyTts,
-    ).toEqual({ ...unsetProfile, voiceId: "Puck" });
-    expect(decodeServerSettingsPatch({ voice: { tts: { voiceId: "  abc  " } } })).toEqual({
-      voice: { tts: { voiceId: "abc" } },
-    });
-    expect(decodeServerSettingsPatch({ voice: { agentReplyTts: null } })).toEqual({
-      voice: { agentReplyTts: null },
-    });
-  });
-
-  it("ignores the pre-OpenRouter model and voice keys", () => {
-    // The server folds these into the ElevenLabs profile on load; the schema
-    // itself must not reject a file that still carries them.
-    expect(
-      decodeServerSettings({ voice: { ttsModelId: "eleven_v3", ttsVoiceId: "abc" } }).voice.tts,
-    ).toEqual(unsetProfile);
   });
 
   it("round-trips the agent voice replies toggle through the patch", () => {

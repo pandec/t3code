@@ -33,7 +33,6 @@ import * as SecretRequests from "../../secrets/SecretRequests.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import * as AssetSigner from "../../assets/AssetSigner.ts";
 import * as LabsService from "../../labs/LabsService.ts";
-import * as TelegramService from "../../telegram/TelegramService.ts";
 import * as VcsStatusBroadcaster from "../../vcs/VcsStatusBroadcaster.ts";
 import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
 import * as ManagedProjectFolders from "../../project/ManagedProjectFolders.ts";
@@ -91,7 +90,6 @@ const StubServicesLive = Layer.mergeAll(
   Layer.mock(ProjectService.ProjectService)({}),
   Layer.mock(ProjectCloneTracker.ProjectCloneTracker)({}),
   ServerSettings.layerTest({}),
-  Layer.mock(TelegramService.TelegramService)({}),
   Layer.mock(LabsService.LabsService)({}),
   Layer.mock(GitWorkflowService.GitWorkflowService)({}),
   Layer.mock(ProjectSetupScriptRunner.ProjectSetupScriptRunner)({}),
@@ -228,7 +226,6 @@ it.effect("fork tools are listed on the islands their capabilities name", () =>
             "t3_project_actions_remove",
             "t3_thread_drain_status",
             "t3_thread_groups",
-            "telegram_send",
           ]),
         );
         expect(names.includes("voice_reply"), session.path).toBe(capabilities.has("voice"));

@@ -74,7 +74,6 @@ export const make = Effect.gen(function* () {
       role: message.role,
       isStreaming: message.streaming !== 0,
       text: message.text,
-      maxSourceChars: request.maxScriptChars,
     });
     if (sourceFailure !== null) {
       return yield* new MessageSpeechError({ reason: sourceFailure });

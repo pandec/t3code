@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 
+import { SpeechStyleInstructions, SpeechSynthesisProvider } from "./readAloud.ts";
 import {
   IsoDateTime,
   MessageId,
@@ -40,125 +41,22 @@ export const VoiceTranscriptionResult = Schema.Struct({
 export type VoiceTranscriptionResult = typeof VoiceTranscriptionResult.Type;
 
 /**
- * Which vendor synthesizes speech. ElevenLabs is keyed by the server's
- * `ELEVENLABS_API_KEY`; OpenRouter by an inference key kept in the server's
- * secret store, and covers every model its speech endpoint lists.
+ * The voice a server-made recording (message listening, agent voice replies) is
+ * synthesized with: a Read aloud choice from Settings → Voice. An empty model or voice
+ * means the provider's default.
  */
-export const TtsProvider = Schema.Literals(["elevenlabs", "openrouter"]);
-export type TtsProvider = typeof TtsProvider.Type;
-
-export const TTS_PROVIDER_LABELS: Record<TtsProvider, string> = {
-  elevenlabs: "ElevenLabs",
-  openrouter: "OpenRouter",
-};
+export const RecordingVoice = Schema.Struct({
+  provider: SpeechSynthesisProvider,
+  model: Schema.String.check(Schema.isMaxLength(160)),
+  voice: Schema.String.check(Schema.isMaxLength(160)),
+  language: Schema.String.check(Schema.isMinLength(2), Schema.isMaxLength(16)),
+  instructions: Schema.optionalKey(SpeechStyleInstructions),
+});
+export type RecordingVoice = typeof RecordingVoice.Type;
 
 /**
- * A fully resolved synthesis target, as the server uses it and as the test
- * dialog submits it. Settings hold a partial form of this whose empty fields
- * fall back to the server's defaults (see `TtsProfileSettings`).
- */
-export const TtsProfile = Schema.Struct({
-  provider: TtsProvider,
-  modelId: TrimmedNonEmptyString,
-  voiceId: TrimmedNonEmptyString,
-  /** Style direction for models that take one; ignored elsewhere. */
-  instructions: Schema.optionalKey(TrimmedNonEmptyString),
-});
-export type TtsProfile = typeof TtsProfile.Type;
-
-export const TtsCatalogVoice = Schema.Struct({
-  id: TrimmedNonEmptyString,
-  name: TrimmedNonEmptyString,
-  /** Free-form hint such as "pl · male" for ElevenLabs library voices. */
-  detail: Schema.optionalKey(TrimmedNonEmptyString),
-});
-export type TtsCatalogVoice = typeof TtsCatalogVoice.Type;
-
-export const TtsCatalogModel = Schema.Struct({
-  id: TrimmedNonEmptyString,
-  name: TrimmedNonEmptyString,
-  /**
-   * Voices this model accepts. Null means any voice in the catalog's shared
-   * `voices` list (ElevenLabs voices are account-wide, not per model).
-   */
-  voices: Schema.NullOr(Schema.Array(TtsCatalogVoice)),
-  /** Longest text one request accepts, when the vendor states it. */
-  maxInputChars: Schema.NullOr(NonNegativeInt),
-  /** List price per million input characters, when derivable. */
-  priceUsdPerMillionChars: Schema.NullOr(Schema.Number.check(Schema.isFinite())),
-  /** Additional per-million output audio token price (token-priced models). */
-  priceUsdPerMillionAudioTokens: Schema.NullOr(Schema.Number.check(Schema.isFinite())),
-  supportsInstructions: Schema.Boolean,
-});
-export type TtsCatalogModel = typeof TtsCatalogModel.Type;
-
-export const TtsCatalogInput = Schema.Struct({
-  provider: TtsProvider,
-});
-export type TtsCatalogInput = typeof TtsCatalogInput.Type;
-
-export const TtsCatalogResult = Schema.Struct({
-  provider: TtsProvider,
-  configured: Schema.Boolean,
-  models: Schema.Array(TtsCatalogModel),
-  /** Account-wide voices for providers whose models set `voices: null`. */
-  voices: Schema.Array(TtsCatalogVoice),
-  /** Why the catalog is empty or stale; safe to render verbatim. */
-  error: Schema.optional(Schema.String),
-});
-export type TtsCatalogResult = typeof TtsCatalogResult.Type;
-
-export const TtsStatusInput = Schema.Struct({});
-export type TtsStatusInput = typeof TtsStatusInput.Type;
-
-/**
- * What a profile with blank model and voice resolves to on this server: its
- * `*_TTS_MODEL` / `*_TTS_VOICE_ID` environment overrides, else the built-in
- * defaults. Clients display and test against these instead of guessing.
- */
-export const TtsProviderDefaults = Schema.Struct({
-  modelId: TrimmedNonEmptyString,
-  voiceId: TrimmedNonEmptyString,
-});
-export type TtsProviderDefaults = typeof TtsProviderDefaults.Type;
-
-export const TtsProviderStatus = Schema.Struct({
-  configured: Schema.Boolean,
-  defaults: TtsProviderDefaults,
-  /** Why a key could not be read; safe to render verbatim. */
-  error: Schema.optional(Schema.String),
-});
-export type TtsProviderStatus = typeof TtsProviderStatus.Type;
-
-export const TtsStatusResult = Schema.Struct({
-  elevenlabs: TtsProviderStatus,
-  openrouter: TtsProviderStatus,
-});
-export type TtsStatusResult = typeof TtsStatusResult.Type;
-
-export const TtsConfigureOpenRouterInput = Schema.Struct({
-  /** An OpenRouter inference key; empty removes the stored key. */
-  apiKey: Schema.String,
-});
-export type TtsConfigureOpenRouterInput = typeof TtsConfigureOpenRouterInput.Type;
-
-export const TtsConfigureOpenRouterResult = Schema.Struct({
-  configured: Schema.Boolean,
-});
-export type TtsConfigureOpenRouterResult = typeof TtsConfigureOpenRouterResult.Type;
-
-export const TTS_TEST_MAX_TEXT_CHARS = 2_000;
-
-export const TtsTestInput = Schema.Struct({
-  profile: TtsProfile,
-  text: TrimmedNonEmptyString.check(Schema.isMaxLength(TTS_TEST_MAX_TEXT_CHARS)),
-});
-export type TtsTestInput = typeof TtsTestInput.Type;
-
-/**
- * Container a synthesized recording is stored and served in. ElevenLabs and
- * most OpenRouter models return MP3; OpenRouter's Gemini route only serves
- * raw PCM, which the server wraps as WAV so every client plays it natively.
+ * Container a recording is stored and served in. New recordings are MP3; older ones from
+ * OpenRouter's Gemini route were stored as WAV.
  */
 export const SpeechAudioMimeType = Schema.Literals(["audio/mpeg", "audio/wav"]);
 export type SpeechAudioMimeType = typeof SpeechAudioMimeType.Type;
@@ -170,41 +68,6 @@ export type SpeechAudioMimeType = typeof SpeechAudioMimeType.Type;
  */
 export const speechAudioFileExtension = (mimeType: SpeechAudioMimeType): ".mp3" | ".wav" =>
   mimeType === "audio/wav" ? ".wav" : ".mp3";
-
-export const TtsSynthesisCost = Schema.Struct({
-  /** Billed amount in USD when the vendor reports it (OpenRouter). */
-  usd: Schema.NullOr(Schema.Number.check(Schema.isFinite())),
-  /** Characters the vendor billed for (ElevenLabs `character-cost`). */
-  billedCharacters: Schema.NullOr(NonNegativeInt),
-});
-export type TtsSynthesisCost = typeof TtsSynthesisCost.Type;
-
-export const TtsTestResult = Schema.Struct({
-  mimeType: SpeechAudioMimeType,
-  audioBase64: TrimmedNonEmptyString,
-  sizeBytes: NonNegativeInt,
-  characterCount: NonNegativeInt,
-  cost: TtsSynthesisCost,
-});
-export type TtsTestResult = typeof TtsTestResult.Type;
-
-export const TtsRpcErrorReason = Schema.Literals([
-  "unavailable",
-  "invalid_profile",
-  "provider_failed",
-  "provider_quota_exceeded",
-  "text_too_long",
-]);
-export type TtsRpcErrorReason = typeof TtsRpcErrorReason.Type;
-
-export class TtsRpcError extends Schema.TaggedError<TtsRpcError>()("TtsRpcError", {
-  reason: TtsRpcErrorReason,
-  detail: TrimmedNonEmptyString,
-}) {
-  override get message(): string {
-    return this.detail;
-  }
-}
 
 export const MESSAGE_SPEECH_MAX_SOURCE_CHARS = 40_000;
 export const MESSAGE_SPEECH_MAX_SCRIPT_CHARS = 40_000;
@@ -235,6 +98,8 @@ export type MessageSpeechFailureReason = typeof MessageSpeechFailureReason.Type;
 
 export const MessageSpeechSynthesisRequest = Schema.Struct({
   messageId: MessageId,
+  /** The requesting device's Read aloud voice; absent uses the environment's last one. */
+  voice: Schema.optionalKey(RecordingVoice),
 });
 export type MessageSpeechSynthesisRequest = typeof MessageSpeechSynthesisRequest.Type;
 

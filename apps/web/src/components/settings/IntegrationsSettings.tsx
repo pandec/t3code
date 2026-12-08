@@ -120,7 +120,6 @@ import { commitNumberFieldOnEnter } from "./commitNumberFieldOnEnter";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { BrowserImportWizard, type WizardTarget } from "./BrowserImportWizard";
 import { BrowserExtensionsSettings } from "./BrowserExtensionsSettings";
-import { TelegramIntegrationSettings } from "./TelegramSettings";
 import type { ImportOutcome } from "./browserImportWizard.logic";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
@@ -1722,7 +1721,6 @@ export function DevicesSettingsPanel() {
   return (
     <SettingsPageContainer>
       <DeviceIntegrationSettings />
-      <TelegramIntegrationSettings />
     </SettingsPageContainer>
   );
 }

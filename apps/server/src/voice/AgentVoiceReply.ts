@@ -28,13 +28,11 @@ import { resolveAttachmentRelativePath } from "../attachmentPaths.ts";
 import { createAttachmentId } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
 import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
-import { ServerSettingsService } from "../serverSettings.ts";
 import { type AgentSpeechRecording, MessageSpeech } from "./MessageSpeech.ts";
 import { appendSpeechAudio } from "./speechChunks.ts";
 import { estimateSpeechDurationMs } from "./speechDuration.ts";
-import { getTtsCharacterLimit, resolveAgentReplyTtsProfile } from "./ttsProfile.ts";
-import { TtsService } from "./TtsService.ts";
-import { speechFailureReasonFor, speechFileExtension } from "./ttsTypes.ts";
+import { RecordingSpeech, recordingVoiceIdentity } from "./RecordingSpeech.ts";
+import { speechFileExtension } from "./ttsTypes.ts";
 
 /** The run attempt a staged recording belongs to: the v2 counterpart of a provider turn. */
 interface RunAttemptOwner {
@@ -79,7 +77,7 @@ const NO_FINALIZATION: AgentVoiceReplyFinalization = {
 };
 
 export interface AgentVoiceReplyShape {
-  /** Whether the agent-reply profile's provider currently holds a key. Read per call. */
+  /** Whether the reply voice can synthesize here. Read per call. */
   readonly available: Effect.Effect<boolean>;
   /**
    * Synthesizes `script` and parks it for the thread's running attempt. A
@@ -118,11 +116,10 @@ export class AgentVoiceReply extends Context.Service<AgentVoiceReply, AgentVoice
 ) {}
 
 export const make = Effect.gen(function* () {
-  const tts = yield* TtsService;
+  const recordingSpeech = yield* RecordingSpeech;
   const fileSystem = yield* FileSystem.FileSystem;
   const sql = yield* SqlClient.SqlClient;
   const serverConfig = yield* ServerConfig.ServerConfig;
-  const serverSettings = yield* ServerSettingsService;
   const messageSpeech = yield* MessageSpeech;
   const projectionStore = yield* ProjectionStoreV2;
   const staged = yield* SynchronizedRef.make<StagingState>({
@@ -186,23 +183,17 @@ export const make = Effect.gen(function* () {
 
   const stage: AgentVoiceReplyShape["stage"] = Effect.fn("AgentVoiceReply.stage")(
     function* (input) {
-      const settings = yield* serverSettings.getSettings.pipe(
-        Effect.mapError(() => new AgentVoiceReplyError({ reason: "storage_failed" })),
-      );
-      const profile = resolveAgentReplyTtsProfile(settings.voice, tts.environmentDefaults);
-      if (!(yield* tts.isConfigured(profile.provider).pipe(Effect.orElseSucceed(() => false)))) {
+      const voice = yield* recordingSpeech.replyVoice;
+      if (voice === null || !(yield* recordingSpeech.usable(voice))) {
         return yield* new AgentVoiceReplyError({ reason: "unavailable" });
       }
-      // Vendor-qualified so a stored recording names where it came from.
-      const ttsModel = `${profile.provider}:${profile.modelId}`;
+      const { ttsModel, voiceId } = recordingVoiceIdentity(voice);
 
       const script = input.script.trim();
       if (script.length === 0) {
         return yield* new AgentVoiceReplyError({ reason: "empty_script" });
       }
-      if (
-        script.length > Math.min(AGENT_VOICE_REPLY_MAX_SCRIPT_CHARS, getTtsCharacterLimit(profile))
-      ) {
+      if (script.length > AGENT_VOICE_REPLY_MAX_SCRIPT_CHARS) {
         return yield* new AgentVoiceReplyError({ reason: "script_too_long" });
       }
 
@@ -210,13 +201,9 @@ export const make = Effect.gen(function* () {
       if (owner === null) {
         return yield* new AgentVoiceReplyError({ reason: "turn_unavailable" });
       }
-      const { bytes: audioBytes, mimeType } = yield* tts
-        .synthesize({ profile, text: script })
-        .pipe(
-          Effect.mapError(
-            (error) => new AgentVoiceReplyError({ reason: speechFailureReasonFor(error) }),
-          ),
-        );
+      const { bytes: audioBytes, mimeType } = yield* recordingSpeech
+        .synthesize(voice, script)
+        .pipe(Effect.mapError((error) => new AgentVoiceReplyError({ reason: error.reason })));
 
       // Synthesis is slow. If the run was steered, stopped or finished
       // meanwhile, this recording belongs to an attempt that will never
@@ -271,9 +258,7 @@ export const make = Effect.gen(function* () {
                 ? null
                 : yield* fileSystem.readFile(previousPath).pipe(Effect.orElseSucceed(() => null));
             const mergedBytes =
-              previousBytes !== null && previous.recording.mimeType === mimeType
-                ? appendSpeechAudio(previousBytes, audioBytes, mimeType)
-                : null;
+              previousBytes === null ? null : appendSpeechAudio(previousBytes, audioBytes);
             if (mergedBytes === null) {
               return yield* new AgentVoiceReplyError({ reason: "storage_failed" });
             }
@@ -283,7 +268,7 @@ export const make = Effect.gen(function* () {
               speechId: yield* storeAudio(mergedBytes),
               transcript,
               sizeBytes: mergedBytes.byteLength,
-              durationMs: estimateSpeechDurationMs(mergedBytes, mimeType),
+              durationMs: estimateSpeechDurationMs(mergedBytes),
             };
           } else {
             recording = {
@@ -291,8 +276,8 @@ export const make = Effect.gen(function* () {
               transcript: script,
               mimeType,
               sizeBytes: audioBytes.byteLength,
-              durationMs: estimateSpeechDurationMs(audioBytes, mimeType),
-              voiceId: profile.voiceId,
+              durationMs: estimateSpeechDurationMs(audioBytes),
+              voiceId,
               ttsModel,
               createdAt: DateTime.formatIso(yield* DateTime.now),
             };
@@ -455,13 +440,10 @@ export const make = Effect.gen(function* () {
     };
   });
 
-  const available = serverSettings.getSettings.pipe(
-    Effect.flatMap((settings) =>
-      tts.isConfigured(
-        resolveAgentReplyTtsProfile(settings.voice, tts.environmentDefaults).provider,
-      ),
+  const available = recordingSpeech.replyVoice.pipe(
+    Effect.flatMap((voice) =>
+      voice === null ? Effect.succeed(false) : recordingSpeech.usable(voice),
     ),
-    Effect.orElseSucceed(() => false),
   );
 
   return AgentVoiceReply.of({ available, stage, finalizeAttempt });

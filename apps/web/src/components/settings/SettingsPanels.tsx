@@ -741,13 +741,6 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.accentTintIntensityPercent !== DEFAULT_UNIFIED_SETTINGS.accentTintIntensityPercent
       ? ["Tint intensity"]
       : []),
-    ...(settings.voice.tts.provider !== DEFAULT_UNIFIED_SETTINGS.voice.tts.provider ||
-    settings.voice.tts.modelId !== "" ||
-    settings.voice.tts.voiceId !== "" ||
-    settings.voice.tts.instructions !== ""
-      ? ["Text-to-speech"]
-      : []),
-    ...(settings.voice.agentReplyTts !== null ? ["Separate voice for agent replies"] : []),
     ...(settings.confirmQuit !== DEFAULT_UNIFIED_SETTINGS.confirmQuit ? [gt`Quit shortcut`] : []),
     ...(isTextGenerationModelDirty ? [gt`Text generation model`] : []),
     ...(settings.threadTitleInstructions !== DEFAULT_UNIFIED_SETTINGS.threadTitleInstructions
@@ -888,15 +881,6 @@ export function useSettingsRestore(onRestored?: () => void) {
       accentTintsEnabled: DEFAULT_UNIFIED_SETTINGS.accentTintsEnabled,
       accentTintIntensityPercent: DEFAULT_UNIFIED_SETTINGS.accentTintIntensityPercent,
       confirmThreadUnpin: DEFAULT_UNIFIED_SETTINGS.confirmThreadUnpin,
-      voice: {
-        tts: {
-          provider: DEFAULT_UNIFIED_SETTINGS.voice.tts.provider,
-          modelId: "",
-          voiceId: "",
-          instructions: "",
-        },
-        agentReplyTts: null,
-      },
       confirmQuit: DEFAULT_UNIFIED_SETTINGS.confirmQuit,
       textGenerationModelSelection: DEFAULT_UNIFIED_SETTINGS.textGenerationModelSelection,
       threadTitleInstructions: DEFAULT_UNIFIED_SETTINGS.threadTitleInstructions,

@@ -124,12 +124,12 @@ import * as AgentMcpServers from "../src/mcp/AgentMcpServers.ts";
 import * as McpAppRequests from "../src/mcpApps/McpAppRequests.ts";
 import * as LabsService from "../src/labs/LabsService.ts";
 import { MessageSpeech } from "../src/voice/MessageSpeech.ts";
+import { RecordingSpeech } from "../src/voice/RecordingSpeech.ts";
 import * as ProviderInstanceHealth from "../src/provider/ProviderInstanceHealth.ts";
 import * as ProviderUsageRefresh from "../src/provider/ProviderUsageRefresh.ts";
 import * as RecentArchivedThreads from "../src/orchestration-v2/RecentArchivedThreads.ts";
 import * as SessionImportService from "../src/sessionImport/SessionImportService.ts";
 import * as ThreadArchiveScheduler from "../src/orchestration-v2/ThreadArchiveScheduler.ts";
-import { TtsService } from "../src/voice/TtsService.ts";
 import * as McpSignIn from "../src/mcpApps/McpSignIn.ts";
 import * as OtlpEndpointCheck from "../src/observability/OtlpEndpointCheck.ts";
 import * as CommandOutputHub from "../src/orchestration-v2/CommandOutputHub.ts";
@@ -1318,19 +1318,15 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         // Fork services the handler map requires.
         Layer.mock(LabsService.LabsService)({}),
         Layer.mock(MessageSpeech)({}),
+        Layer.mock(RecordingSpeech)({
+          available: () => Effect.succeed(false),
+          availabilityChanges: Stream.never,
+        }),
         Layer.mock(ProviderInstanceHealth.ProviderInstanceHealth)({}),
         Layer.mock(ProviderUsageRefresh.ProviderUsageRefresh)({}),
         Layer.mock(RecentArchivedThreads.RecentArchivedThreads)({}),
         Layer.mock(SessionImportService.SessionImportService)({}),
         Layer.mock(ThreadArchiveScheduler.ThreadArchiveScheduler)({}),
-        Layer.mock(TtsService)({
-          environmentDefaults: {
-            elevenlabs: { modelId: "unused", voiceId: "unused" },
-            openrouter: { modelId: "unused", voiceId: "unused" },
-          },
-          isConfigured: () => Effect.succeed(false),
-          configuredChanges: Stream.never,
-        }),
         Layer.succeed(BuiltInDrivers.SourceControlDrivers, []),
         Layer.mock(DocumentText.DocumentText)({}),
         Layer.mock(ServerSecretStore.ServerSecretStore)({}),

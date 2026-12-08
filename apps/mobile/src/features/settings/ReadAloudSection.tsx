@@ -297,6 +297,22 @@ export function ReadAloudSection() {
                 onPress={() => setSheet("voice")}
               />
             )}
+            {settings.provider === "openrouter" && (
+              <View className="gap-1 px-4 py-3">
+                <Text className="text-foreground">Style instructions</Text>
+                <TextInput
+                  accessibilityLabel="Read-aloud style instructions"
+                  placeholder="Say calmly and warmly"
+                  maxLength={1_000}
+                  className="rounded-lg border border-border-subtle px-3 py-2 text-foreground"
+                  defaultValue={settings.instructions ?? ""}
+                  onEndEditing={(event) => change({ instructions: event.nativeEvent.text.trim() })}
+                />
+                <Text textRole="footnote" className="text-foreground-muted">
+                  Google and OpenAI models follow it. Also used for message listening.
+                </Text>
+              </View>
+            )}
             <ListActionRow
               label={gt`Speed`}
               detail={gt`${{ speed: speedFormat.format(settings.speed) }}×`}

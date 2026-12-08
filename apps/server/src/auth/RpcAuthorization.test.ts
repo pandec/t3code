@@ -72,11 +72,7 @@ describe("RPC authorization scopes", () => {
   });
 
   it("configures vendor credentials under settings write scope", () => {
-    for (const method of [
-      WS_METHODS.openRouterCreditsConfigure,
-      WS_METHODS.ttsConfigureOpenRouter,
-      WS_METHODS.linearConfigure,
-    ]) {
+    for (const method of [WS_METHODS.openRouterCreditsConfigure, WS_METHODS.linearConfigure]) {
       expect(requiredScopeForRpcMethod(method)).toBe(AuthSettingsWriteScope);
     }
   });

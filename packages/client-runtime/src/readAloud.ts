@@ -3,6 +3,7 @@ import {
   speechSpeedAppliedByProvider,
   type EnvironmentId,
   type ReadAloudSettings,
+  type RecordingVoice,
   type SpeechSynthesisCatalog,
   type SpeechSynthesisLevel,
   type SpeechSynthesisTimings,
@@ -307,6 +308,7 @@ export function createEnvironmentReadAloud(options: {
           speed: settings.speed,
           language: settings.language,
           ...(from === undefined ? {} : { from }),
+          ...(settings.instructions?.trim() ? { instructions: settings.instructions.trim() } : {}),
         }),
         signal,
       );
@@ -699,4 +701,20 @@ export function createReadAloudController(
     },
   };
   return controller;
+}
+
+/**
+ * Fork: the device's Read aloud choice as the voice of a server-made recording. System voices
+ * and Off have none, so the environment uses the voice it last recorded with.
+ */
+export function readAloudRecordingVoice(settings: ReadAloudSettings): RecordingVoice | undefined {
+  if (settings.provider === "off" || settings.provider === "system") return undefined;
+  const instructions = settings.instructions?.trim();
+  return {
+    provider: settings.provider,
+    model: settings.model,
+    voice: settings.voice,
+    language: settings.language,
+    ...(instructions ? { instructions } : {}),
+  };
 }

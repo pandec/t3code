@@ -42,12 +42,6 @@ export const voiceHttpApiLayer = HttpApiBuilder.group(
       Effect.fn("environment.voice.synthesizeMessage")(function* (args) {
         yield* annotateEnvironmentRequest(args.endpoint.name);
         yield* requireEnvironmentScope(AuthOrchestrationOperateScope);
-        if (!(yield* messageSpeech.available)) {
-          return yield* failEnvironmentInternal(
-            "speech_unavailable",
-            new Error("Message speech synthesis is unavailable"),
-          );
-        }
         // Joins the message's server-owned listening job; disconnecting
         // abandons only this wait, never the job.
         return yield* messageSpeech.synthesize(args.payload).pipe(Effect.catch(failForSpeechError));

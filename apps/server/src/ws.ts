@@ -240,7 +240,7 @@ import * as ProviderUsageRefresh from "./provider/ProviderUsageRefresh.ts";
 import * as ProviderInstanceRegistry from "./provider/ProviderInstanceRegistry.ts";
 import { configureOpenRouterCredits, readOpenRouterCredits } from "./provider/openRouterCredits.ts";
 import { MessageSpeech } from "./voice/MessageSpeech.ts";
-import { TtsService } from "./voice/TtsService.ts";
+import { RecordingSpeech } from "./voice/RecordingSpeech.ts";
 import {
   configureLinear,
   createLinearComment,
@@ -2099,6 +2099,7 @@ type WsRpcServices =
   | ManagedProjectFolders.ManagedProjectFolders
   | McpAppRequests.McpAppRequests
   | MessageSpeech
+  | RecordingSpeech
   | NpmRelease.NpmRelease
   | OrchestrationEventStore.OrchestrationEventStore
   | Orchestrator.OrchestratorV2
@@ -2164,7 +2165,6 @@ type WsRpcServices =
   | ThreadWorktreeRestore
   | TraceDiagnostics.TraceDiagnostics
   | TriageService.TriageService
-  | TtsService
   | UsageLimitSources.UsageLimitSources
   | UsageService.UsageService
   | VcsProvisioningService.VcsProvisioningService
@@ -2341,8 +2341,8 @@ const makeWsRpcHandlers = (
       });
       const wsHttpClient = yield* HttpClient.HttpClient;
       const serverSecretStore = yield* ServerSecretStore.ServerSecretStore;
-      const ttsService = yield* TtsService;
       const messageSpeech = yield* MessageSpeech;
+      const recordingSpeech = yield* RecordingSpeech;
       const provideSecretHttpServices = <A, E>(
         effect: Effect.Effect<A, E, HttpClient.HttpClient | ServerSecretStore.ServerSecretStore>,
       ): Effect.Effect<A, E> =>
@@ -2752,12 +2752,8 @@ const makeWsRpcHandlers = (
             ),
           },
           settings,
-          speechToText: {
-            available:
-              ((yield* HostProcess.Environment).ELEVENLABS_API_KEY?.trim().length ?? 0) > 0,
-          },
           textToSpeech: {
-            available: yield* ttsService.isConfigured(settings.voice.tts.provider),
+            available: yield* recordingSpeech.available(settings),
             persistentJobs: true,
           },
           ...(serverSettings.managedPolicy === undefined
@@ -3605,11 +3601,6 @@ const makeWsRpcHandlers = (
             // result schema only reports the configured state.
             configureOpenRouterCredits(input.apiKey).pipe(Effect.orDie),
           ),
-        [WS_METHODS.ttsStatus]: (_input) => ttsService.status,
-        [WS_METHODS.ttsCatalog]: (input) => ttsService.catalog(input.provider),
-        [WS_METHODS.ttsConfigureOpenRouter]: (input) =>
-          ttsService.configureOpenRouter(input.apiKey),
-        [WS_METHODS.ttsTest]: (input) => ttsService.test(input),
         [WS_METHODS.voiceSubscribeMessageSpeech]: (input) =>
           messageSpeech.streamThread(input.threadId),
         [WS_METHODS.linearStatus]: (_input) => provideSecretHttpServices(readLinearStatus),
@@ -4861,26 +4852,25 @@ const makeWsRpcHandlers = (
                   : Stream.empty;
               const settingsUpdates = settingsChanges.pipe(
                 Stream.mapEffect((settings) =>
-                  ttsService.isConfigured(settings.voice.tts.provider).pipe(
+                  recordingSpeech.available(settings).pipe(
                     Effect.map((available) => ({
-                      settings: ServerSettings.redactServerSettingsForClient(
-                        settings,
-                        settingsClient,
-                      ),
-                      textToSpeech: { available, persistentJobs: true },
+                      version: 1 as const,
+                      type: "settingsUpdated" as const,
+                      payload: {
+                        settings: ServerSettings.redactServerSettingsForClient(
+                          settings,
+                          settingsClient,
+                        ),
+                        textToSpeech: { available, persistentJobs: true },
+                      },
                     })),
                   ),
                 ),
-                Stream.map((payload) => ({
-                  version: 1 as const,
-                  type: "settingsUpdated" as const,
-                  payload,
-                })),
               );
-              // A speech key stored or removed at runtime flips
-              // `textToSpeech.available` without a settings change, so it needs
-              // a fresh snapshot rather than a settingsUpdated event.
-              const speechAvailabilityUpdates = ttsService.configuredChanges.pipe(
+
+              // A local speech model installed or removed can flip `textToSpeech.available`
+              // without a settings change, so it needs a fresh snapshot.
+              const speechAvailabilityUpdates = recordingSpeech.availabilityChanges.pipe(
                 Stream.mapEffect(() =>
                   loadServerConfig({
                     usageLimitsCommand,

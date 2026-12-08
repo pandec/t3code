@@ -903,6 +903,23 @@ export function ReadAloudSettingsSection() {
               }
             />
           )}
+          {settings.provider === "openrouter" && (
+            <SettingsRow
+              title="Style instructions"
+              description="Fork: how the voice should sound, such as “Say calmly and warmly”. Google and OpenAI models follow it; others ignore it. Also used for message listening."
+              control={
+                <div className="w-64 max-w-full">
+                  <Input
+                    aria-label="Read-aloud style instructions"
+                    placeholder="No style instructions"
+                    maxLength={1_000}
+                    value={settings.instructions ?? ""}
+                    onChange={(event) => change({ instructions: event.target.value })}
+                  />
+                </div>
+              }
+            />
+          )}
           <SettingsRow
             title={gt`Speed`}
             description={gt`Playback speed.`}

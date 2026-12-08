@@ -5,6 +5,7 @@ import {
   rememberMessageSpeech,
   subscribeMessageArtifactSession,
 } from "@t3tools/client-runtime/state/messageArtifacts";
+import { readAloudRecordingVoice } from "@t3tools/client-runtime/read-aloud";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   AuthOrchestrationOperateScope,
@@ -46,6 +47,7 @@ import {
   messageSpeechThread,
   synthesizeMessageSpeech,
 } from "../../state/voice";
+import { useReadAloudSettings } from "../read-aloud/useReadAloudSettings";
 import { listeningPlayerChrome } from "./listeningPlayerChrome";
 
 export interface AssistantMessageSpeechState {
@@ -77,6 +79,7 @@ export function useAssistantMessageSpeech(input: {
 }): AssistantMessageSpeechState {
   const { environmentId, messageId, text, threadId } = input;
   const synthesize = useAtomCommand(synthesizeMessageSpeech, { reportFailure: false });
+  const readAloud = useReadAloudSettings();
   // Creating a recording operates the environment; playing an existing one does not.
   const canCreate =
     useEnvironmentScope(environmentId, AuthOrchestrationOperateScope) && input.available;
@@ -112,7 +115,8 @@ export function useAssistantMessageSpeech(input: {
     if (requesting) return;
     setRequesting(true);
     const endRequest = beginMessageArtifactRequest(environmentId, messageId);
-    void synthesize({ environmentId, input: { messageId } })
+    const voice = readAloudRecordingVoice(readAloud);
+    void synthesize({ environmentId, input: { messageId, ...(voice ? { voice } : {}) } })
       .then((result) => {
         if (result._tag === "Success") {
           rememberMessageSpeech(environmentId, text, result.value);
@@ -129,7 +133,7 @@ export function useAssistantMessageSpeech(input: {
         setRequesting(false);
         endRequest();
       });
-  }, [environmentId, messageId, requesting, synthesize, text]);
+  }, [environmentId, messageId, readAloud, requesting, synthesize, text]);
 
   const toggle = useCallback(() => {
     if (speech !== null) {

@@ -269,16 +269,12 @@ import { makePersistedServerRuntimeState } from "./serverRuntimeState.ts";
 import { closeNonPrivateNetworkConnections, loopbackUrlHostForAddress } from "./startupAccess.ts";
 import * as OrchestrationHttp from "./orchestration-v2/http.ts";
 import * as ProjectHttp from "./project/http.ts";
-import * as VoiceTranscription from "./voice/VoiceTranscription.ts";
-import * as TtsService from "./voice/TtsService.ts";
+import * as RecordingSpeech from "./voice/RecordingSpeech.ts";
 import { voiceHttpApiLayer } from "./voice/http.ts";
 import * as MessageSummary from "./messageArtifacts/MessageSummary.ts";
 import * as MessageSpeechScript from "./messageArtifacts/MessageSpeechScript.ts";
 import * as MessageSpeech from "./voice/MessageSpeech.ts";
 import * as AgentVoiceReply from "./voice/AgentVoiceReply.ts";
-import * as TelegramBotApi from "./telegram/TelegramBotApi.ts";
-import * as TelegramService from "./telegram/TelegramService.ts";
-import * as TelegramTopicStore from "./telegram/TelegramTopicStore.ts";
 import * as OrchestratorV2 from "./orchestration-v2/Orchestrator.ts";
 import { messageArtifactsHttpApiLayer } from "./messageArtifacts/http.ts";
 import * as NetService from "@t3tools/shared/Net";
@@ -332,10 +328,7 @@ const layerServerSettings = ServerSettings.layer.pipe(
 const layerNativeTelemetry = NativeTelemetryClient.layer.pipe(
   Layer.provide(ResourceMonitorBinary.layer),
 );
-const layerTts = TtsService.layer.pipe(Layer.provide(ServerSecretStore.layer));
 const layerDesktopTelemetryReceiver = DesktopTelemetryReceiver.layer.pipe(
-  Layer.provide(layerTts),
-  Layer.provide(VoiceTranscription.layer),
   Layer.provideMerge(layerServerSettings),
 );
 
@@ -812,17 +805,6 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   ),
   layerThreadPullRequestWorker,
   layerMessageSpeechPurge,
-  // Fork: the telegram_send MCP tool and the bot's long-polling loop.
-  TelegramService.layer.pipe(
-    Layer.provide(
-      Layer.mergeAll(
-        TelegramBotApi.layer,
-        TelegramTopicStore.layer,
-        VoiceTranscription.layer,
-        ProcessRunner.layer,
-      ),
-    ),
-  ),
   KeepAwake.layer,
   DelegatedTaskAnalytics.layer,
   Layer.effectDiscard(
@@ -885,8 +867,19 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     // One listening job registry for the HTTP request path and the WebSocket
     // state stream, so every client sees the same pending jobs.
     Layer.provideMerge(MessageSpeech.layer.pipe(Layer.provide(MessageSpeechScript.layer))),
-    // Share the speech client across listening, voice replies, and settings RPCs.
-    Layer.provideMerge(layerTts),
+    // Listening and voice replies synthesize through the Read aloud providers. The speech
+    // layers are the routes' instances, by layer memoization.
+    Layer.provideMerge(
+      RecordingSpeech.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            CloudSpeech.layer,
+            LocalSpeechSynthesis.layer.pipe(Layer.provide(SpeechModelStore.layer)),
+            ServerSecretStore.layer,
+          ),
+        ),
+      ),
+    ),
     Layer.provideMerge(SecretCheck.layer.pipe(Layer.provideMerge(SecretResolver.layer))),
     // Above the settings it writes when a theme is applied.
     Layer.provideMerge(EnvironmentTheme.layer),

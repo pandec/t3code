@@ -11,6 +11,7 @@ import {
   type MessageSpeechThreadState,
   type MessageSpeechThreadUpdate,
   type ModelSelection,
+  type RecordingVoice,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
@@ -41,22 +42,15 @@ import {
 import { readThreadSummaries } from "../messageArtifacts/threadSummaries.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 import { estimateSpeechDurationMs } from "./speechDuration.ts";
-import { getTtsCharacterLimit, resolveListeningTtsProfile } from "./ttsProfile.ts";
-import { TtsService } from "./TtsService.ts";
 import {
-  isSpeechAudioMimeType,
-  MP3_MIME_TYPE,
-  speechFailureReasonFor,
-  speechFileExtension,
-} from "./ttsTypes.ts";
+  RECORDING_MAX_SCRIPT_CHARS,
+  RecordingSpeech,
+  recordingVoiceIdentity,
+  recordingVoiceKey,
+} from "./RecordingSpeech.ts";
+import { isSpeechAudioMimeType, MP3_MIME_TYPE, speechFileExtension } from "./ttsTypes.ts";
 
 export { makeMessageArtifactLockCoordinator as makeMessageSpeechLockCoordinator };
-export {
-  DEFAULT_ELEVENLABS_TTS_MODEL,
-  DEFAULT_ELEVENLABS_TTS_VOICE_ID,
-  getTtsCharacterLimit,
-  resolveMessageSpeechVoiceSetting,
-} from "./ttsProfile.ts";
 
 const SPEECH_SCRIPT_RECIPE_VERSION = 2;
 
@@ -165,8 +159,6 @@ export interface AgentSpeechRecording {
 }
 
 export interface MessageSpeechShape {
-  /** Whether the listening profile's provider currently holds a key. Read per call. */
-  readonly available: Effect.Effect<boolean>;
   /**
    * Starts the message's listening job, or joins the one already running, and
    * waits for its recording. The job belongs to the server: a caller that
@@ -210,7 +202,8 @@ export class MessageSpeech extends Context.Service<MessageSpeech, MessageSpeechS
   "t3/voice/MessageSpeech",
 ) {}
 
-const MESSAGE_SPEECH_JOB_TIMEOUT = Duration.minutes(3);
+// Room for a longest script; clients wait 330 seconds, so the server still answers first.
+const MESSAGE_SPEECH_JOB_TIMEOUT = Duration.minutes(5);
 
 const storageError = () => new MessageSpeechError({ reason: "storage_failed" });
 
@@ -250,6 +243,8 @@ interface LineageThread {
 
 interface MessageSpeechJob {
   readonly threadId: string;
+  /** `recordingVoiceKey` of the voice it records with; only matching requests join it. */
+  readonly voiceKey: string;
   readonly done: Deferred.Deferred<MessageSpeechSynthesisResult, MessageSpeechError>;
 }
 
@@ -258,7 +253,7 @@ export const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const serverConfig = yield* ServerConfig.ServerConfig;
   const serverSettings = yield* ServerSettingsService;
-  const tts = yield* TtsService;
+  const recordingSpeech = yield* RecordingSpeech;
   const speechScripts = yield* MessageSpeechScript;
   // Jobs outlive the request that started them; they end with the server.
   const jobScope = yield* Scope.Scope;
@@ -310,19 +305,17 @@ export const make = Effect.gen(function* () {
       { discard: true },
     );
 
-  const runJob = Effect.fn("MessageSpeech.runJob")(function* (messageId: MessageId) {
+  const runJob = Effect.fn("MessageSpeech.runJob")(function* (
+    messageId: MessageId,
+    voice: RecordingVoice,
+  ) {
     const settings = yield* serverSettings.getSettings.pipe(
       Effect.mapError(() => new MessageSpeechError({ reason: "script_failed" })),
     );
-    const profile = resolveListeningTtsProfile(settings.voice, tts.environmentDefaults);
-    if (!(yield* tts.isConfigured(profile.provider))) {
+    if (!(yield* recordingSpeech.usable(voice))) {
       return yield* new MessageSpeechError({ reason: "unavailable" });
     }
-    // The vendor is part of the model so a cache hit for one provider's model
-    // id never serves another provider's audio.
-    const ttsModel = `${profile.provider}:${profile.modelId}`;
-    const voiceId = profile.voiceId;
-    const maxChars = getTtsCharacterLimit(profile);
+    const { ttsModel, voiceId } = recordingVoiceIdentity(voice);
 
     const source = yield* findMessageArtifactSource(sql, messageId).pipe(
       Effect.mapError(storageError),
@@ -334,7 +327,6 @@ export const make = Effect.gen(function* () {
       role: source.role,
       isStreaming: source.streaming !== 0,
       text: source.text,
-      maxSourceChars: maxChars,
     });
     if (sourceFailure !== null) {
       return yield* new MessageSpeechError({ reason: sourceFailure });
@@ -342,7 +334,7 @@ export const make = Effect.gen(function* () {
     const sourceTextHash = messageArtifactTextHash(source.text.trim());
     const scriptRecipeHash = messageSpeechRecipeHash({
       modelSelection: settings.textGenerationModelSelection,
-      instructions: profile.instructions,
+      instructions: voice.instructions,
     });
 
     const prior = yield* findSpeechRow(messageId);
@@ -374,20 +366,16 @@ export const make = Effect.gen(function* () {
 
     const script = yield* speechScripts.generate({
       messageId,
-      maxScriptChars: maxChars,
+      maxScriptChars: RECORDING_MAX_SCRIPT_CHARS,
       modelSelection: settings.textGenerationModelSelection,
-      instructions: profile.instructions,
+      instructions: voice.instructions,
     });
     if (script.sourceTextHash !== sourceTextHash) {
       return yield* new MessageSpeechError({ reason: "message_unavailable" });
     }
-    const synthesized = yield* tts
-      .synthesize({ profile, text: script.script })
-      .pipe(
-        Effect.mapError(
-          (error) => new MessageSpeechError({ reason: speechFailureReasonFor(error) }),
-        ),
-      );
+    const synthesized = yield* recordingSpeech
+      .synthesize(voice, script.script)
+      .pipe(Effect.mapError((error) => new MessageSpeechError({ reason: error.reason })));
 
     const speechId = createAttachmentId(source.threadId);
     const speechPath = speechId === null ? null : resolveSpeechPath(speechId, synthesized.mimeType);
@@ -406,7 +394,7 @@ export const make = Effect.gen(function* () {
       transcript: script.script,
       mimeType: synthesized.mimeType,
       sizeBytes: synthesized.bytes.byteLength,
-      durationMs: estimateSpeechDurationMs(synthesized.bytes, synthesized.mimeType),
+      durationMs: estimateSpeechDurationMs(synthesized.bytes),
       sourceTextHash,
       scriptRecipeHash,
       voiceId,
@@ -482,11 +470,12 @@ export const make = Effect.gen(function* () {
   const startJob = Effect.fn("MessageSpeech.startJob")(function* (
     messageId: MessageId,
     threadId: string,
+    voice: RecordingVoice,
   ) {
     const done = yield* Deferred.make<MessageSpeechSynthesisResult, MessageSpeechError>();
-    jobs.set(messageId, { threadId, done });
+    jobs.set(messageId, { threadId, voiceKey: recordingVoiceKey(voice), done });
     yield* publishChange(threadId, messageId);
-    yield* runJob(messageId).pipe(
+    yield* runJob(messageId, voice).pipe(
       Effect.timeoutOrElse({
         duration: MESSAGE_SPEECH_JOB_TIMEOUT,
         orElse: () => Effect.fail(new MessageSpeechError({ reason: "provider_failed" })),
@@ -523,8 +512,6 @@ export const make = Effect.gen(function* () {
   const synthesize = Effect.fn("MessageSpeech.synthesize")(function* (
     request: MessageSpeechSynthesisRequest,
   ) {
-    const running = jobs.get(request.messageId);
-    if (running !== undefined) return yield* Deferred.await(running.done);
     const source = yield* findMessageArtifactSource(sql, request.messageId).pipe(
       Effect.mapError(storageError),
     );
@@ -540,9 +527,24 @@ export const make = Effect.gen(function* () {
     if (sourceFailure !== null) {
       return yield* new MessageSpeechError({ reason: sourceFailure });
     }
-    const done =
-      jobs.get(request.messageId)?.done ?? (yield* startJob(request.messageId, source.threadId));
-    return yield* Deferred.await(done);
+    // The requester's voice becomes the reply voice even when it joins a running job.
+    if (request.voice !== undefined) yield* recordingSpeech.remember(request.voice);
+    const voice = request.voice ?? (yield* recordingSpeech.replyVoice);
+    if (voice === null) {
+      return yield* new MessageSpeechError({ reason: "unavailable" });
+    }
+    // A message holds one recording: join a job recording this voice, and let one recording
+    // another voice finish before starting over with this one.
+    const voiceKey = recordingVoiceKey(voice);
+    let running = jobs.get(request.messageId);
+    while (running !== undefined) {
+      if (running.voiceKey === voiceKey) return yield* Deferred.await(running.done);
+      yield* Deferred.await(running.done).pipe(Effect.exit);
+      // A finished job may still be listed until its cleanup runs; it is not waited on again.
+      const next = jobs.get(request.messageId);
+      running = next === running ? undefined : next;
+    }
+    return yield* Deferred.await(yield* startJob(request.messageId, source.threadId, voice));
   });
 
   /**
@@ -773,15 +775,6 @@ export const make = Effect.gen(function* () {
       }),
     );
 
-  const available = serverSettings.getSettings.pipe(
-    Effect.flatMap((settings) =>
-      tts.isConfigured(
-        resolveListeningTtsProfile(settings.voice, tts.environmentDefaults).provider,
-      ),
-    ),
-    Effect.orElseSucceed(() => false),
-  );
-
   const attachAgentRecording: MessageSpeechShape["attachAgentRecording"] = Effect.fn(
     "MessageSpeech.attachAgentRecording",
   )(function* ({ threadId, messageId, recording }) {
@@ -879,7 +872,6 @@ export const make = Effect.gen(function* () {
   }).pipe(Effect.mapError(storageError), Effect.withSpan("MessageSpeech.purgeDeletedThreads"));
 
   return MessageSpeech.of({
-    available,
     synthesize,
     streamThread,
     refreshThread: publishChange,

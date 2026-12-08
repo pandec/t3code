@@ -4,6 +4,7 @@ import {
   rememberMessageSpeech,
   subscribeMessageArtifactSession,
 } from "@t3tools/client-runtime/state/messageArtifacts";
+import { readAloudRecordingVoice } from "@t3tools/client-runtime/read-aloud";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   AuthOrchestrationOperateScope,
@@ -35,6 +36,7 @@ import {
 } from "react";
 
 import { useAssetUrlState, watchAssetUrl } from "../../assets/assetUrls";
+import { getClientSettings } from "../../hooks/useSettings";
 import {
   listeningPlayback,
   playListeningTrack,
@@ -114,7 +116,8 @@ export function useAssistantMessageSpeech(input: {
     if (requesting) return;
     setRequesting(true);
     const endRequest = beginMessageArtifactRequest(environmentId, messageId);
-    void synthesize({ environmentId, input: { messageId } })
+    const voice = readAloudRecordingVoice(getClientSettings().readAloud);
+    void synthesize({ environmentId, input: { messageId, ...(voice ? { voice } : {}) } })
       .then((result) => {
         if (result._tag === "Success") {
           rememberMessageSpeech(environmentId, text, result.value);

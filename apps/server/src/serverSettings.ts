@@ -192,7 +192,7 @@ export function redactServerSettingsForClient(
     : mapSettingsSecretValues(redacted, (value) =>
         isSecretReference(value) ? SECRET_REDACTED : value,
       );
-  const withProviders = redactMcpServerSecrets({
+  return redactMcpServerSecrets({
     ...shaped,
     observability: mapObservabilityUrls(shaped.observability, redactConfiguredUrl),
     secretProviders: withoutUnknownSecretProviderConfigs(shaped),
@@ -205,11 +205,6 @@ export function redactServerSettingsForClient(
           ),
         ),
   });
-  // fork: a pending Telegram link code lets whoever sends it to the bot become its
-  // owner, so clients only see that one is pending. It stays in settings.json.
-  return withProviders.telegram.linkCode.length > 0
-    ? { ...withProviders, telegram: { ...withProviders.telegram, linkCode: SECRET_REDACTED } }
-    : withProviders;
 }
 
 const mapObservabilityUrls = (
@@ -748,47 +743,6 @@ const HISTORY_RESTORED_DRIVERS: ReadonlySet<ProviderDriverKind> = new Set(
   ["cursor", "opencode"].map((driver) => ProviderDriverKind.make(driver)),
 );
 
-/**
- * The pre-OpenRouter voice settings named an ElevenLabs model and voice
- * directly. Fold them into the ElevenLabs profile so an install that chose
- * a voice keeps it (and keeps using ElevenLabs) after the upgrade; the
- * file converges on the next write.
- */
-const LegacyVoiceSettings = Schema.Struct({
-  voice: Schema.optionalKey(
-    Schema.Struct({
-      ttsModelId: Schema.optionalKey(Schema.String),
-      ttsVoiceId: Schema.optionalKey(Schema.String),
-      tts: Schema.optionalKey(Schema.Unknown),
-    }),
-  ),
-});
-const decodeLegacyVoiceSettingsJsonExit = Schema.decodeUnknownExit(
-  fromLenientJson(LegacyVoiceSettings),
-);
-
-function foldLegacyVoiceSettings(
-  settings: ServerSettings,
-  legacy: typeof LegacyVoiceSettings.Type,
-): ServerSettings {
-  // Any persisted file without the new profile shape predates OpenRouter.
-  // Preserve its previous ElevenLabs behavior even when both legacy override
-  // fields were empty and the built-in model and voice were in use.
-  if (legacy.voice?.tts !== undefined) {
-    return settings;
-  }
-  const modelId = legacy.voice?.ttsModelId?.trim() ?? "";
-  const voiceId = legacy.voice?.ttsVoiceId?.trim() ?? "";
-  const tts = settings.voice.tts;
-  return {
-    ...settings,
-    voice: {
-      ...settings.voice,
-      tts: { ...tts, provider: "elevenlabs", modelId, voiceId },
-    },
-  };
-}
-
 function migrateLegacyProviderSettings(
   settings: ServerSettings,
   legacyProviders: Readonly<Record<string, unknown>>,
@@ -909,15 +863,6 @@ const ATOMIC_SETTINGS_KEYS: ReadonlySet<string> = new Set([
     value === null ? [key] : [],
   ),
 ]);
-
-// The speech provider is always written: `foldLegacyVoiceSettings` treats a
-// file without `voice.tts` as pre-OpenRouter, so stripping the default provider
-// would refold a saved OpenRouter profile (or a fresh install) to ElevenLabs on
-// the next load.
-const persistedSettingsDefaults = (defaults: ServerSettings) => ({
-  ...defaults,
-  voice: { ...defaults.voice, tts: { ...defaults.voice.tts, provider: undefined } },
-});
 
 function stripDefaultServerSettings(current: unknown, defaults: unknown): unknown | undefined {
   if (Array.isArray(current) || Array.isArray(defaults)) {
@@ -1049,7 +994,6 @@ const make = Effect.gen(function* () {
       managedProviders.applyLimits(managed.applyLocks(settings)),
       managedProviders.isDriverAllowed,
     );
-  const persistedDefaults = persistedSettingsDefaults(managed.defaults);
   const writeSemaphore = yield* Semaphore.make(1);
   const cacheKey = "settings" as const;
   const changesPubSub = yield* PubSub.unbounded<ServerSettings>();
@@ -1092,7 +1036,7 @@ const make = Effect.gen(function* () {
 
   const writeSettingsAtomically = Effect.fnUntraced(
     function* (settings: ServerSettings) {
-      const stripped = stripDefaultServerSettings(settings, persistedDefaults) ?? {};
+      const stripped = stripDefaultServerSettings(settings, managed.defaults) ?? {};
       const sparseSettingsJson = yield* encodeServerSettingsJson(
         managed.keepStored === undefined
           ? stripped
@@ -1187,11 +1131,6 @@ const make = Effect.gen(function* () {
           issues: Cause.pretty(file.failure),
           cause: file.failure,
         });
-      } else {
-        const legacyVoice = decodeLegacyVoiceSettingsJsonExit(raw);
-        if (legacyVoice._tag === "Success") {
-          settings = foldLegacyVoiceSettings(settings, legacyVoice.value);
-        }
       }
     }
     // Settings saved by a server that kept the mode in `compactIdleThreads` move
@@ -1291,7 +1230,7 @@ const make = Effect.gen(function* () {
       ? yield* moveInlineSettingsSecrets(sourceControlMigration.settings)
       : folded;
     // Fork: while a legacy source control secret could not be copied, no rewrite may drop the
-    // retired keys it still lives under (e.g. after moving a Telegram token); the next load retries.
+    // retired keys it still lives under; the next load retries.
     const legacySourceControlPending =
       settingsFileTrusted &&
       !legacySecretsCopied &&
@@ -1414,16 +1353,8 @@ const make = Effect.gen(function* () {
     | { readonly kind: "remove"; readonly operation: "remove-secret" | "remove-stale-secret" }
   );
 
-  const persistSettingsSecrets = (current: ServerSettings, requested: ServerSettings) =>
+  const persistSettingsSecrets = (current: ServerSettings, next: ServerSettings) =>
     Effect.sync(() => {
-      // fork: the redacted link code echoed back by a client keeps the pending one.
-      const next =
-        requested.telegram.linkCode === SECRET_REDACTED
-          ? {
-              ...requested,
-              telegram: { ...requested.telegram, linkCode: current.telegram.linkCode },
-            }
-          : requested;
       // Only sensitive rows own a stored secret; a plain duplicate must not hide one from cleanup.
       const previous = new Map<string, SettingsSecret>();
       const inlineValues = new Map<string, string>();

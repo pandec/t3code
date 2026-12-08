@@ -159,7 +159,6 @@ const BASE_SERVER_CONFIG: ServerConfigType = {
     otlpMetricsEnabled: false,
     otlpLogsEnabled: false,
   },
-  speechToText: { available: false },
   textToSpeech: { available: false },
   settings: DEFAULT_SERVER_SETTINGS,
 };
