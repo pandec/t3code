@@ -11357,11 +11357,32 @@
   "f046283284b14165": "Opens environment settings",
   "c690eb4cecfe1ee0": "Show threads from every environment",
   "95777969dc4e701b": "Show threads from every project",
+  "5d5b9abe3b1d140e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Archiving discards ", ["count"], " queued message."],
+        "other": ["Archiving discards ", ["count"], " queued messages."]
+      }
+    ]
+  ],
+  "fc4a52d4a0b129af": "Threads that are still working archive when done.",
+  "524e6bb0a2ff997f": "A side chat still running a delegated task stays open and keeps its messages.",
+  "a2befd055350db25": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Archive ", ["count"], " thread with queued messages?"],
+        "other": ["Archive ", ["count"], " threads with queued messages?"]
+      }
+    ]
+  ],
   "c9490daa2b447b64": "Discard draft?",
   "002002033d8524aa": ["“", ["title"], "” will be removed."],
   "1abf6226cbbaa6cb": "Discard",
   "12a912f709be37d3": "The pending task could not be removed.",
-  "9b64b16b9dc100aa": "This thread has queued messages. Archive it on its own to review them.",
   "6a66deb361123960": "Posting comment",
   "75a44bdd14d5f8f2": "Comment",
   "77a81425efc4d055": "Comment audience",

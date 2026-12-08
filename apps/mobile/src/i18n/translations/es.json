@@ -11554,11 +11554,32 @@
   "f046283284b14165": "Abre los ajustes del entorno",
   "c690eb4cecfe1ee0": "Mostrar hilos de todos los entornos",
   "95777969dc4e701b": "Mostrar hilos de todos los proyectos",
+  "5d5b9abe3b1d140e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Al archivar se descarta ", ["count"], " mensaje en cola."],
+        "other": ["Al archivar se descartan ", ["count"], " mensajes en cola."]
+      }
+    ]
+  ],
+  "fc4a52d4a0b129af": "Los hilos que siguen trabajando se archivan al terminar.",
+  "524e6bb0a2ff997f": "Un chat lateral que aún ejecuta una tarea delegada sigue abierto y conserva sus mensajes.",
+  "a2befd055350db25": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["¿Archivar ", ["count"], " hilo con mensajes en cola?"],
+        "other": ["¿Archivar ", ["count"], " hilos con mensajes en cola?"]
+      }
+    ]
+  ],
   "c9490daa2b447b64": "¿Descartar borrador?",
   "002002033d8524aa": ["Se quitará «", ["title"], "»."],
   "1abf6226cbbaa6cb": "Descartar",
   "12a912f709be37d3": "No se pudo quitar la tarea pendiente.",
-  "9b64b16b9dc100aa": "This thread has queued messages. Archive it on its own to review them.",
   "6a66deb361123960": "Publicando comentario",
   "75a44bdd14d5f8f2": "Comentar",
   "77a81425efc4d055": "Visibilidad del comentario",

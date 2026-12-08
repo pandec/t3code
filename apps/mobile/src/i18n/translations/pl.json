@@ -12552,11 +12552,36 @@
   "f046283284b14165": "Otwiera ustawienia środowiska",
   "c690eb4cecfe1ee0": "Pokazuj wątki z każdego środowiska",
   "95777969dc4e701b": "Pokazuj wątki z każdego projektu",
+  "5d5b9abe3b1d140e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Archiwizacja odrzuci ", ["count"], " wiadomość w kolejce."],
+        "few": ["Archiwizacja odrzuci ", ["count"], " wiadomości w kolejce."],
+        "many": ["Archiwizacja odrzuci ", ["count"], " wiadomości w kolejce."],
+        "other": ["Archiwizacja odrzuci ", ["count"], " wiadomości w kolejce."]
+      }
+    ]
+  ],
+  "fc4a52d4a0b129af": "Wątki, które nadal pracują, zostaną zarchiwizowane po zakończeniu.",
+  "524e6bb0a2ff997f": "Czat boczny, który wciąż wykonuje delegowane zadanie, pozostaje otwarty i zachowuje swoje wiadomości.",
+  "a2befd055350db25": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Zarchiwizować ", ["count"], " wątek z wiadomościami w kolejce?"],
+        "few": ["Zarchiwizować ", ["count"], " wątki z wiadomościami w kolejce?"],
+        "many": ["Zarchiwizować ", ["count"], " wątków z wiadomościami w kolejce?"],
+        "other": ["Zarchiwizować ", ["count"], " wątku z wiadomościami w kolejce?"]
+      }
+    ]
+  ],
   "c9490daa2b447b64": "Odrzucić szkic?",
   "002002033d8524aa": ["“", ["title"], "” zostanie usunięty."],
   "1abf6226cbbaa6cb": "Odrzuć",
   "12a912f709be37d3": "Nie udało się usunąć oczekującego zadania.",
-  "9b64b16b9dc100aa": "This thread has queued messages. Archive it on its own to review them.",
   "6a66deb361123960": "Wysyłanie komentarza",
   "75a44bdd14d5f8f2": "Komentarz",
   "77a81425efc4d055": "Odbiorcy komentarza",

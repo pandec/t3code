@@ -9,6 +9,7 @@ import {
   archiveDiscardedQueuedMessages,
   discardExceedsConfirmed,
   canSnooze,
+  planBulkArchive,
   resolveArchiveToggleAction,
 } from "@t3tools/client-runtime/state/thread-settled";
 import { mergeThreadGroups, threadGroupId } from "@t3tools/shared/threadGroups";
@@ -63,7 +64,11 @@ import {
   threadDropLifecycle,
 } from "../threads/threadOrder";
 import { getThreadListV2OrderedSection, type ThreadListV2Scope } from "../threads/threadListV2";
-import { confirmQueuedMessageDiscard, threadCanArchive } from "./threadArchive";
+import {
+  confirmBulkQueuedMessageDiscard,
+  confirmQueuedMessageDiscard,
+  threadCanArchive,
+} from "./threadArchive";
 import { resolveThreadTitleRename } from "../threads/thread-title-rename";
 import { useForkConversation } from "../threads/useForkConversation";
 import { useStableCallback } from "../../lib/useStableCallback";
@@ -501,6 +506,9 @@ export function useThreadListActions(
   const executeAction = useThreadActionExecutor(handleCompleted);
   const forkThread = useForkConversation(options.onOpenForkedThread);
   const archiveMutation = useAtomCommand(threadEnvironment.archive, { reportFailure: false });
+  const scheduleArchiveMutation = useAtomCommand(threadEnvironment.scheduleArchive, {
+    reportFailure: false,
+  });
   const deleteMutation = useAtomCommand(threadEnvironment.delete, { reportFailure: false });
   const settleMutation = useAtomCommand(threadEnvironment.settle, { reportFailure: false });
   const unsettleMutation = useAtomCommand(threadEnvironment.unsettle, { reportFailure: false });
@@ -1872,37 +1880,34 @@ export function useThreadListActions(
     const threads = deduplicateLiveThreads(inputThreads);
     if (threads.length === 0) return 0;
     const failures: string[] = [];
-    const eligible: EnvironmentThreadShell[] = [];
-    for (const thread of threads) {
-      if (!hasThreadOperationPermission(thread)) {
-        failures.push(m(msg("This connection cannot change threads.")));
-        continue;
-      }
-      // Fork: bulk archive is immediate only; held work (a PR watch, a pending archive) goes
-      // through the single archive toggle, which schedules or cancels instead.
-      if (!threadCanArchive(thread.runtime) || resolveArchiveToggleAction(thread) !== "archive") {
-        failures.push(m(msg("This thread is working. Interrupt it first, then try again.")));
-        continue;
-      }
-      // Fork: discarding queued messages always confirms first, which only the single archive does.
-      if (
-        archiveDiscardedQueuedMessages(
-          thread,
-          appAtomRegistry.get(environmentThreadShells.threadShellsAtom),
-        ).total > 0
-      ) {
-        failures.push(
-          m(msg("This thread has queued messages. Archive it on its own to review them.")),
-        );
-        continue;
-      }
-      eligible.push(thread);
+    const permitted = threads.filter((thread) => {
+      if (hasThreadOperationPermission(thread)) return true;
+      failures.push(m(msg("This connection cannot change threads.")));
+      return false;
+    });
+    // Fork: each thread archives as its archive toggle does: now, or when done if held by work.
+    // Discarding queued messages confirms first, once for all such threads.
+    const plan = planBulkArchive(
+      permitted,
+      appAtomRegistry.get(environmentThreadShells.threadShellsAtom),
+    );
+    if (plan.confirm.length === 1) {
+      void archiveThread(plan.confirm[0]!.thread);
+    } else if (plan.confirm.length > 1) {
+      confirmBulkQueuedMessageDiscard({
+        confirm: plan.confirm,
+        onConfirm: () => {
+          for (const { thread, toggle, discarded } of plan.confirm) {
+            void archiveThread(liveThread(thread), { toggle, discarded });
+          }
+        },
+      });
     }
-    if (eligible.length > 0) selectionHaptic();
+    if (plan.archive.length + plan.schedule.length > 0) selectionHaptic();
     let succeededCount = 0;
     const refreshedEnvironments = new Set<EnvironmentThreadShell["environmentId"]>();
-    await Promise.all(
-      eligible.map(async (thread) => {
+    await Promise.all([
+      ...plan.archive.map(async (thread) => {
         const key = scopedThreadKey(thread.environmentId, thread.id);
         const result = await archiveMutation({
           environmentId: thread.environmentId,
@@ -1918,7 +1923,18 @@ export function useThreadListActions(
         refreshedEnvironments.add(thread.environmentId);
         succeededCount += 1;
       }),
-    );
+      ...plan.schedule.map(async (thread) => {
+        const result = await scheduleArchiveMutation({
+          environmentId: thread.environmentId,
+          input: { threadId: thread.id, afterTurn: true },
+        });
+        if (result._tag === "Failure") {
+          failures.push(causeErrorText(result.cause, ACTION_FAILURES["schedule-archive"]));
+          return;
+        }
+        succeededCount += 1;
+      }),
+    ]);
     for (const environmentId of refreshedEnvironments) {
       refreshArchivedThreadsForEnvironment(environmentId);
     }

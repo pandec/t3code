@@ -3,9 +3,14 @@ import {
   type ThreadRuntimeSummary,
 } from "@t3tools/client-runtime/state/models";
 
-import type { ArchiveQueuedMessageDiscard } from "@t3tools/client-runtime/state/thread-settled";
+import type {
+  ArchiveQueuedMessageDiscard,
+  BulkArchiveConfirmation,
+} from "@t3tools/client-runtime/state/thread-settled";
+import { msg, part, plural } from "gt-react-native";
 
 import * as Dialog from "../../components/ui/Dialog";
+import { m } from "../../i18n/messages";
 
 export function threadCanArchive(runtime: ThreadRuntimeSummary | null | undefined): boolean {
   return threadRuntimeCanArchive(runtime);
@@ -33,6 +38,54 @@ export function confirmQueuedMessageDiscard(input: {
         : " A side chat still running a delegated task stays open and keeps its messages."
     }`,
     confirmText: "Archive",
+    destructive: true,
+    onConfirm: input.onConfirm,
+  });
+}
+
+/** Fork: asks once before a bulk archive discards the queued messages of several threads. */
+export function confirmBulkQueuedMessageDiscard(input: {
+  readonly confirm: ReadonlyArray<BulkArchiveConfirmation<unknown>>;
+  readonly onConfirm: () => void;
+}): void {
+  const count = input.confirm.length;
+  let total = 0;
+  let inSideChats = 0;
+  for (const { discarded } of input.confirm) {
+    total += discarded.total;
+    inSideChats += discarded.inSideChats;
+  }
+  const notes = [
+    m(
+      msg`${plural(
+        { count: total },
+        {
+          one: part`Archiving discards ${{ count: total }} queued message.`,
+          other: part`Archiving discards ${{ count: total }} queued messages.`,
+        },
+      )}`,
+    ),
+  ];
+  if (input.confirm.some(({ toggle }) => toggle === "schedule")) {
+    notes.push(m(msg("Threads that are still working archive when done.")));
+  }
+  if (inSideChats > 0) {
+    notes.push(
+      m(msg("A side chat still running a delegated task stays open and keeps its messages.")),
+    );
+  }
+  Dialog.confirm({
+    title: m(
+      msg`${plural(
+        { count },
+        {
+          one: part`Archive ${{ count }} thread with queued messages?`,
+          other: part`Archive ${{ count }} threads with queued messages?`,
+        },
+      )}`,
+    ),
+    message: notes.join(" "),
+    confirmText: m(msg({ context: "verb, thread action" })`Archive`),
     destructive: true,
     onConfirm: input.onConfirm,
   });

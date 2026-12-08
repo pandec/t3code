@@ -989,22 +989,38 @@ describe("bulk thread actions", () => {
     expect(state.alerts.at(-1)?.title).toBe("Could not mark thread unread");
   });
 
-  it("bulk archive skips threads with queued messages or held work instead of archiving now", async () => {
+  it("bulk archive schedules held threads and confirms queued messages once", async () => {
     const queued = makeThread({ id: ThreadId.make("queued"), queuedMessageCount: 1 });
+    const queuedToo = makeThread({ id: ThreadId.make("queued-too"), queuedMessageCount: 2 });
     const plain = makeThread({ id: ThreadId.make("plain") });
-    // A PR watch holds completion: the single toggle would schedule, so bulk skips it.
+    // A PR watch holds completion, so it archives when done.
     const watched = makeThread({
       id: ThreadId.make("watched"),
       pendingBackgroundTasks: [
         { kind: "background_task", taskId: "pull-request-watch:1", awaited: true } as never,
       ],
     });
-    state.shells = [queued, plain, watched];
-    expect(await useThreadListActions().archiveThreads([queued, plain, watched])).toBe(1);
+    state.shells = [queued, queuedToo, plain, watched];
+    expect(await useThreadListActions().archiveThreads([queued, queuedToo, plain, watched])).toBe(
+      2,
+    );
     expect(state.requests).toEqual([
       expect.objectContaining({ action: "archive", input: { threadId: plain.id } }),
+      expect.objectContaining({
+        action: "scheduleArchive",
+        input: { threadId: watched.id, afterTurn: true },
+      }),
     ]);
-    expect(state.alerts.at(-1)?.title).toBe("Could not archive 2 threads");
+    expect(state.dialogs).toHaveLength(1);
+
+    state.requests = [];
+    state.dialogs[0]!.onConfirm();
+    await vi.waitFor(() => expect(state.requests).toHaveLength(2));
+    expect(state.requests).toEqual([
+      expect.objectContaining({ action: "archive", input: { threadId: queued.id } }),
+      expect.objectContaining({ action: "archive", input: { threadId: queuedToo.id } }),
+    ]);
+    expect(state.dialogs).toHaveLength(1);
   });
 
   it("ignores concurrent bulk delete while confirmation or deletion is in flight", async () => {

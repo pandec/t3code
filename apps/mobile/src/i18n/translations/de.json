@@ -11580,11 +11580,32 @@
   "f046283284b14165": "Öffnet die Umgebungseinstellungen",
   "c690eb4cecfe1ee0": "Threads aus allen Umgebungen anzeigen",
   "95777969dc4e701b": "Threads aus allen Projekten anzeigen",
+  "5d5b9abe3b1d140e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Beim Archivieren wird ", ["count"], " eingereihte Nachricht verworfen."],
+        "other": ["Beim Archivieren werden ", ["count"], " eingereihte Nachrichten verworfen."]
+      }
+    ]
+  ],
+  "fc4a52d4a0b129af": "Threads, die noch arbeiten, werden archiviert, sobald sie fertig sind.",
+  "524e6bb0a2ff997f": "Ein Nebenchat, der noch eine delegierte Aufgabe ausführt, bleibt offen und behält seine Nachrichten.",
+  "a2befd055350db25": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Thread mit eingereihten Nachrichten archivieren?"],
+        "other": [["count"], " Threads mit eingereihten Nachrichten archivieren?"]
+      }
+    ]
+  ],
   "c9490daa2b447b64": "Entwurf verwerfen?",
   "002002033d8524aa": ["„", ["title"], "“ wird entfernt."],
   "1abf6226cbbaa6cb": "Verwerfen",
   "12a912f709be37d3": "Die ausstehende Aufgabe konnte nicht entfernt werden.",
-  "9b64b16b9dc100aa": "This thread has queued messages. Archive it on its own to review them.",
   "6a66deb361123960": "Kommentar wird gepostet",
   "75a44bdd14d5f8f2": "Kommentieren",
   "77a81425efc4d055": "Sichtbarkeit des Kommentars",

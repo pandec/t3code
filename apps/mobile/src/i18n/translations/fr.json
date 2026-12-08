@@ -11604,11 +11604,32 @@
   "f046283284b14165": "Ouvre les paramètres de l’environnement",
   "c690eb4cecfe1ee0": "Afficher les fils de tous les environnements",
   "95777969dc4e701b": "Afficher les fils de tous les projets",
+  "5d5b9abe3b1d140e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["L’archivage supprime ", ["count"], " message en file d’attente."],
+        "other": ["L’archivage supprime ", ["count"], " messages en file d’attente."]
+      }
+    ]
+  ],
+  "fc4a52d4a0b129af": "Les fils encore en cours seront archivés une fois terminés.",
+  "524e6bb0a2ff997f": "Une discussion annexe qui exécute encore une tâche déléguée reste ouverte et garde ses messages.",
+  "a2befd055350db25": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Archiver ", ["count"], " fil avec des messages en file d’attente ?"],
+        "other": ["Archiver ", ["count"], " fils avec des messages en file d’attente ?"]
+      }
+    ]
+  ],
   "c9490daa2b447b64": "Supprimer le brouillon ?",
   "002002033d8524aa": ["« ", ["title"], " » sera supprimé."],
   "1abf6226cbbaa6cb": "Abandonner",
   "12a912f709be37d3": "La tâche en attente n’a pas pu être supprimée.",
-  "9b64b16b9dc100aa": "This thread has queued messages. Archive it on its own to review them.",
   "6a66deb361123960": "Publication du commentaire",
   "75a44bdd14d5f8f2": "Commenter",
   "77a81425efc4d055": "Visibilité du commentaire",
