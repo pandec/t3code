@@ -502,6 +502,11 @@ it.effect.each(["xai", "openrouter"] as const)(
           });
           yield* synthesize(provider, { ...request, voice: "" });
           expect(JSON.parse(String(upstream.mock.calls.at(-1)?.[1]?.body)).voice).toBe("reader");
+          // Fork: Google models take style instructions as a prefix of the input.
+          yield* synthesize(provider, { ...request, instructions: "Say calmly" });
+          expect(JSON.parse(String(upstream.mock.calls.at(-1)?.[1]?.body)).input).toBe(
+            `Say calmly: ${request.text}`,
+          );
           // Every model is asked for PCM, and its content type names the rate.
           for (const [contentType, expectedRate] of [
             ["audio/pcm", 24000],

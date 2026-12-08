@@ -8,14 +8,10 @@ import * as Ref from "effect/Ref";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  DEFAULT_ELEVENLABS_TTS_MODEL,
-  DEFAULT_ELEVENLABS_TTS_VOICE_ID,
-  getTtsCharacterLimit,
   isMessageSpeechCacheReusable,
   isMessageSpeechSourceEligible,
   makeMessageSpeechLockCoordinator,
   messageSpeechRecipeHash,
-  resolveMessageSpeechVoiceSetting,
 } from "./MessageSpeech.ts";
 
 describe("message speech locking", () => {
@@ -99,54 +95,6 @@ describe("message speech eligibility", () => {
         maxSourceChars: 5_000,
       }),
     ).toBe(false);
-  });
-});
-
-describe("TTS character limits", () => {
-  const elevenlabs = (modelId: string) => ({ provider: "elevenlabs" as const, modelId });
-
-  it("uses the documented ElevenLabs limit for each configurable model family", () => {
-    expect(getTtsCharacterLimit(elevenlabs("eleven_flash_v2_5"))).toBe(40_000);
-    expect(getTtsCharacterLimit(elevenlabs("eleven_flash_v2"))).toBe(30_000);
-    expect(getTtsCharacterLimit(elevenlabs("eleven_multilingual_v2"))).toBe(10_000);
-    expect(getTtsCharacterLimit(elevenlabs("eleven_v3"))).toBe(5_000);
-    expect(getTtsCharacterLimit(elevenlabs("future_model"))).toBe(5_000);
-  });
-
-  it("caps OpenRouter models at the smallest documented input window", () => {
-    expect(
-      getTtsCharacterLimit({
-        provider: "openrouter",
-        modelId: "google/gemini-3.1-flash-tts-preview",
-      }),
-    ).toBe(20_000);
-  });
-});
-
-describe("TTS model and voice resolution", () => {
-  it("prefers the server setting, then the environment, then the default", () => {
-    expect(resolveMessageSpeechVoiceSetting("eleven_v3", "eleven_turbo_v2", "fallback-model")).toBe(
-      "eleven_v3",
-    );
-    expect(resolveMessageSpeechVoiceSetting("", "eleven_turbo_v2", "fallback-model")).toBe(
-      "eleven_turbo_v2",
-    );
-    expect(resolveMessageSpeechVoiceSetting(undefined, "", DEFAULT_ELEVENLABS_TTS_MODEL)).toBe(
-      DEFAULT_ELEVENLABS_TTS_MODEL,
-    );
-    expect(resolveMessageSpeechVoiceSetting(null, "   ", DEFAULT_ELEVENLABS_TTS_VOICE_ID)).toBe(
-      DEFAULT_ELEVENLABS_TTS_VOICE_ID,
-    );
-  });
-
-  it("treats whitespace-only values as unset and trims the rest", () => {
-    expect(resolveMessageSpeechVoiceSetting("   ", "env-voice", "default-voice")).toBe("env-voice");
-    expect(resolveMessageSpeechVoiceSetting("  voice-a  ", "env-voice", "default-voice")).toBe(
-      "voice-a",
-    );
-    expect(resolveMessageSpeechVoiceSetting("", "  env-voice  ", "default-voice")).toBe(
-      "env-voice",
-    );
   });
 });
 

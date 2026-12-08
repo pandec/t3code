@@ -179,15 +179,17 @@ prepared on the environment, keep playing while you switch threads, and appear o
 device. **Summarize this response** shows a short text summary instead, without needing a speech
 provider.
 
-Listening needs a speech provider on the environment. On web and desktop, set it up in
-**Settings → Extras → Voice**: paste an OpenRouter key there, or set `ELEVENLABS_API_KEY` on the
-server for ElevenLabs. The same section picks the model and voice and lets you test them.
+Listening uses your **Read aloud** setup in **Settings → Voice**: the provider, model, voice, and
+saved key you chose there, on the environment that owns the thread. A hosted provider or a local
+model works; with **System voices** or **Off**, listening uses the voice the environment last
+recorded with. For OpenRouter you can add **Style instructions**, such as "Say calmly", which Google
+and OpenAI models follow in both Read aloud and listening.
 
-With a speech provider configured, agents can also answer with a voice reply when you ask to hear
-the answer. The recording appears as a player with the agent's final message. Turn **Agent voice
-replies** off, or give replies their own voice, in the same section. Changes to agent voice replies
-apply to agent sessions started afterwards; use **Restart agent session** to apply them to the
-current thread.
+Agents can also answer with a voice reply when you ask to hear the answer. The recording appears as
+a player with the agent's final message. Replies have no device to ask, so they use the Read aloud
+voice of the last listening request on that environment. Turn **Agent voice replies** off in
+**Settings → Extras**. Changes to agent voice replies apply to agent sessions started afterwards;
+use **Restart agent session** to apply them to the current thread.
 
 ## Queued messages
 

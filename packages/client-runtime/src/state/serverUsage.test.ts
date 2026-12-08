@@ -8,7 +8,6 @@ import {
   type ServerConfig,
   type ServerConfigStreamEvent,
   ServerSettings,
-  type TtsStatusResult,
   type UsageSource,
   type UsageSummary,
   type UsageSummaryInput,
@@ -91,21 +90,8 @@ const makeHarness = Effect.fn("ServerUsageTest.makeHarness")(function* (
   const events = yield* Queue.unbounded<ServerConfigStreamEvent>();
   let settings = DEFAULT_SERVER_SETTINGS;
   let requests = 0;
-  let ttsStatusRequests = 0;
-  let textToSpeech: ServerConfig["textToSpeech"] = { available: true };
   const inputs: UsageSummaryInput[] = [];
   const client = {
-    [WS_METHODS.ttsStatus]: () =>
-      Effect.sync(() => {
-        ttsStatusRequests += 1;
-        const defaults = { modelId: "model", voiceId: "voice" };
-        return {
-          // The request number rides along so a test can tell which fetch
-          // produced the value it is looking at.
-          elevenlabs: { configured: false, defaults, error: String(ttsStatusRequests) },
-          openrouter: { configured: textToSpeech.available, defaults },
-        } satisfies TtsStatusResult;
-      }),
     [WS_METHODS.serverRefreshUsageRates]: () => Effect.succeed(PRICING),
     [WS_METHODS.subscribeServerConfig]: () =>
       Stream.concat(
@@ -212,17 +198,12 @@ const makeHarness = Effect.fn("ServerUsageTest.makeHarness")(function* (
   );
   const updateSettings = Effect.fn("ServerUsageTest.updateSettings")(function* (
     next: ServerSettings,
-    nextTextToSpeech?: ServerConfig["textToSpeech"],
   ) {
     settings = next;
-    if (nextTextToSpeech !== undefined) textToSpeech = nextTextToSpeech;
     yield* Queue.offer(events, {
       version: 1,
       type: "settingsUpdated",
-      payload: {
-        settings,
-        ...(nextTextToSpeech === undefined ? {} : { textToSpeech: nextTextToSpeech }),
-      },
+      payload: { settings },
     });
     // An equal settings document keeps the previous object, so match on content.
     yield* AtomRegistry.toStream(registry, atoms.settingsValueAtom(TARGET.environmentId)).pipe(
@@ -234,29 +215,11 @@ const makeHarness = Effect.fn("ServerUsageTest.makeHarness")(function* (
     registry,
     atoms,
     requests: () => requests,
-    ttsStatusRequests: () => ttsStatusRequests,
     inputs: () => inputs,
     updateSettings,
     summary: (input = INPUT) => atoms.usageSummary({ environmentId: TARGET.environmentId, input }),
-    ttsStatus: () => atoms.ttsStatus({ environmentId: TARGET.environmentId, input: {} }),
   };
 });
-
-function waitForTtsStatus<E>(
-  registry: AtomRegistry.AtomRegistry,
-  atom: Atom.Atom<AsyncResult.AsyncResult<TtsStatusResult, E>>,
-  matches: (value: TtsStatusResult) => boolean,
-) {
-  return AtomRegistry.toStream(registry, atom).pipe(
-    Stream.filter(
-      (result) => AsyncResult.isSuccess(result) && !result.waiting && matches(result.value),
-    ),
-    Stream.runHead,
-    Effect.map((result) =>
-      Option.getOrThrow(Option.flatMap(result, (settled) => AsyncResult.value(settled))),
-    ),
-  );
-}
 
 function settledSummary<E>(
   registry: AtomRegistry.AtomRegistry,
@@ -335,35 +298,6 @@ it.effect("restarts a pending usage read after a price change", () =>
     expect(harness.requests()).toBe(2);
     unmount();
   }),
-);
-
-it.effect("refreshes speech status when availability flips, not on every settings update", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const harness = yield* makeHarness();
-      const status = harness.ttsStatus();
-      const unmount = harness.registry.mount(status);
-      yield* waitForTtsStatus(harness.registry, status, (value) => value.elevenlabs.error === "1");
-
-      // The fixture config carries no availability, so the first update is a change.
-      yield* harness.updateSettings({ ...DEFAULT_SERVER_SETTINGS }, { available: true });
-      yield* waitForTtsStatus(harness.registry, status, (value) => value.elevenlabs.error === "2");
-      // Same availability in a freshly built payload object: no refetch.
-      yield* harness.updateSettings(
-        { ...DEFAULT_SERVER_SETTINGS },
-        { available: true, persistentJobs: true },
-      );
-      yield* harness.updateSettings({ ...DEFAULT_SERVER_SETTINGS }, { available: false });
-      const settled = yield* waitForTtsStatus(
-        harness.registry,
-        status,
-        (value) => !value.openrouter.configured,
-      );
-      expect(settled.elevenlabs.error).toBe("3");
-      expect(harness.ttsStatusRequests()).toBe(3);
-      unmount();
-    }),
-  ),
 );
 
 it.effect("keeps the cached usage summary when the awaited refresh fails", () =>

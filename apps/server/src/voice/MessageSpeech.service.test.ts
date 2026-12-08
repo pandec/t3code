@@ -9,6 +9,7 @@ import {
   type MessageSpeechThreadUpdate,
   type OrchestrationV2ConversationMessage,
   ProviderInstanceId,
+  type RecordingVoice,
   RunId,
   ThreadId,
 } from "@t3tools/contracts";
@@ -36,8 +37,7 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { TextGeneration } from "../textGeneration/TextGeneration.ts";
 import { make } from "./MessageSpeech.ts";
-import { TtsService } from "./TtsService.ts";
-import { TtsError } from "./ttsTypes.ts";
+import { RecordingSpeech, RecordingSpeechError } from "./RecordingSpeech.ts";
 
 const model = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" };
 
@@ -50,11 +50,20 @@ const seed = (suffix: string, text: string) =>
     worktreePath: null,
   });
 
+const STORED_VOICE: RecordingVoice = {
+  provider: "openrouter",
+  model: "router",
+  voice: "voice",
+  language: "auto",
+};
+
 /** Builds the service over fake text generation and speech; `synthesize` controls the vendor. */
 const makeSpeech = Effect.fn("makeSpeech")(function* (
-  synthesize: (text: string) => Effect.Effect<Uint8Array, TtsError>,
+  synthesize: (text: string) => Effect.Effect<Uint8Array, RecordingSpeechError>,
 ) {
   const ttsCalls = yield* Ref.make(0);
+  const voices = yield* Ref.make<ReadonlyArray<RecordingVoice>>([]);
+  const replyVoice = yield* Ref.make<RecordingVoice | null>(STORED_VOICE);
   const textGeneration = TextGeneration.of({
     generateCommitMessage: () => Effect.die("unused"),
     generatePrContent: () => Effect.die("unused"),
@@ -68,33 +77,22 @@ const makeSpeech = Effect.fn("makeSpeech")(function* (
   const scripts = yield* MessageSpeechScript.make.pipe(
     Effect.provideService(TextGeneration, textGeneration),
   );
-  const tts = TtsService.of({
-    refreshEnvironment: Effect.void,
-    environmentDefaults: {
-      elevenlabs: { modelId: "eleven", voiceId: "voice" },
-      openrouter: { modelId: "router", voiceId: "voice" },
-    },
-    isConfigured: () => Effect.succeed(true),
-    configuredChanges: Stream.empty,
-    status: Effect.die("unused"),
-    catalog: () => Effect.die("unused"),
-    configureOpenRouter: () => Effect.die("unused"),
-    test: () => Effect.die("unused"),
-    synthesize: (input) =>
+  const recordingSpeech = RecordingSpeech.of({
+    replyVoice: Ref.get(replyVoice),
+    usable: () => Effect.succeed(true),
+    remember: (voice) => Ref.set(replyVoice, voice),
+    synthesize: (voice, text) =>
       Ref.update(ttsCalls, (count) => count + 1).pipe(
-        Effect.andThen(synthesize(input.text)),
-        Effect.map((bytes) => ({
-          bytes,
-          mimeType: "audio/mpeg" as const,
-          cost: { usd: null, billedCharacters: null },
-        })),
+        Effect.andThen(Ref.update(voices, (used) => [...used, voice])),
+        Effect.andThen(synthesize(text)),
+        Effect.map((bytes) => ({ bytes, mimeType: "audio/mpeg" as const })),
       ),
   });
   const service = yield* make.pipe(
     Effect.provideService(MessageSpeechScript.MessageSpeechScript, scripts),
-    Effect.provideService(TtsService, tts),
+    Effect.provideService(RecordingSpeech, recordingSpeech),
   );
-  return { service, ttsCalls };
+  return { service, ttsCalls, voices, replyVoice };
 });
 
 /** Collects a thread's listening updates as they stream, starting with the whole state. */
@@ -255,11 +253,47 @@ it.layer(TestLayer)("message listening", (it) => {
     }),
   );
 
+  it.effect("speaks with the requesting device's voice and keeps it for agent replies", () =>
+    Effect.gen(function* () {
+      const message = yield* seed("speech-device-voice", "Device answer.");
+      const { service, voices, replyVoice } = yield* makeSpeech((text) =>
+        Effect.succeed(new TextEncoder().encode(text)),
+      );
+      const deviceVoice: RecordingVoice = {
+        provider: "xai",
+        model: "grok-tts",
+        voice: "eve",
+        language: "en",
+      };
+
+      const result = yield* service.synthesize({ messageId: message.id, voice: deviceVoice });
+
+      assert.equal(result.origin, "user");
+      assert.deepEqual(yield* Ref.get(voices), [deviceVoice]);
+      assert.deepEqual(yield* Ref.get(replyVoice), deviceVoice);
+    }),
+  );
+
+  it.effect("is unavailable when neither the request nor the environment has a voice", () =>
+    Effect.gen(function* () {
+      const message = yield* seed("speech-no-voice", "Quiet answer.");
+      const { service, ttsCalls, replyVoice } = yield* makeSpeech((text) =>
+        Effect.succeed(new TextEncoder().encode(text)),
+      );
+      yield* Ref.set(replyVoice, null);
+
+      const failure = yield* Effect.flip(service.synthesize({ messageId: message.id }));
+
+      assert.equal(failure.reason, "unavailable");
+      assert.equal(yield* Ref.get(ttsCalls), 0);
+    }),
+  );
+
   it.effect("reports a typed failure and clears the pending state", () =>
     Effect.gen(function* () {
       const message = yield* seed("speech-quota", "Expensive answer.");
       const { service } = yield* makeSpeech(() =>
-        Effect.fail(new TtsError({ reason: "quota_exceeded", detail: "out of credits" })),
+        Effect.fail(new RecordingSpeechError({ reason: "provider_quota_exceeded" })),
       );
       const states = yield* watchThread(service.streamThread(message.threadId));
       yield* takeSnapshot(states);

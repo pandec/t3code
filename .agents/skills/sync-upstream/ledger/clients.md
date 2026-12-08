@@ -34,7 +34,8 @@ No watchpoint covers this area; the sync owner applies it while resolving confli
 - Fork message listening owns the `messageSpeech` HttpApi group, so upstream owns `voice`.
 - Fork speech scripts and summaries go through `TextGeneration`'s `generate(...)` router.
 - `useEnvironmentSpeechInput` pauses listening while recording (`setListeningRecordingActive`), and split-mounted composers bind the chord with `targetRef`.
-- Upstream's Read aloud and fork Message listening coexist on assistant rows with separate settings.
+- Upstream's Read aloud and fork Message listening coexist on assistant rows but share one speech setup: listening and voice replies synthesize through `CloudSpeech`/`LocalSpeechSynthesis` (`voice/RecordingSpeech.ts`) with the keys in `cloudSpeechCredentials`. Clients send their `readAloud` choice with each listening request (`readAloudRecordingVoice`); the server keeps the last one in `voice.speech` for voice replies.
+- Fork OpenRouter style instructions ride upstream's speech path: `instructions` on `ReadAloudSettings` and `SpeechSynthesisRequest`, applied in `CloudSpeech`'s OpenRouter request (`openRouterStyle`). Keep them when upstream edits that request or the Read aloud settings UI (web `ReadAloudSettingsSection`, mobile `ReadAloudSection`).
 
 ## Settings secrets
 

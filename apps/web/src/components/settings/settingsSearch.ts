@@ -1754,11 +1754,6 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/extras",
   },
   {
-    id: "extras-voice-listening",
-    title: "Voice & Listening",
-    to: "/settings/extras",
-  },
-  {
     id: "agent-voice-replies",
     title: "Agent voice replies",
     to: "/settings/extras",

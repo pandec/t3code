@@ -222,19 +222,7 @@ import {
   OpenRouterCreditsReadInput,
   OpenRouterCreditsResult,
 } from "./openRouterCredits.ts";
-import {
-  MessageSpeechThreadInput,
-  MessageSpeechThreadUpdate,
-  TtsCatalogInput,
-  TtsCatalogResult,
-  TtsConfigureOpenRouterInput,
-  TtsConfigureOpenRouterResult,
-  TtsRpcError,
-  TtsStatusInput,
-  TtsStatusResult,
-  TtsTestInput,
-  TtsTestResult,
-} from "./voice.ts";
+import { MessageSpeechThreadInput, MessageSpeechThreadUpdate } from "./voice.ts";
 import {
   LinearComment,
   LinearCommentsInput,
@@ -702,10 +690,6 @@ export const WS_METHODS = {
   providerUsageThreadAccount: "providerUsage.threadAccount",
   openRouterCreditsRead: "openRouterCredits.read",
   openRouterCreditsConfigure: "openRouterCredits.configure",
-  ttsStatus: "tts.status",
-  ttsCatalog: "tts.catalog",
-  ttsConfigureOpenRouter: "tts.configureOpenRouter",
-  ttsTest: "tts.test",
   voiceSubscribeMessageSpeech: "voice.subscribeMessageSpeech",
   linearStatus: "linear.status",
   linearConfigure: "linear.configure",
@@ -1286,32 +1270,6 @@ const WsOpenRouterCreditsConfigureRpc = Rpc.make(WS_METHODS.openRouterCreditsCon
   payload: OpenRouterCreditsConfigureInput,
   success: OpenRouterCreditsConfigureResult,
   error: EnvironmentAuthorizationError,
-});
-
-const TtsRpcErrors = Schema.Union([TtsRpcError, EnvironmentAuthorizationError]);
-
-const WsTtsStatusRpc = Rpc.make(WS_METHODS.ttsStatus, {
-  payload: TtsStatusInput,
-  success: TtsStatusResult,
-  error: EnvironmentAuthorizationError,
-});
-
-const WsTtsCatalogRpc = Rpc.make(WS_METHODS.ttsCatalog, {
-  payload: TtsCatalogInput,
-  success: TtsCatalogResult,
-  error: EnvironmentAuthorizationError,
-});
-
-const WsTtsConfigureOpenRouterRpc = Rpc.make(WS_METHODS.ttsConfigureOpenRouter, {
-  payload: TtsConfigureOpenRouterInput,
-  success: TtsConfigureOpenRouterResult,
-  error: TtsRpcErrors,
-});
-
-const WsTtsTestRpc = Rpc.make(WS_METHODS.ttsTest, {
-  payload: TtsTestInput,
-  success: TtsTestResult,
-  error: TtsRpcErrors,
 });
 
 /** A thread's listening recordings and pending requests: current state first, then every change. */
@@ -3003,10 +2961,6 @@ export const WsRpcGroup = RpcGroup.make(
   WsProviderUsageThreadAccountRpc,
   WsOpenRouterCreditsReadRpc,
   WsOpenRouterCreditsConfigureRpc,
-  WsTtsStatusRpc,
-  WsTtsCatalogRpc,
-  WsTtsConfigureOpenRouterRpc,
-  WsTtsTestRpc,
   WsVoiceSubscribeMessageSpeechRpc,
   WsLinearStatusRpc,
   WsLinearConfigureRpc,

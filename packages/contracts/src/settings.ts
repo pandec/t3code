@@ -75,7 +75,7 @@ import {
   SpeechPostProcessingPromptSettings,
 } from "./speech.ts";
 import { ThreadGroups } from "./threadGroups.ts";
-import { TtsProvider } from "./voice.ts";
+import { RecordingVoice } from "./voice.ts";
 import {
   DisabledSkills,
   DisabledSkillsProjectOverride,
@@ -1402,42 +1402,27 @@ export const ObservabilitySettings = Schema.Struct({
 });
 export type ObservabilitySettings = typeof ObservabilitySettings.Type;
 
-/**
- * One text-to-speech target as stored in settings. Empty strings mean
- * "unset": the server fills them from its environment variables and then its
- * built-in defaults (see `resolveTtsProfile` in `apps/server/src/voice/ttsProfile.ts`).
- */
-export const TtsProfileSettings = Schema.Struct({
-  provider: TtsProvider.pipe(Schema.withDecodingDefault(Effect.succeed("openrouter" as const))),
-  modelId: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
-  voiceId: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
-  instructions: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+/** A speech profile from fork releases before recordings used Settings → Voice. */
+const LegacyTtsProfileSettings = Schema.Struct({
+  provider: Schema.optionalKey(Schema.String),
+  modelId: Schema.optionalKey(Schema.String),
+  voiceId: Schema.optionalKey(Schema.String),
+  instructions: Schema.optionalKey(Schema.String),
 });
-export type TtsProfileSettings = typeof TtsProfileSettings.Type;
+export type LegacyTtsProfileSettings = typeof LegacyTtsProfileSettings.Type;
 
-export const TtsProfileSettingsPatch = Schema.Struct({
-  provider: Schema.optionalKey(TtsProvider),
-  modelId: Schema.optionalKey(TrimmedString),
-  voiceId: Schema.optionalKey(TrimmedString),
-  instructions: Schema.optionalKey(TrimmedString),
-});
-export type TtsProfileSettingsPatch = typeof TtsProfileSettingsPatch.Type;
-
-/**
- * Text-to-speech settings. `tts` is the profile used for message listening
- * and, unless `agentReplyTts` is set, for agent voice replies too. An
- * untouched install resolves to the server defaults, so behaviour only
- * changes once a field is filled in.
- */
+/** Server-made recordings: message listening and agent voice replies. */
 export const VoiceSettings = Schema.Struct({
-  tts: TtsProfileSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
-  /** Separate profile for agent voice replies; null inherits `tts`. */
-  agentReplyTts: Schema.NullOr(TtsProfileSettings).pipe(
-    Schema.withDecodingDefault(Effect.succeed(null)),
-  ),
+  /**
+   * The Read aloud voice of the last listening request here. Agent voice replies have no
+   * device to ask, so they use it.
+   */
+  speech: Schema.NullOr(RecordingVoice).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
+  // Superseded by `speech`; read only to seed it until the first listening request.
+  tts: Schema.optionalKey(LegacyTtsProfileSettings),
+  agentReplyTts: Schema.optionalKey(Schema.NullOr(LegacyTtsProfileSettings)),
   // Exposes the voice_reply MCP tool to agent sessions so they can answer
-  // with a staged recording. Only effective while a speech provider is
-  // configured; defaults to on so setting a key is enough.
+  // with a staged recording. Only effective while a speech voice is usable.
   enableAgentVoiceReplies: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
 });
 export type VoiceSettings = typeof VoiceSettings.Type;
@@ -2713,10 +2698,7 @@ export const ServerSettingsPatch = Schema.Struct({
   ),
   voice: Schema.optionalKey(
     Schema.Struct({
-      tts: Schema.optionalKey(TtsProfileSettingsPatch),
-      // A patch object merges into the existing override (or seeds one from
-      // defaults); null removes the override so agent replies inherit `tts`.
-      agentReplyTts: Schema.optionalKey(Schema.NullOr(TtsProfileSettingsPatch)),
+      speech: Schema.optionalKey(Schema.NullOr(RecordingVoice)),
       enableAgentVoiceReplies: Schema.optionalKey(Schema.Boolean),
     }),
   ),

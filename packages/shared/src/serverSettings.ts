@@ -237,17 +237,6 @@ function mergeModelSelectionOptionsById(input: {
   return [...merged.entries()].map(([id, value]) => ({ id, value }));
 }
 
-function mergeTtsProfilePatch(
-  current: ServerSettings["voice"]["tts"],
-  patch: NonNullable<NonNullable<ServerSettingsPatch["voice"]>["tts"]>,
-): ServerSettings["voice"]["tts"] {
-  const base =
-    patch.provider !== undefined && patch.provider !== current.provider
-      ? { ...current, modelId: "", voiceId: "" }
-      : current;
-  return deepMerge(base, patch);
-}
-
 function mergeSettingsEntries<Value>(
   current: Readonly<Record<string, Value>>,
   patch: Readonly<Record<string, Value | null>>,
@@ -521,30 +510,20 @@ export function applyServerSettingsPatch(
     };
   }
   const next = deepMerge(current, patchForMerge);
-  // Voice merges one field at a time, except the agent-reply override, whose
-  // `null` removes it. A partial override patch seeds the missing fields from
-  // the default profile; a provider change clears the old provider's ids.
+  // A stored voice replaces the legacy profiles, which only seeded it.
   const nextVoice =
     voicePatch === undefined
       ? current.voice
       : {
-          ...current.voice,
+          ...(voicePatch.speech === undefined
+            ? current.voice
+            : {
+                speech: voicePatch.speech,
+                enableAgentVoiceReplies: current.voice.enableAgentVoiceReplies,
+              }),
           ...(voicePatch.enableAgentVoiceReplies !== undefined
             ? { enableAgentVoiceReplies: voicePatch.enableAgentVoiceReplies }
             : {}),
-          tts:
-            voicePatch.tts === undefined
-              ? current.voice.tts
-              : mergeTtsProfilePatch(current.voice.tts, voicePatch.tts),
-          agentReplyTts:
-            voicePatch.agentReplyTts === undefined
-              ? current.voice.agentReplyTts
-              : voicePatch.agentReplyTts === null
-                ? null
-                : mergeTtsProfilePatch(
-                    current.voice.agentReplyTts ?? current.voice.tts,
-                    voicePatch.agentReplyTts,
-                  ),
         };
   const nextProjectAccentColors =
     patch.projectAccentColors === undefined

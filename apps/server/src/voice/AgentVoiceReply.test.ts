@@ -32,7 +32,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import { TextGeneration } from "../textGeneration/TextGeneration.ts";
 import * as AgentVoiceReply from "./AgentVoiceReply.ts";
 import * as MessageSpeech from "./MessageSpeech.ts";
-import { TtsService } from "./TtsService.ts";
+import { RecordingSpeech } from "./RecordingSpeech.ts";
 
 const model = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" };
 
@@ -198,34 +198,27 @@ const makeServices = Effect.fn("makeServices")(function* (
   const scripts = yield* MessageSpeechScript.make.pipe(
     Effect.provideService(TextGeneration, textGeneration),
   );
-  const tts = TtsService.of({
-    refreshEnvironment: Effect.void,
-    environmentDefaults: {
-      elevenlabs: { modelId: "eleven", voiceId: "voice" },
-      openrouter: { modelId: "router", voiceId: "voice" },
-    },
-    isConfigured: () => Effect.succeed(true),
-    configuredChanges: Stream.empty,
-    status: Effect.die("unused"),
-    catalog: () => Effect.die("unused"),
-    configureOpenRouter: () => Effect.die("unused"),
-    test: () => Effect.die("unused"),
-    synthesize: (input) =>
+  const recordingSpeech = RecordingSpeech.of({
+    replyVoice: Effect.succeed({
+      provider: "openrouter",
+      model: "router",
+      voice: "voice",
+      language: "auto",
+    }),
+    usable: () => Effect.succeed(true),
+    remember: () => Effect.void,
+    synthesize: (_voice, text) =>
       onSynthesize.pipe(
-        Effect.as({
-          bytes: new TextEncoder().encode(input.text),
-          mimeType: "audio/mpeg" as const,
-          cost: { usd: null, billedCharacters: null },
-        }),
+        Effect.as({ bytes: new TextEncoder().encode(text), mimeType: "audio/mpeg" as const }),
       ),
   });
   const speech = yield* MessageSpeech.make.pipe(
     Effect.provideService(MessageSpeechScript.MessageSpeechScript, scripts),
-    Effect.provideService(TtsService, tts),
+    Effect.provideService(RecordingSpeech, recordingSpeech),
   );
   const voice = yield* AgentVoiceReply.make.pipe(
     Effect.provideService(MessageSpeech.MessageSpeech, speech),
-    Effect.provideService(TtsService, tts),
+    Effect.provideService(RecordingSpeech, recordingSpeech),
   );
   return { speech, voice };
 });

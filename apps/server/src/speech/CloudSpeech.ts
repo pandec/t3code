@@ -206,6 +206,19 @@ export type SpeechSynthesisPart =
       readonly span: { readonly start: number; readonly end: number };
     };
 
+/**
+ * Fork: style instructions. OpenRouter passes them to OpenAI models as a provider option;
+ * Google's TTS models take them as a prefix of the input ("Say cheerfully: ..."). Others ignore them.
+ */
+function openRouterStyle(model: string, instructions: string | undefined) {
+  const text = instructions?.trim();
+  if (!text) return { options: {} };
+  if (model.startsWith("google/")) return { prompt: text, options: {} };
+  if (model.startsWith("openai/"))
+    return { options: { provider: { options: { openai: { instructions: text } } } } };
+  return { options: {} };
+}
+
 // gpt-4o-mini-tts accepts 2,000 tokens, which Chinese or Japanese reaches near 2,000 characters,
 // and OpenRouter's Seed Audio accepts 3,000 characters. Pieces stream back to back, so small is cheap.
 const CLOUD_SYNTHESIS_TEXT_LIMIT = 1000;
@@ -536,11 +549,13 @@ export const layer = Layer.effect(
             input.voice ||
             (yield* openRouterSpeechModels).models.find((model) => model.id === input.model)
               ?.voices[0];
+          const style = openRouterStyle(input.model, input.instructions);
           return HttpClientRequest.post("https://openrouter.ai/api/v1/audio/speech").pipe(
             HttpClientRequest.bodyJsonUnsafe({
-              input: input.text,
+              input: style.prompt ? `${style.prompt}: ${input.text}` : input.text,
               model: input.model,
               ...(voice ? { voice } : {}),
+              ...style.options,
               // Raw audio for every model, so the environment can time each word; the
               // response's content type names its rate.
               response_format: "pcm",

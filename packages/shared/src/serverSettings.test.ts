@@ -203,93 +203,27 @@ describe("serverSettings helpers", () => {
     expect(resolveProjectScripts(secondUpdate, firstProject)).toEqual([firstAction]);
   });
 
-  it("merges the voice profiles one field at a time", () => {
-    const tts = {
-      provider: "elevenlabs" as const,
-      modelId: "eleven_v3",
-      voiceId: "voice-a",
-      instructions: "",
-    };
+  it("replaces the reply voice and drops the legacy profiles it supersedes", () => {
+    const legacy = { provider: "openrouter", modelId: "google/gemini-3.1-flash-tts-preview" };
     const current = {
       ...DEFAULT_SERVER_SETTINGS,
-      voice: { tts, agentReplyTts: null, enableAgentVoiceReplies: true },
+      voice: { speech: null, tts: legacy, agentReplyTts: null, enableAgentVoiceReplies: true },
+    };
+    const speech = {
+      provider: "openrouter" as const,
+      model: "google/gemini-3.1-flash-tts-preview",
+      voice: "Kore",
+      language: "auto",
     };
 
-    // A patch touching one field leaves the others alone...
-    expect(
-      applyServerSettingsPatch(current, { voice: { tts: { voiceId: "voice-b" } } }).voice,
-    ).toEqual({
-      tts: { ...tts, voiceId: "voice-b" },
-      agentReplyTts: null,
-      enableAgentVoiceReplies: true,
-    });
-    // ...and an empty string clears a field back to "unset".
-    expect(applyServerSettingsPatch(current, { voice: { tts: { modelId: "" } } }).voice).toEqual({
-      tts: { ...tts, modelId: "" },
-      agentReplyTts: null,
-      enableAgentVoiceReplies: true,
-    });
     expect(
       applyServerSettingsPatch(current, { voice: { enableAgentVoiceReplies: false } }).voice,
-    ).toEqual({ tts, agentReplyTts: null, enableAgentVoiceReplies: false });
-    expect(applyServerSettingsPatch(current, {}).voice).toEqual(current.voice);
-  });
-
-  it("seeds, patches, and removes the agent reply override", () => {
-    const tts = {
-      provider: "openrouter" as const,
-      modelId: "google/gemini-3.1-flash-tts-preview",
-      voiceId: "Kore",
-      instructions: "",
-    };
-    const current = {
-      ...DEFAULT_SERVER_SETTINGS,
-      voice: { tts, agentReplyTts: null, enableAgentVoiceReplies: true },
-    };
-
-    // A partial override starts from the default profile.
-    const seeded = applyServerSettingsPatch(current, {
-      voice: { agentReplyTts: { voiceId: "Puck" } },
-    });
-    expect(seeded.voice.agentReplyTts).toEqual({ ...tts, voiceId: "Puck" });
-    // A provider change clears provider-specific ids unless replacements
-    // arrive in the same patch.
-    const patched = applyServerSettingsPatch(seeded, {
-      voice: { agentReplyTts: { provider: "elevenlabs" } },
-    });
-    expect(patched.voice.agentReplyTts).toEqual({
-      ...tts,
-      provider: "elevenlabs",
-      modelId: "",
-      voiceId: "",
-    });
-    expect(
-      applyServerSettingsPatch(current, {
-        voice: {
-          tts: {
-            provider: "elevenlabs",
-            modelId: "eleven_v3",
-            voiceId: "voice-a",
-          },
-        },
-      }).voice.tts,
-    ).toEqual({
-      ...tts,
-      provider: "elevenlabs",
-      modelId: "eleven_v3",
-      voiceId: "voice-a",
-    });
-    // Null removes it so agent replies inherit the default again.
-    expect(
-      applyServerSettingsPatch(patched, { voice: { agentReplyTts: null } }).voice.agentReplyTts,
-    ).toBeNull();
-    expect(
-      applyServerSettingsPatch(patched, { voice: { tts: { voiceId: "Zephyr" } } }).voice,
-    ).toEqual({
-      tts: { ...tts, voiceId: "Zephyr" },
-      agentReplyTts: { ...tts, provider: "elevenlabs", modelId: "", voiceId: "" },
+    ).toEqual({ ...current.voice, enableAgentVoiceReplies: false });
+    expect(applyServerSettingsPatch(current, { voice: { speech } }).voice).toEqual({
+      speech,
       enableAgentVoiceReplies: true,
     });
+    expect(applyServerSettingsPatch(current, {}).voice).toEqual(current.voice);
   });
 
   it("still deep merges text generation selection when only options are provided", () => {

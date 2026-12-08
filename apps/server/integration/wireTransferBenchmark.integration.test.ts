@@ -129,7 +129,6 @@ import * as ProviderUsageRefresh from "../src/provider/ProviderUsageRefresh.ts";
 import * as RecentArchivedThreads from "../src/orchestration-v2/RecentArchivedThreads.ts";
 import * as SessionImportService from "../src/sessionImport/SessionImportService.ts";
 import * as ThreadArchiveScheduler from "../src/orchestration-v2/ThreadArchiveScheduler.ts";
-import { TtsService } from "../src/voice/TtsService.ts";
 import * as McpSignIn from "../src/mcpApps/McpSignIn.ts";
 import * as OtlpEndpointCheck from "../src/observability/OtlpEndpointCheck.ts";
 import * as CommandOutputHub from "../src/orchestration-v2/CommandOutputHub.ts";
@@ -1323,14 +1322,6 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         Layer.mock(RecentArchivedThreads.RecentArchivedThreads)({}),
         Layer.mock(SessionImportService.SessionImportService)({}),
         Layer.mock(ThreadArchiveScheduler.ThreadArchiveScheduler)({}),
-        Layer.mock(TtsService)({
-          environmentDefaults: {
-            elevenlabs: { modelId: "unused", voiceId: "unused" },
-            openrouter: { modelId: "unused", voiceId: "unused" },
-          },
-          isConfigured: () => Effect.succeed(false),
-          configuredChanges: Stream.never,
-        }),
         Layer.succeed(BuiltInDrivers.SourceControlDrivers, []),
         Layer.mock(DocumentText.DocumentText)({}),
         Layer.mock(ServerSecretStore.ServerSecretStore)({}),

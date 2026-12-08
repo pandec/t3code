@@ -21,6 +21,9 @@ export const READ_ALOUD_LABELS = {
   elevenlabs: "ElevenLabs",
 } as const;
 
+/** Fork: style direction for OpenRouter models that take one, such as "Say cheerfully". */
+export const SpeechStyleInstructions = Schema.String.check(Schema.isMaxLength(1_000));
+
 export const ReadAloudSettings = Schema.Struct({
   provider: Schema.Literals([
     "off",
@@ -47,6 +50,7 @@ export const ReadAloudSettings = Schema.Struct({
   language: Schema.String.check(Schema.isMinLength(2), Schema.isMaxLength(16)),
   skipCodeBlocks: Schema.Boolean,
   backgroundPlayback: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  instructions: Schema.optionalKey(SpeechStyleInstructions),
 });
 export type ReadAloudSettings = typeof ReadAloudSettings.Type;
 /** The speeds clients offer, within the settings' range. */
@@ -79,6 +83,7 @@ export const SpeechSynthesisRequest = Schema.Struct({
    * voice picking up mid-sentence reads in context; its audio and timings are dropped.
    */
   from: Schema.optionalKey(NonNegativeInt),
+  instructions: Schema.optionalKey(SpeechStyleInstructions),
 });
 export type SpeechSynthesisRequest = typeof SpeechSynthesisRequest.Type;
 /** Single-purpose credential for `SPEECH_SYNTHESIS_AUDIO_PATH`, so media elements need no headers. */

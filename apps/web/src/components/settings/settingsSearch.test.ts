@@ -199,8 +199,8 @@ describe("searchSettings", () => {
   });
 
   it("includes fork-only Extras settings", () => {
-    expect(searchSettings("voice")[0]).toMatchObject({
-      id: "extras-voice-listening",
+    expect(searchSettings("agent voice replies")[0]).toMatchObject({
+      id: "agent-voice-replies",
       to: "/settings/extras",
     });
   });

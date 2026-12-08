@@ -239,7 +239,6 @@ import * as ProviderInstanceHealth from "./provider/ProviderInstanceHealth.ts";
 import * as ProviderUsageRefresh from "./provider/ProviderUsageRefresh.ts";
 import * as SessionImportService from "./sessionImport/SessionImportService.ts";
 import { MessageSpeech } from "./voice/MessageSpeech.ts";
-import { TtsService } from "./voice/TtsService.ts";
 import * as ProjectService from "./project/ProjectService.ts";
 import {
   layerWsRpc,
@@ -1625,14 +1624,6 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(RecentArchivedThreads.RecentArchivedThreads)({}),
   Layer.mock(SessionImportService.SessionImportService)({}),
   Layer.mock(ThreadArchiveScheduler.ThreadArchiveScheduler)({}),
-  Layer.mock(TtsService)({
-    environmentDefaults: {
-      elevenlabs: { modelId: "unused", voiceId: "unused" },
-      openrouter: { modelId: "unused", voiceId: "unused" },
-    },
-    isConfigured: () => Effect.succeed(false),
-    configuredChanges: Stream.never,
-  }),
   Layer.mock(DocumentText.DocumentText)({}),
   Layer.mock(ServerSecretStore.ServerSecretStore)({}),
   Layer.mock(SecretCheck.SecretCheck)({}),

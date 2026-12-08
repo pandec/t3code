@@ -1,13 +1,9 @@
-import type { SpeechAudioMimeType } from "@t3tools/contracts";
-
-import { appendWavAudio } from "./wavAudio.ts";
-
 /**
  * Longest piece per OpenRouter request for parallel synthesis: Gemini TTS runs
  * at about two to three times real time, so splitting cuts minutes to under 30
  * seconds. A floor keeps pieces long enough to keep their own prosody context.
  */
-export const SPEECH_CHUNK_MAX_CHARS = 800;
+const SPEECH_CHUNK_MAX_CHARS = 800;
 const SPEECH_CHUNK_MIN_CHARS = 200;
 
 /**
@@ -86,19 +82,10 @@ function splitSentences(paragraph: string, maxChars: number): string[] {
 }
 
 /**
- * Callers ensure a shared container; mismatched WAV formats return null rather
- * than splicing noise. MP3 is assumed CBR, so ID3v2 tags and Xing/Info frames
- * are dropped from both sides: a surviving header caps the reported duration at
- * the first segment.
+ * Joins MP3 recordings, assumed CBR: ID3v2 tags and Xing/Info frames are dropped from both
+ * sides, since a surviving header caps the reported duration at the first segment.
  */
-export function appendSpeechAudio(
-  previous: Uint8Array,
-  next: Uint8Array,
-  mimeType: SpeechAudioMimeType,
-): Uint8Array | null {
-  if (mimeType === "audio/wav") {
-    return appendWavAudio(previous, next);
-  }
+export function appendSpeechAudio(previous: Uint8Array, next: Uint8Array): Uint8Array {
   const left = stripLeadingXingFrame(stripLeadingId3v2Tag(previous));
   const right = stripLeadingXingFrame(stripLeadingId3v2Tag(next));
   const merged = new Uint8Array(left.byteLength + right.byteLength);
