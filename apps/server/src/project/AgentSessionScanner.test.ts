@@ -13,6 +13,8 @@ import {
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
+  type ResolvedProviderInstanceEnvironment,
+  SecretProviderId,
   type ServerSettings as ContractServerSettings,
   ThreadId,
 } from "@t3tools/contracts";
@@ -24,6 +26,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
@@ -32,6 +35,7 @@ import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProviderSessionRuntime from "../persistence/ProviderSessionRuntime.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AgentSessionScanner from "./AgentSessionScanner.ts";
 
@@ -67,6 +71,9 @@ interface ScannerTestInput {
     readonly sources: ReadonlyArray<AgentSessionImportSource>;
   };
   readonly processRunner?: Layer.Layer<ProcessRunner.ProcessRunner>;
+  /** Environments the registry read secrets into, by instance id. */
+  readonly resolvedEnvironments?: Readonly<Record<string, ResolvedProviderInstanceEnvironment>>;
+  readonly registryChanges?: PubSub.PubSub<void>;
 }
 
 const layerRuntimeRepository = (imported: ScannerTestInput["importedTranscripts"]) =>
@@ -136,6 +143,15 @@ const layerScannerTest = (input: ScannerTestInput) =>
         ),
         layerProjectStore(input.importedWorkspaceRoots ?? []),
         layerRuntimeRepository(input.importedTranscripts),
+        Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
+          getInstanceEnvironment: (instanceId) =>
+            Effect.sync(() => input.resolvedEnvironments?.[instanceId]),
+          subscribeChanges: Effect.suspend(() =>
+            input.registryChanges === undefined
+              ? PubSub.unbounded<void>()
+              : Effect.succeed(input.registryChanges),
+          ).pipe(Effect.flatMap(PubSub.subscribe)),
+        }),
       ),
     ),
   );
@@ -629,6 +645,70 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
       }),
     );
 
+    it.effect("scans the homes secret-backed CODEX_HOME and HOME resolve to", () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const claudeHomePath = yield* makeTempDir("t3code-claude-legacy-");
+        const codexHomePath = yield* makeTempDir("t3code-codex-legacy-");
+        const codexSecretHome = yield* makeTempDir("t3code-codex-secret-home-");
+        const claudeSecretHome = yield* makeTempDir("t3code-claude-secret-home-");
+        const codexWorkspace = yield* makeTempDir("t3code-workspace-codex-secret-");
+        const claudeWorkspace = yield* makeTempDir("t3code-workspace-claude-secret-");
+        yield* writeTranscript({
+          filePath: path.join(
+            codexSecretHome,
+            "sessions",
+            "2026",
+            "01",
+            "01",
+            "rollout-session.jsonl",
+          ),
+          contents: codexRolloutLine(codexWorkspace),
+          mtimeMs: Date.parse("2026-01-01T00:00:00.000Z"),
+        });
+        yield* writeTranscript({
+          filePath: path.join(claudeSecretHome, ".claude", "projects", "-slug", "a.jsonl"),
+          contents: claudeSessionLine(claudeWorkspace),
+          mtimeMs: Date.parse("2026-01-01T00:00:00.000Z"),
+        });
+        const reference = (name: string) => ({
+          provider: SecretProviderId.make("personal"),
+          reference: `op://Work/${name}`,
+        });
+
+        const scan = (resolvedEnvironments: ScannerTestInput["resolvedEnvironments"]) =>
+          runScan({
+            claudeHomePath,
+            codexHomePath,
+            hostEnvironment: {},
+            providerInstances: {
+              [ProviderInstanceId.make("codex-secret")]: {
+                driver: ProviderDriverKind.make("codex"),
+                environment: [{ name: "CODEX_HOME", value: reference("codex"), sensitive: true }],
+                config: {},
+              },
+              [ProviderInstanceId.make("claude-secret")]: {
+                driver: ProviderDriverKind.make("claudeAgent"),
+                environment: [{ name: "HOME", value: reference("claude"), sensitive: true }],
+                config: {},
+              },
+            },
+            ...(resolvedEnvironments === undefined ? {} : { resolvedEnvironments }),
+          });
+
+        const resolved = yield* scan({
+          "codex-secret": [{ name: "CODEX_HOME", value: codexSecretHome, sensitive: true }],
+          "claude-secret": [{ name: "HOME", value: claudeSecretHome, sensitive: true }],
+        });
+        expect(resolved.candidates.map((candidate) => candidate.path).sort()).toEqual(
+          [codexWorkspace, claudeWorkspace].sort(),
+        );
+        // Unread secrets mean no running driver, so no guessed home is scanned.
+        const unread = yield* scan(undefined);
+        expect(unread.candidates).toEqual([]);
+      }),
+    );
+
     it.effect("drops candidates whose directory no longer exists", () =>
       Effect.gen(function* () {
         const path = yield* Path.Path;
@@ -1039,6 +1119,78 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
             messages: ["Compressed prompt", "Compressed answer"],
           },
         ]);
+      }),
+    );
+
+    it.effect("rescans once the registry reads a secret-backed home", () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const nowMs = Date.parse("2026-08-24T12:00:00.000Z");
+        yield* TestClock.setTime(nowMs);
+        const claudeHomePath = yield* makeTempDir("t3code-claude-home-");
+        const codexHomePath = yield* makeTempDir("t3code-codex-home-");
+        const secretHome = yield* makeTempDir("t3code-codex-secret-home-");
+        const workspace = yield* makeTempDir("t3code-workspace-");
+        yield* writeTranscript({
+          filePath: path.join(secretHome, "sessions", "2026", "08", "24", "rollout-secret.jsonl"),
+          contents: [
+            encodeTranscriptRecord({
+              type: "session_meta",
+              payload: { id: "secret-session", cwd: workspace },
+            }),
+            encodeTranscriptRecord({
+              type: "event_msg",
+              payload: { type: "user_message", message: "Use my secret home" },
+            }),
+          ].join("\n"),
+          mtimeMs: nowMs,
+        });
+        const resolvedEnvironments: Record<string, ResolvedProviderInstanceEnvironment> = {};
+        const registryChanges = yield* PubSub.unbounded<void>();
+
+        const threads = yield* Effect.gen(function* () {
+          const scanner = yield* AgentSessionScanner.AgentSessionScanner;
+          // Startup scan while the registry is still reading the secret caches no candidates.
+          yield* scanner.scan;
+          resolvedEnvironments["codex-secret"] = [
+            { name: "CODEX_HOME", value: secretHome, sensitive: true },
+          ];
+          yield* PubSub.publish(registryChanges, undefined);
+          yield* Effect.yieldNow;
+          return yield* scanner.recentThreads(workspace).pipe(Stream.runCollect);
+        }).pipe(
+          Effect.provide(
+            layerScannerTest({
+              claudeHomePath,
+              codexHomePath,
+              hostEnvironment: {},
+              resolvedEnvironments,
+              registryChanges,
+              providerInstances: {
+                [ProviderInstanceId.make("codex-secret")]: {
+                  driver: ProviderDriverKind.make("codex"),
+                  environment: [
+                    {
+                      name: "CODEX_HOME",
+                      value: {
+                        provider: SecretProviderId.make("personal"),
+                        reference: "op://Work/codex",
+                      },
+                      sensitive: true,
+                    },
+                  ],
+                  config: {},
+                },
+              },
+            }),
+          ),
+        );
+
+        expect(
+          Array.from(threads).flatMap((outcome) =>
+            outcome._tag === "Importable" ? [outcome.thread.providerSessionId] : [],
+          ),
+        ).toEqual(["secret-session"]);
       }),
     );
 
