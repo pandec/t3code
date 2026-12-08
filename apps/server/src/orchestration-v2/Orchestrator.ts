@@ -1113,11 +1113,13 @@ const withoutChecksAnswer = ({
 /**
  * Links stored before a forge's key canonicalization widened (a TanStack Source companion
  * repository) can name one pull request twice. One link stands for all of them in the first
- * one's place: a visible one if any is, keeping a watch any of them holds.
+ * one's place: a visible one if any is, keeping the watch started at `watchStartedAt`, else a
+ * watch any of them holds.
  */
 export function foldDuplicatesInto(
   existing: ThreadPullRequestLink,
   links: ReadonlyArray<ThreadPullRequestLink>,
+  watchStartedAt?: string,
 ): {
   readonly existing: ThreadPullRequestLink;
   readonly links: ReadonlyArray<ThreadPullRequestLink>;
@@ -1128,7 +1130,11 @@ export function foldDuplicatesInto(
   if (duplicates.length === 0) return { existing, links };
   const group = [existing, ...duplicates];
   const kept = group.find((link) => link.source !== "stack-dismissed") ?? existing;
-  const watch = kept.watch ?? group.find((link) => link.watch !== undefined)?.watch;
+  const watch =
+    group.find((link) => link.watch !== undefined && link.watch.startedAt === watchStartedAt)
+      ?.watch ??
+    kept.watch ??
+    group.find((link) => link.watch !== undefined)?.watch;
   const survivor = watch === kept.watch ? kept : withPullRequestWatch(kept, watch);
   return {
     existing: survivor,
@@ -4794,10 +4800,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         })),
       ].map((entry) => {
         const key = normalizeThreadPullRequestKey(entry);
-        const link = threadPullRequestsOf(thread).find(
+        // Duplicate links to one pull request fold when recorded, so match the watched one.
+        const links = threadPullRequestsOf(thread).filter(
           (candidate) =>
             candidate.source !== "stack-dismissed" && threadPullRequestKeysEqual(candidate, key),
         );
+        const link =
+          links.find((candidate) => candidate.watch?.startedAt === entry.startedAt) ?? links[0];
         return { entry, key, link };
       });
       const inactive =
@@ -6225,8 +6234,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                   },
                 ]
               : linked;
-          const existing = links.find(visible);
-          if (existing === undefined) return thread;
+          const first = links.find(visible);
+          if (first === undefined) return thread;
+          const folded = foldDuplicatesInto(
+            first,
+            links,
+            command.type === "thread.pull-request-watch.sync" ? command.startedAt : undefined,
+          );
+          const existing = folded.existing;
           const watch =
             command.type === "thread.pull-request-watch.sync"
               ? existing.watch?.startedAt === command.startedAt
@@ -6280,14 +6295,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                     },
                     command.until,
                   );
-          if (watch === existing.watch && links === linked) return thread;
+          if (watch === existing.watch && folded.links === linked) return thread;
           const final =
             command.type === "thread.pull-request-watch.sync" && watch === undefined
               ? command.endedWatch
               : undefined;
           return {
             ...thread,
-            pullRequests: links.map((link) =>
+            pullRequests: folded.links.map((link) =>
               link === existing
                 ? withPullRequestWatch(final ? { ...link, watch: final } : link, watch)
                 : link,

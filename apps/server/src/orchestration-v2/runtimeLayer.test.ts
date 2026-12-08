@@ -12835,6 +12835,74 @@ it.layer(Layer.fresh(layerSharedApplicationDataPlaneTest))("PR link events", (it
       );
     }),
   );
+
+  it.effect("ends a watch held by the later of two links to one pull request", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const maintenance = yield* ProjectionReplay.ProjectionReplay;
+      const sql = yield* SqlClient.SqlClient;
+      const threadId = ThreadId.make("duplicate-pr-watch");
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make("duplicate-pr-create"),
+        threadId,
+        projectId: ProjectId.make("duplicate-pr-project"),
+        title: "Duplicate PR links",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+      });
+      const key = { host: "github.com", repository: "pingdotgg/t3code", number: 7 };
+      yield* orchestrator.dispatch({
+        type: "thread.pull-request.watch",
+        commandId: CommandId.make("duplicate-pr-watch"),
+        threadId,
+        ...key,
+        watching: true,
+        link: { url: "https://github.com/pingdotgg/t3code/pull/7", source: "agent" },
+      });
+      // A link stored before upstream normalized keys names the same pull request first.
+      const [row] = yield* sql<{ payload_json: string }>`
+        SELECT payload_json FROM orchestration_events WHERE command_id = ${"duplicate-pr-watch"}
+      `;
+      const payload = JSON.parse(row!.payload_json);
+      const { watch: _, ...watched } = payload.pullRequests[0];
+      payload.pullRequests.unshift({
+        ...watched,
+        repository: "PingDotGG/T3Code",
+        url: "https://github.com/PingDotGG/T3Code/pull/7",
+      });
+      yield* sql`
+        UPDATE orchestration_events SET payload_json = ${JSON.stringify(payload)}
+        WHERE command_id = ${"duplicate-pr-watch"}
+      `;
+      assert.isTrue((yield* maintenance.rebuild).valid);
+      const links = (yield* orchestrator.getThreadShell(threadId))?.pullRequests ?? [];
+      assert.equal(links.length, 2);
+      const started = links[1]?.watch;
+      assert.isDefined(started);
+      if (started === undefined) return;
+
+      yield* orchestrator.dispatch({
+        type: "thread.pull-request-watch.sync",
+        commandId: CommandId.make("duplicate-pr-merged"),
+        threadId,
+        ...key,
+        startedAt: started.startedAt,
+        watch: null,
+      });
+      const after = (yield* orchestrator.getThreadShell(threadId))?.pullRequests ?? [];
+      assert.equal(after.length, 1);
+      assert.isUndefined(after[0]?.watch);
+      assert.deepEqual(after[0]?.endedWatch, started);
+      assert.isTrue((yield* maintenance.rebuild).valid);
+      assert.deepEqual((yield* orchestrator.getThreadShell(threadId))?.pullRequests, after);
+    }),
+  );
 });
 
 it.layer(layerSharedApplicationDataPlaneTest)("shared application data plane", (it) => {
