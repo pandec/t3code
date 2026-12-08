@@ -135,6 +135,41 @@ export function discardExceedsConfirmed(
   );
 }
 
+export interface BulkArchiveConfirmation<T> {
+  readonly thread: T;
+  readonly toggle: Exclude<ArchiveToggleAction, "cancel">;
+  readonly discarded: ArchiveQueuedMessageDiscard;
+}
+
+export interface BulkArchivePlan<T> {
+  readonly archive: ReadonlyArray<T>;
+  /** Held by work, so they archive when done. */
+  readonly schedule: ReadonlyArray<T>;
+  /** Their archive discards queued messages, so the user confirms them first, together. */
+  readonly confirm: ReadonlyArray<BulkArchiveConfirmation<T>>;
+}
+
+/**
+ * Fork: splits a bulk archive by what each thread's archive toggle does. A pending archive
+ * stays pending: bulk archive never cancels one.
+ */
+export function planBulkArchive<T extends Parameters<typeof archiveDiscardedQueuedMessages>[0]>(
+  selected: ReadonlyArray<T>,
+  threads: Parameters<typeof archiveDiscardedQueuedMessages>[1] = [],
+): BulkArchivePlan<T> {
+  const archive: T[] = [];
+  const schedule: T[] = [];
+  const confirm: BulkArchiveConfirmation<T>[] = [];
+  for (const thread of selected) {
+    const toggle = resolveArchiveToggleAction(thread);
+    if (toggle === "cancel") continue;
+    const discarded = archiveDiscardedQueuedMessages(thread, threads);
+    if (discarded.total > 0) confirm.push({ thread, toggle, discarded });
+    else (toggle === "archive" ? archive : schedule).push(thread);
+  }
+  return { archive, schedule, confirm };
+}
+
 export interface ThreadSnoozeShell extends QueuedThreadShell {
   readonly source?: Pick<EnvironmentThreadShell["source"], "pendingRuntimeRequest">;
   readonly snoozedUntil?: string | null;

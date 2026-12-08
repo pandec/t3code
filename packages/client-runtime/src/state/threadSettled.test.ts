@@ -12,6 +12,7 @@ import type { ThreadRuntimeSummary } from "./models.ts";
 import {
   archiveDiscardedQueuedMessages,
   discardExceedsConfirmed,
+  planBulkArchive,
   resolveArchiveToggleAction,
 } from "./threadSettled.ts";
 
@@ -142,5 +143,39 @@ describe("archiveDiscardedQueuedMessages", () => {
     expect(discardExceedsConfirmed({ total: 4, inSideChats: 3 }, confirmed)).toBe(true);
     // The same total moved from a side chat to the thread itself.
     expect(discardExceedsConfirmed({ total: 3, inSideChats: 1 }, confirmed)).toBe(true);
+  });
+
+  it("splits a bulk archive into now, when done, and confirm, keeping pending archives", () => {
+    const thread = (id: string, overrides: object = {}) => ({
+      ...parent,
+      id: ThreadId.make(id),
+      ...overrides,
+    });
+    const ready = thread("ready");
+    const held = thread("held", { runtime: runtime("running"), queuedMessageCount: 2 });
+    const queued = thread("queued", { queuedMessageCount: 1 });
+    const heldWithSideChat = thread("held-side-chat", { runtime: runtime("running") });
+    const pending = thread("pending", {
+      queuedMessageCount: 1,
+      archiveRequest: {
+        requestId: CommandId.make("archive-1"),
+        runId: null,
+        worktreePath: null,
+        requestedAt: "2026-10-04T10:00:00.000Z",
+        status: "pending",
+      },
+    });
+    const threads = [
+      sideChat(3, { lineage: { ...sideChat(0).lineage, parentThreadId: heldWithSideChat.id } }),
+    ];
+    expect(planBulkArchive([ready, held, queued, heldWithSideChat, pending], threads)).toEqual({
+      archive: [ready],
+      // Like the single toggle, archive-when-done leaves the own queue to the server, which rejects it.
+      schedule: [held],
+      confirm: [
+        { thread: queued, toggle: "archive", discarded: { total: 1, inSideChats: 0 } },
+        { thread: heldWithSideChat, toggle: "schedule", discarded: { total: 3, inSideChats: 3 } },
+      ],
+    });
   });
 });

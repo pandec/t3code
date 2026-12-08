@@ -11537,11 +11537,33 @@
   "f046283284b14165": "Abre as configurações do ambiente",
   "c690eb4cecfe1ee0": "Mostrar threads de todos os ambientes",
   "95777969dc4e701b": "Mostrar threads de todos os projetos",
+  "5d5b9abe3b1d140e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Arquivar descarta ", ["count"], " mensagem da fila."],
+        "other": ["Arquivar descarta ", ["count"], " mensagens da fila."]
+      }
+    ]
+  ],
+  "fc4a52d4a0b129af": "Threads que ainda estão trabalhando são arquivadas quando terminarem.",
+  "524e6bb0a2ff997f": "Um chat paralelo que ainda executa uma tarefa delegada continua aberto e mantém suas mensagens.",
+  "a2befd055350db25": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Arquivar ", ["count"], " thread com mensagens na fila?"],
+        "other": ["Arquivar ", ["count"], " threads com mensagens na fila?"]
+      }
+    ]
+  ],
   "c9490daa2b447b64": "Descartar rascunho?",
   "002002033d8524aa": ["“", ["title"], "” será removido."],
   "1abf6226cbbaa6cb": "Descartar",
   "12a912f709be37d3": "Não foi possível remover a tarefa pendente.",
-  "9b64b16b9dc100aa": "This thread has queued messages. Archive it on its own to review them.",
+  "501d7ba643c9d64d": "Não foi possível agendar o arquivamento.",
   "6a66deb361123960": "Publicando comentário",
   "75a44bdd14d5f8f2": "Comentar",
   "77a81425efc4d055": "Visibilidade do comentário",

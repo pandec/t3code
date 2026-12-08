@@ -6,9 +6,11 @@ import { showThreadUndoNotice } from "./thread-undo-notice";
 import {
   type ArchiveQueuedMessageDiscard,
   type ArchiveToggleAction,
+  type BulkArchiveConfirmation,
   archiveDiscardedQueuedMessages,
   discardExceedsConfirmed,
   canSnooze,
+  planBulkArchive,
   resolveArchiveToggleAction,
 } from "@t3tools/client-runtime/state/thread-settled";
 import { mergeThreadGroups, threadGroupId } from "@t3tools/shared/threadGroups";
@@ -63,7 +65,11 @@ import {
   threadDropLifecycle,
 } from "../threads/threadOrder";
 import { getThreadListV2OrderedSection, type ThreadListV2Scope } from "../threads/threadListV2";
-import { confirmQueuedMessageDiscard, threadCanArchive } from "./threadArchive";
+import {
+  confirmBulkQueuedMessageDiscard,
+  confirmQueuedMessageDiscard,
+  threadCanArchive,
+} from "./threadArchive";
 import { resolveThreadTitleRename } from "../threads/thread-title-rename";
 import { useForkConversation } from "../threads/useForkConversation";
 import { useStableCallback } from "../../lib/useStableCallback";
@@ -101,7 +107,7 @@ type ThreadListAction = ThreadLifecycleUserAction | "delete" | "settle" | "unset
 
 const ACTION_FAILURES: Record<ThreadListAction, string> = {
   archive: msg("The thread could not be archived."),
-  "schedule-archive": "The archive could not be scheduled.",
+  "schedule-archive": msg("The archive could not be scheduled."),
   unarchive: msg("The thread could not be unarchived."),
   "cancel-archive": "The archive could not be cancelled.",
   delete: msg("The thread could not be deleted."),
@@ -501,6 +507,9 @@ export function useThreadListActions(
   const executeAction = useThreadActionExecutor(handleCompleted);
   const forkThread = useForkConversation(options.onOpenForkedThread);
   const archiveMutation = useAtomCommand(threadEnvironment.archive, { reportFailure: false });
+  const scheduleArchiveMutation = useAtomCommand(threadEnvironment.scheduleArchive, {
+    reportFailure: false,
+  });
   const deleteMutation = useAtomCommand(threadEnvironment.delete, { reportFailure: false });
   const settleMutation = useAtomCommand(threadEnvironment.settle, { reportFailure: false });
   const unsettleMutation = useAtomCommand(threadEnvironment.unsettle, { reportFailure: false });
@@ -1868,41 +1877,16 @@ export function useThreadListActions(
     return succeededCount;
   };
 
-  const archiveThreads = async (inputThreads: ReadonlyArray<EnvironmentThreadShell>) => {
-    const threads = deduplicateLiveThreads(inputThreads);
-    if (threads.length === 0) return 0;
-    const failures: string[] = [];
-    const eligible: EnvironmentThreadShell[] = [];
-    for (const thread of threads) {
-      if (!hasThreadOperationPermission(thread)) {
-        failures.push(m(msg("This connection cannot change threads.")));
-        continue;
-      }
-      // Fork: bulk archive is immediate only; held work (a PR watch, a pending archive) goes
-      // through the single archive toggle, which schedules or cancels instead.
-      if (!threadCanArchive(thread.runtime) || resolveArchiveToggleAction(thread) !== "archive") {
-        failures.push(m(msg("This thread is working. Interrupt it first, then try again.")));
-        continue;
-      }
-      // Fork: discarding queued messages always confirms first, which only the single archive does.
-      if (
-        archiveDiscardedQueuedMessages(
-          thread,
-          appAtomRegistry.get(environmentThreadShells.threadShellsAtom),
-        ).total > 0
-      ) {
-        failures.push(
-          m(msg("This thread has queued messages. Archive it on its own to review them.")),
-        );
-        continue;
-      }
-      eligible.push(thread);
-    }
-    if (eligible.length > 0) selectionHaptic();
+  const runBulkArchive = async (
+    archive: ReadonlyArray<EnvironmentThreadShell>,
+    schedule: ReadonlyArray<EnvironmentThreadShell>,
+    failures: string[],
+  ) => {
+    if (archive.length + schedule.length > 0) selectionHaptic();
     let succeededCount = 0;
     const refreshedEnvironments = new Set<EnvironmentThreadShell["environmentId"]>();
-    await Promise.all(
-      eligible.map(async (thread) => {
+    await Promise.all([
+      ...archive.map(async (thread) => {
         const key = scopedThreadKey(thread.environmentId, thread.id);
         const result = await archiveMutation({
           environmentId: thread.environmentId,
@@ -1918,10 +1902,88 @@ export function useThreadListActions(
         refreshedEnvironments.add(thread.environmentId);
         succeededCount += 1;
       }),
-    );
+      ...schedule.map(async (thread) => {
+        const result = await scheduleArchiveMutation({
+          environmentId: thread.environmentId,
+          input: { threadId: thread.id, afterTurn: true },
+        });
+        if (result._tag === "Failure") {
+          failures.push(causeErrorText(result.cause, m(ACTION_FAILURES["schedule-archive"])));
+          return;
+        }
+        succeededCount += 1;
+      }),
+    ]);
     for (const environmentId of refreshedEnvironments) {
       refreshArchivedThreadsForEnvironment(environmentId);
     }
+    return succeededCount;
+  };
+
+  /**
+   * Fork: one prompt at a time, since a new Android dialog replaces the open one. Threads whose
+   * queue grew while it was open are asked about again; a changed archive action does nothing.
+   */
+  const confirmQueuedMessageArchives = (
+    confirm: ReadonlyArray<BulkArchiveConfirmation<EnvironmentThreadShell>>,
+    accepted: ReadonlyArray<BulkArchiveConfirmation<EnvironmentThreadShell>>,
+  ): Promise<ReadonlyArray<BulkArchiveConfirmation<EnvironmentThreadShell>>> =>
+    new Promise((resolve) => {
+      confirmBulkQueuedMessageDiscard({
+        confirm,
+        onCancel: () => resolve(accepted),
+        onConfirm: () => {
+          const shells = appAtomRegistry.get(environmentThreadShells.threadShellsAtom);
+          const confirmed = [...accepted];
+          const grown: BulkArchiveConfirmation<EnvironmentThreadShell>[] = [];
+          for (const entry of confirm) {
+            const thread = liveThread(entry.thread);
+            if (resolveArchiveToggleAction(thread) !== entry.toggle) continue;
+            const discarded = archiveDiscardedQueuedMessages(thread, shells);
+            if (discardExceedsConfirmed(discarded, entry.discarded)) {
+              grown.push({ thread, toggle: entry.toggle, discarded });
+            } else {
+              confirmed.push({ ...entry, thread });
+            }
+          }
+          resolve(grown.length > 0 ? confirmQueuedMessageArchives(grown, confirmed) : confirmed);
+        },
+      });
+    });
+
+  const archiveThreads = async (inputThreads: ReadonlyArray<EnvironmentThreadShell>) => {
+    const threads = deduplicateLiveThreads(inputThreads);
+    if (threads.length === 0) return 0;
+    const failures: string[] = [];
+    const eligible = threads.filter((thread) => {
+      if (!hasThreadOperationPermission(thread)) {
+        failures.push(m(msg("This connection cannot change threads.")));
+        return false;
+      }
+      // Running threads stay out of bulk archive, rechecked on the live row.
+      if (!threadCanArchive(thread.runtime)) {
+        failures.push(m(msg("This thread is working. Interrupt it first, then try again.")));
+        return false;
+      }
+      return true;
+    });
+    // Fork: each thread archives as its archive toggle does: now, or when done if held by work.
+    // Discarding queued messages confirms first, once for all such threads.
+    const plan = planBulkArchive(
+      eligible,
+      appAtomRegistry.get(environmentThreadShells.threadShellsAtom),
+    );
+    const [immediateCount, confirmed] = await Promise.all([
+      runBulkArchive(plan.archive, plan.schedule, failures),
+      plan.confirm.length > 0 ? confirmQueuedMessageArchives(plan.confirm, []) : [],
+    ]);
+    const confirmedCount = await runBulkArchive(
+      confirmed.filter((entry) => entry.toggle === "archive").map((entry) => entry.thread),
+      confirmed.filter((entry) => entry.toggle === "schedule").map((entry) => entry.thread),
+      failures,
+    );
+    const succeededCount = immediateCount + confirmedCount;
+    // Reported after the prompts close, which an Android alert would replace.
     if (failures.length > 0) {
       const count = failures.length;
       Dialog.alert(

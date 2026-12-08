@@ -11461,11 +11461,33 @@
   "f046283284b14165": "Öppnar miljöinställningar",
   "c690eb4cecfe1ee0": "Visa trådar från alla miljöer",
   "95777969dc4e701b": "Visa trådar från alla projekt",
+  "5d5b9abe3b1d140e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Arkivering slänger ", ["count"], " köat meddelande."],
+        "other": ["Arkivering slänger ", ["count"], " köade meddelanden."]
+      }
+    ]
+  ],
+  "fc4a52d4a0b129af": "Trådar som fortfarande arbetar arkiveras när de är klara.",
+  "524e6bb0a2ff997f": "En sidochatt som fortfarande kör en delegerad uppgift förblir öppen och behåller sina meddelanden.",
+  "a2befd055350db25": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Arkivera ", ["count"], " tråd med köade meddelanden?"],
+        "other": ["Arkivera ", ["count"], " trådar med köade meddelanden?"]
+      }
+    ]
+  ],
   "c9490daa2b447b64": "Kasta utkastet?",
   "002002033d8524aa": ["”", ["title"], "” tas bort."],
   "1abf6226cbbaa6cb": "Kasta",
   "12a912f709be37d3": "Den väntande uppgiften kunde inte tas bort.",
-  "9b64b16b9dc100aa": "This thread has queued messages. Archive it on its own to review them.",
+  "501d7ba643c9d64d": "Arkiveringen kunde inte schemaläggas.",
   "6a66deb361123960": "Publicerar kommentar",
   "75a44bdd14d5f8f2": "Kommentera",
   "77a81425efc4d055": "Kommentarens synlighet",
