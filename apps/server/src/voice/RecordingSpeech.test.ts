@@ -17,7 +17,11 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 import * as CloudSpeech from "../speech/CloudSpeech.ts";
 import * as LocalSpeechSynthesis from "../speech/LocalSpeechSynthesis.ts";
-import { LEGACY_OPENROUTER_TTS_SECRET_NAME, make } from "./RecordingSpeech.ts";
+import {
+  LEGACY_OPENROUTER_TTS_BACKUP_SECRET_NAME,
+  LEGACY_OPENROUTER_TTS_SECRET_NAME,
+  make,
+} from "./RecordingSpeech.ts";
 
 const makeHarness = Effect.fn("makeHarness")(function* (input: {
   readonly settings: ServerSettings;
@@ -44,6 +48,8 @@ const makeHarness = Effect.fn("makeHarness")(function* (input: {
         Ref.updateAndGet(settings, (current) => applyServerSettingsPatch(current, patch)),
     }),
     Layer.mock(ServerSecretStore.ServerSecretStore)({
+      set: (name, value) =>
+        Ref.update(secrets, (map) => new Map(map).set(name, Uint8Array.from(value))),
       get: (name) =>
         Ref.get(secrets).pipe(Effect.map((map) => Option.fromNullishOr(map.get(name)))),
       remove: (name) =>
@@ -79,6 +85,7 @@ const makeHarness = Effect.fn("makeHarness")(function* (input: {
         ),
     }),
     Layer.mock(LocalSpeechSynthesis.LocalSpeechSynthesis)({
+      installChanges: Stream.empty,
       catalog: Effect.succeed({
         ...EMPTY_SPEECH_SYNTHESIS_CATALOG,
         models: [
@@ -123,7 +130,7 @@ it.effect("moves the fork's OpenRouter key and profile to Settings → Voice onc
   }),
 );
 
-it.effect("keeps a different key already saved in Settings → Voice and the fork's too", () =>
+it.effect("keeps a different saved key and sets the fork's aside where nothing reads it", () =>
   Effect.gen(function* () {
     const harness = yield* makeHarness({
       settings: {
@@ -138,8 +145,15 @@ it.effect("keeps a different key already saved in Settings → Voice and the for
 
     assert.deepEqual(yield* Ref.get(harness.keys), []);
     assert.equal((yield* Ref.get(harness.settings)).voice.speech?.provider, "openrouter");
-    // The fork's key is not read again, but a different key is never deleted unseen.
-    assert.equal((yield* Ref.get(harness.secrets)).size, 1);
+    // The fork's key is kept under a name nothing reads, so clearing the saved key later
+    // cannot bring it back.
+    assert.deepEqual(
+      [...(yield* Ref.get(harness.secrets)).entries()].map(([name, value]) => [
+        name,
+        new TextDecoder().decode(value),
+      ]),
+      [[LEGACY_OPENROUTER_TTS_BACKUP_SECRET_NAME, "sk-or-fork"]],
+    );
   }),
 );
 

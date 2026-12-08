@@ -1620,7 +1620,10 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   ),
   Layer.mock(LabsService.LabsService)({}),
   Layer.mock(MessageSpeech)({}),
-  Layer.mock(RecordingSpeech)({ available: () => Effect.succeed(false) }),
+  Layer.mock(RecordingSpeech)({
+    available: () => Effect.succeed(false),
+    availabilityChanges: Stream.never,
+  }),
   Layer.mock(ProviderInstanceHealth.ProviderInstanceHealth)({}),
   Layer.mock(ProviderUsageRefresh.ProviderUsageRefresh)({}),
   Layer.mock(RecentArchivedThreads.RecentArchivedThreads)({}),

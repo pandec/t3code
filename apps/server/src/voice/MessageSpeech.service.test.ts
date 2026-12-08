@@ -80,6 +80,7 @@ const makeSpeech = Effect.fn("makeSpeech")(function* (
   );
   const recordingSpeech = RecordingSpeech.of({
     available: () => Effect.succeed(true),
+    availabilityChanges: Stream.empty,
     replyVoice: Ref.get(replyVoice),
     usable: () => Effect.succeed(true),
     remember: (voice) => Ref.set(replyVoice, voice),
@@ -318,6 +319,24 @@ it.layer(TestLayer)("message listening", (it) => {
 
       assert.equal(result.origin, "user");
       assert.isAtMost(result.transcript.length, 20_000);
+    }),
+  );
+
+  it.effect("keeps the reply voice when the requested message cannot be recorded", () =>
+    Effect.gen(function* () {
+      const { service, replyVoice } = yield* makeSpeech((text) =>
+        Effect.succeed(new TextEncoder().encode(text)),
+      );
+
+      const failure = yield* Effect.flip(
+        service.synthesize({
+          messageId: MessageId.make("missing-message"),
+          voice: { ...STORED_VOICE, voice: "other" },
+        }),
+      );
+
+      assert.equal(failure.reason, "message_unavailable");
+      assert.deepEqual(yield* Ref.get(replyVoice), STORED_VOICE);
     }),
   );
 

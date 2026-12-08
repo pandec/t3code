@@ -38,6 +38,8 @@ export const RECORDING_MAX_SCRIPT_CHARS = 20_000;
 
 /** The secret store name of the fork's former OpenRouter speech key. */
 export const LEGACY_OPENROUTER_TTS_SECRET_NAME = "openrouter-tts-api-key";
+/** Where that key stays when Settings → Voice already held a different one. */
+export const LEGACY_OPENROUTER_TTS_BACKUP_SECRET_NAME = "openrouter-tts-api-key-unused";
 
 const LEGACY_DEFAULTS = {
   openrouter: { model: "google/gemini-3.1-flash-tts-preview", voice: "Kore" },
@@ -112,6 +114,8 @@ export interface RecordingSpeechShape {
    * local, or a local model is installed.
    */
   readonly available: (settings: ServerSettings) => Effect.Effect<boolean>;
+  /** Emits when `available` may change without a settings change: a local model install. */
+  readonly availabilityChanges: Stream.Stream<void>;
   /** The voice agent replies use: that of the last listening request here. */
   readonly replyVoice: Effect.Effect<RecordingVoice | null>;
   /** Whether `voice` can synthesize here: a local model, or a hosted provider with a key. */
@@ -159,8 +163,15 @@ export const make = Effect.gen(function* () {
           : null);
       if (seeded !== null) yield* settings.updateSettings({ voice: { speech: seeded } });
     }
-    // A different key saved there wins, but the fork's stays where it is rather than being lost.
-    if (Option.isSome(legacyKey) && (!saved || saved === legacyKey.value)) {
+    if (Option.isSome(legacyKey)) {
+      // A different key saved there wins; the fork's is kept under a name nothing reads, so it
+      // is neither lost nor applied later.
+      if (saved && saved !== legacyKey.value) {
+        yield* secrets.set(
+          LEGACY_OPENROUTER_TTS_BACKUP_SECRET_NAME,
+          new TextEncoder().encode(legacyKey.value),
+        );
+      }
       yield* secrets.remove(LEGACY_OPENROUTER_TTS_SECRET_NAME);
     }
   }).pipe(
@@ -256,7 +267,14 @@ export const make = Effect.gen(function* () {
     }),
   );
 
-  return RecordingSpeech.of({ available, replyVoice, usable, remember, synthesize });
+  return RecordingSpeech.of({
+    available,
+    availabilityChanges: local.installChanges,
+    replyVoice,
+    usable,
+    remember,
+    synthesize,
+  });
 });
 
 function joinBytes(chunks: ReadonlyArray<Uint8Array>): Uint8Array {

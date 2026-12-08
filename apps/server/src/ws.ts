@@ -4868,12 +4868,29 @@ const makeWsRpcHandlers = (
                 ),
               );
 
+              // A local speech model installed or removed can flip `textToSpeech.available`
+              // without a settings change, so it needs a fresh snapshot.
+              const speechAvailabilityUpdates = recordingSpeech.availabilityChanges.pipe(
+                Stream.mapEffect(() =>
+                  loadServerConfig({
+                    usageLimitsCommand,
+                    workspaceSnapshotsOnDemand,
+                    deferOpenDiscovery: false,
+                  }),
+                ),
+                Stream.map((snapshot) => ({
+                  version: 1 as const,
+                  type: "snapshot" as const,
+                  config: snapshot,
+                })),
+              );
+
               const liveUpdates = Stream.merge(
                 keybindingsUpdates,
                 Stream.merge(
                   providerStatuses,
                   Stream.merge(
-                    settingsUpdates,
+                    Stream.merge(settingsUpdates, speechAvailabilityUpdates),
                     Stream.merge(
                       environmentThemeUpdates,
                       Stream.merge(usageLimitSourceUpdates, hostPressureUpdates),

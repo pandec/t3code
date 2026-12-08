@@ -200,6 +200,7 @@ const makeServices = Effect.fn("makeServices")(function* (
   );
   const recordingSpeech = RecordingSpeech.of({
     available: () => Effect.succeed(true),
+    availabilityChanges: Stream.empty,
     replyVoice: Effect.succeed({
       provider: "openrouter",
       model: "router",

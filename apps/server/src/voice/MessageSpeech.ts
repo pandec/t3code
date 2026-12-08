@@ -512,9 +512,6 @@ export const make = Effect.gen(function* () {
   const synthesize = Effect.fn("MessageSpeech.synthesize")(function* (
     request: MessageSpeechSynthesisRequest,
   ) {
-    // The requester's voice becomes the reply voice even when it joins a running job.
-    if (request.voice !== undefined) yield* recordingSpeech.remember(request.voice);
-    const voice = request.voice ?? (yield* recordingSpeech.replyVoice);
     const source = yield* findMessageArtifactSource(sql, request.messageId).pipe(
       Effect.mapError(storageError),
     );
@@ -530,6 +527,9 @@ export const make = Effect.gen(function* () {
     if (sourceFailure !== null) {
       return yield* new MessageSpeechError({ reason: sourceFailure });
     }
+    // The requester's voice becomes the reply voice even when it joins a running job.
+    if (request.voice !== undefined) yield* recordingSpeech.remember(request.voice);
+    const voice = request.voice ?? (yield* recordingSpeech.replyVoice);
     if (voice === null) {
       return yield* new MessageSpeechError({ reason: "unavailable" });
     }
