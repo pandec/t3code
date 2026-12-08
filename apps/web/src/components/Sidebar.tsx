@@ -2751,7 +2751,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRevealSta
 
   // Snapshot navigation before partition mutation; background parks use a null plan.
   // Send-and-next (`advance`) stops at the end of the list instead of wrapping and,
-  // fork: also advances from the split's secondary pane, opening in the active pane.
+  // fork: also advances from the split's secondary pane, opening in the active pane;
+  // past the end, the new draft closes a focused secondary since only the primary hosts drafts.
   const planForwardNavigation = (
     threadKey: string,
     coParkingKeys?: ReadonlySet<string>,
@@ -2797,8 +2798,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRevealSta
       });
       if (nextRef && advance) openThreadFromSidebar(nextRef);
       else if (nextRef) navigateToThread(nextRef);
-      else if (shell) void handleNewThread(scopeProjectRef(shell.environmentId, shell.projectId));
-      else void router.navigate({ to: "/" });
+      else if (shell) {
+        const openNewDraft = () =>
+          handleNewThread(scopeProjectRef(shell.environmentId, shell.projectId));
+        void (advance ? openDraftInActivePane(openNewDraft) : openNewDraft());
+      } else void router.navigate({ to: "/" });
     };
   };
 
