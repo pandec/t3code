@@ -31,11 +31,11 @@ No watchpoint covers this area; the sync owner applies it while resolving confli
 
 ## Voice
 
-- Fork message listening owns the `messageSpeech` HttpApi group, so upstream owns `voice`. Server `VoiceTranscription` stays for Telegram voice notes, and `ServerConfig.speechToText` stays on the wire for older clients.
+- Fork message listening owns the `messageSpeech` HttpApi group, so upstream owns `voice`.
 - Fork speech scripts and summaries go through `TextGeneration`'s `generate(...)` router.
 - `useEnvironmentSpeechInput` pauses listening while recording (`setListeningRecordingActive`), and split-mounted composers bind the chord with `targetRef`.
 - Upstream's Read aloud and fork Message listening coexist on assistant rows with separate settings.
 
 ## Settings secrets
 
-- Fork secrets (usage-source key, Telegram token) go through `mapForkSecrets` after upstream's `mapSecretFieldGroups` (`settingsSecrets.ts`), under their existing store names. A sent value wins over a stale redaction flag. The Telegram link code is a client-only redaction in `serverSettings.ts`.
+- The fork's usage-source key goes through `mapForkSecrets` after upstream's `mapSecretFieldGroups` (`settingsSecrets.ts`), under its existing store name. A sent value wins over a stale redaction flag.

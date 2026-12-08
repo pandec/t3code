@@ -120,8 +120,6 @@ import { ProjectActionsToolkit } from "./toolkits/projectActions/tools.ts";
 import * as ProjectActions from "../project/ProjectActions.ts";
 import * as WorktreeMcpService from "./WorktreeMcpService.ts";
 import { VoiceToolkitHandlersLive } from "./toolkits/voice/handlers.ts";
-import { TelegramToolkitHandlersLive } from "./toolkits/telegram/handlers.ts";
-import { TelegramToolkit } from "./toolkits/telegram/tools.ts";
 import { VoiceToolkit } from "./toolkits/voice/tools.ts";
 import * as PullRequestsHandlers from "./toolkits/pullRequests/handlers.ts";
 import * as ToolSearchHandlers from "./toolkits/toolSearch/handlers.ts";
@@ -1670,12 +1668,6 @@ const layerThreadDrainToolkitRegistration = toolkitRegistration(
 
 const layerVoiceToolkitRegistration = toolkitRegistration(VoiceToolkit, VoiceToolkitHandlersLive);
 
-// Fork: Telegram dispatches need no capability; the server provides TelegramService.
-const layerTelegramToolkitRegistration = toolkitRegistration(
-  TelegramToolkit,
-  TelegramToolkitHandlersLive,
-);
-
 export const layerPullRequestsToolkit = toolkitRegistration(
   PullRequestsToolkit,
   PullRequestsHandlers.layer,
@@ -1761,7 +1753,6 @@ const layerCommonToolkitRegistration = Layer.mergeAll(
   layerThreadGroupsToolkitRegistration,
   layerThreadDrainToolkitRegistration,
   layerProjectActionsToolkitRegistration,
-  layerTelegramToolkitRegistration,
 );
 
 /** All capability combinations together; the context budget measures the complete fork toolset. */

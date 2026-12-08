@@ -7,7 +7,6 @@ import { ThreadGroupsMcpService } from "../mcp/ThreadGroupsMcpService.ts";
 import { WorktreeMcpService } from "../mcp/WorktreeMcpService.ts";
 import { AgentVoiceReply } from "../voice/AgentVoiceReply.ts";
 import { LabsService } from "../labs/LabsService.ts";
-import { TelegramService } from "../telegram/TelegramService.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
@@ -84,7 +83,6 @@ const toolHandlerServices = Layer.mergeAll(
   Layer.mock(ThreadGroupsMcpService)({}),
   Layer.mock(WorktreeMcpService)({}),
   Layer.mock(AgentVoiceReply)({}),
-  Layer.mock(TelegramService)({}),
   Layer.mock(LabsService)({}),
   Layer.mock(AnalyticsService)({}),
   Layer.mock(AssetSigner)({}),

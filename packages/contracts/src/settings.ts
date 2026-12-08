@@ -1290,20 +1290,6 @@ export const UsageLimitSourceConfig = Schema.Struct({
 export type UsageLimitSourceConfig = typeof UsageLimitSourceConfig.Type;
 
 /**
- * Telegram bot dispatches (fork). `botToken` lives in the server's secret
- * store; clients only see the redaction marker.
- * `botUsername` is filled by the server from `getMe`, and `chatId` once the
- * owner sends `/start <linkCode>` to the bot. An empty `chatId` means unlinked.
- */
-export const TelegramSettings = Schema.Struct({
-  botToken: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
-  botUsername: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
-  chatId: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
-  linkCode: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
-});
-export type TelegramSettings = typeof TelegramSettings.Type;
-
-/**
  * SP Labs (fork). `spLabsDirectory` null auto-detects `~/SynologyDrive/AIMac/repos/sp-labs` when
  * it exists; an empty string turns the feature off. `projectId` null picks the project rooted at
  * the labs' source checkout. `defaultToLabMode` preselects Lab for new threads in that project.
@@ -2068,7 +2054,6 @@ export const ServerSettings = Schema.Struct({
   savedPromptLibrary: SavedPromptLibrary.pipe(
     Schema.withDecodingDefault(Effect.succeed(EMPTY_SAVED_PROMPT_LIBRARY)),
   ),
-  telegram: TelegramSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   labs: LabsSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   sourceControlHosts: Schema.Record(Schema.String, SourceControlHostSettings).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
@@ -2733,15 +2718,6 @@ export const ServerSettingsPatch = Schema.Struct({
       // defaults); null removes the override so agent replies inherit `tts`.
       agentReplyTts: Schema.optionalKey(Schema.NullOr(TtsProfileSettingsPatch)),
       enableAgentVoiceReplies: Schema.optionalKey(Schema.Boolean),
-    }),
-  ),
-  /** An empty token clears it; an omitted one keeps what the server has. */
-  telegram: Schema.optionalKey(
-    Schema.Struct({
-      botToken: Schema.optionalKey(TrimmedString),
-      botUsername: Schema.optionalKey(TrimmedString),
-      chatId: Schema.optionalKey(TrimmedString),
-      linkCode: Schema.optionalKey(TrimmedString),
     }),
   ),
   labs: Schema.optionalKey(

@@ -269,16 +269,12 @@ import { makePersistedServerRuntimeState } from "./serverRuntimeState.ts";
 import { closeNonPrivateNetworkConnections, loopbackUrlHostForAddress } from "./startupAccess.ts";
 import * as OrchestrationHttp from "./orchestration-v2/http.ts";
 import * as ProjectHttp from "./project/http.ts";
-import * as VoiceTranscription from "./voice/VoiceTranscription.ts";
 import * as TtsService from "./voice/TtsService.ts";
 import { voiceHttpApiLayer } from "./voice/http.ts";
 import * as MessageSummary from "./messageArtifacts/MessageSummary.ts";
 import * as MessageSpeechScript from "./messageArtifacts/MessageSpeechScript.ts";
 import * as MessageSpeech from "./voice/MessageSpeech.ts";
 import * as AgentVoiceReply from "./voice/AgentVoiceReply.ts";
-import * as TelegramBotApi from "./telegram/TelegramBotApi.ts";
-import * as TelegramService from "./telegram/TelegramService.ts";
-import * as TelegramTopicStore from "./telegram/TelegramTopicStore.ts";
 import * as OrchestratorV2 from "./orchestration-v2/Orchestrator.ts";
 import { messageArtifactsHttpApiLayer } from "./messageArtifacts/http.ts";
 import * as NetService from "@t3tools/shared/Net";
@@ -335,7 +331,6 @@ const layerNativeTelemetry = NativeTelemetryClient.layer.pipe(
 const layerTts = TtsService.layer.pipe(Layer.provide(ServerSecretStore.layer));
 const layerDesktopTelemetryReceiver = DesktopTelemetryReceiver.layer.pipe(
   Layer.provide(layerTts),
-  Layer.provide(VoiceTranscription.layer),
   Layer.provideMerge(layerServerSettings),
 );
 
@@ -812,17 +807,6 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   ),
   layerThreadPullRequestWorker,
   layerMessageSpeechPurge,
-  // Fork: the telegram_send MCP tool and the bot's long-polling loop.
-  TelegramService.layer.pipe(
-    Layer.provide(
-      Layer.mergeAll(
-        TelegramBotApi.layer,
-        TelegramTopicStore.layer,
-        VoiceTranscription.layer,
-        ProcessRunner.layer,
-      ),
-    ),
-  ),
   KeepAwake.layer,
   DelegatedTaskAnalytics.layer,
   Layer.effectDiscard(

@@ -1457,46 +1457,6 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
   );
 
-  it.effect("keeps the Telegram bot token in the secret store and redacts it for clients", () =>
-    Effect.gen(function* () {
-      const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
-      const secrets = yield* ServerSecretStore.ServerSecretStore;
-      const serverConfig = yield* ServerConfig.ServerConfig;
-      const fileSystem = yield* FileSystem.FileSystem;
-
-      const saved = yield* serverSettings.updateSettings({
-        telegram: { botToken: "123:tg-secret", linkCode: "abc" },
-      });
-      assert.equal(saved.telegram.botToken, "123:tg-secret");
-      const raw = yield* fileSystem.readFileString(serverConfig.settingsPath);
-      assert.notInclude(raw, "tg-secret");
-
-      const forClient = ServerSettingsModule.redactServerSettingsForClient(saved, {
-        secretReferences: true,
-      }).telegram;
-      assert.notInclude(forClient.botToken, "tg-secret");
-      assert.isAbove(forClient.botToken.length, 0);
-      // Whoever sends the pending code to the bot becomes its owner, so clients never see it.
-      assert.notEqual(forClient.linkCode, "abc");
-      assert.isAbove(forClient.linkCode.length, 0);
-
-      // Echoing the markers or patching other fields keeps the token and the pending code.
-      yield* serverSettings.updateSettings({ telegram: forClient });
-      assert.equal((yield* serverSettings.getSettings).telegram.linkCode, "abc");
-      yield* serverSettings.updateSettings({ telegram: { chatId: "42", linkCode: "" } });
-      assert.deepEqual((yield* serverSettings.getSettings).telegram, {
-        botToken: "123:tg-secret",
-        botUsername: "",
-        chatId: "42",
-        linkCode: "",
-      });
-
-      const cleared = yield* serverSettings.updateSettings({ telegram: { botToken: "" } });
-      assert.equal(cleared.telegram.botToken, "");
-      assert.isTrue(Option.isNone(yield* secrets.get("telegram-bot-token")));
-    }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
-  );
-
   it.effect("a kept secret is dropped when the address it is sent to changes", () =>
     Effect.gen(function* () {
       const service = yield* ServerSettingsModule.ServerSettingsService;
@@ -2110,8 +2070,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
   );
 
-  // Fork: moving a plaintext Telegram token would otherwise rewrite the file without them.
-  it.effect("keeps the retired keys when a Telegram token moves but a legacy copy fails", () => {
+  // Fork: moving a plaintext speech key would otherwise rewrite the file without them.
+  it.effect("keeps the retired keys when an inline secret moves but a legacy copy fails", () => {
     const cause = new ServerSecretStore.SecretStoreReadError({
       resource: "bitbucket-access-token",
       cause: PlatformError.systemError({
@@ -2129,7 +2089,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       Layer.provideMerge(
         Layer.fresh(
           ServerConfig.layerTest(process.cwd(), {
-            prefix: "t3code-server-settings-legacy-telegram-test-",
+            prefix: "t3code-server-settings-legacy-inline-secret-test-",
           }),
         ),
       ),
@@ -2140,7 +2100,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
       const legacy = JSON.stringify({
         bitbucket: { email: "me@example.com", accessToken: "\u2022\u2022\u2022\u2022\u2022\u2022" },
-        telegram: { botToken: "123:tg-plain" },
+        cloudSpeechCredentials: { openrouter: "sk-or-plain" },
       });
       yield* fileSystem.writeFileString(serverConfig.settingsPath, legacy);
 

@@ -1288,15 +1288,6 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("simulator support xcode android studio sdk avd runtime")],
   },
   {
-    id: "telegram-bot",
-    title: "Telegram bot",
-    to: "/settings/devices",
-    searchTerms: [
-      "telegram bot botfather token chat link topics summary report voice note dispatch send",
-    ],
-    environmentOnly: true,
-  },
-  {
     id: "browser-profiles",
     title: msg("Browser profiles"),
     to: "/settings/browser",

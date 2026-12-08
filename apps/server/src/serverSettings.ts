@@ -192,7 +192,7 @@ export function redactServerSettingsForClient(
     : mapSettingsSecretValues(redacted, (value) =>
         isSecretReference(value) ? SECRET_REDACTED : value,
       );
-  const withProviders = redactMcpServerSecrets({
+  return redactMcpServerSecrets({
     ...shaped,
     observability: mapObservabilityUrls(shaped.observability, redactConfiguredUrl),
     secretProviders: withoutUnknownSecretProviderConfigs(shaped),
@@ -205,11 +205,6 @@ export function redactServerSettingsForClient(
           ),
         ),
   });
-  // fork: a pending Telegram link code lets whoever sends it to the bot become its
-  // owner, so clients only see that one is pending. It stays in settings.json.
-  return withProviders.telegram.linkCode.length > 0
-    ? { ...withProviders, telegram: { ...withProviders.telegram, linkCode: SECRET_REDACTED } }
-    : withProviders;
 }
 
 const mapObservabilityUrls = (
@@ -1291,7 +1286,7 @@ const make = Effect.gen(function* () {
       ? yield* moveInlineSettingsSecrets(sourceControlMigration.settings)
       : folded;
     // Fork: while a legacy source control secret could not be copied, no rewrite may drop the
-    // retired keys it still lives under (e.g. after moving a Telegram token); the next load retries.
+    // retired keys it still lives under; the next load retries.
     const legacySourceControlPending =
       settingsFileTrusted &&
       !legacySecretsCopied &&
@@ -1414,16 +1409,8 @@ const make = Effect.gen(function* () {
     | { readonly kind: "remove"; readonly operation: "remove-secret" | "remove-stale-secret" }
   );
 
-  const persistSettingsSecrets = (current: ServerSettings, requested: ServerSettings) =>
+  const persistSettingsSecrets = (current: ServerSettings, next: ServerSettings) =>
     Effect.sync(() => {
-      // fork: the redacted link code echoed back by a client keeps the pending one.
-      const next =
-        requested.telegram.linkCode === SECRET_REDACTED
-          ? {
-              ...requested,
-              telegram: { ...requested.telegram, linkCode: current.telegram.linkCode },
-            }
-          : requested;
       // Only sensitive rows own a stored secret; a plain duplicate must not hide one from cleanup.
       const previous = new Map<string, SettingsSecret>();
       const inlineValues = new Map<string, string>();

@@ -121,7 +121,7 @@ export function mapSettingsSecrets(
   return mapForkSecrets(mapped, map);
 }
 
-/** Fork-only secrets: a gateway usage source's management key and the Telegram bot token. */
+/** Fork-only secret: a gateway usage source's management key. */
 function mapForkSecrets(
   settings: ServerSettings,
   map: (secret: SettingsSecret) => SecretValue,
@@ -152,21 +152,7 @@ function mapForkSecrets(
       ];
     }),
   );
-  const botToken = map({
-    secretName: "telegram-bot-token",
-    kind: "field",
-    value: settings.telegram.botToken,
-    redacted: settings.telegram.botToken === SECRET_REDACTED,
-    sensitive: true,
-  });
-  return {
-    ...settings,
-    providerInstances,
-    telegram: {
-      ...settings.telegram,
-      botToken: botToken.redacted ? SECRET_REDACTED : botToken.value,
-    },
-  };
+  return { ...settings, providerInstances };
 }
 
 /**

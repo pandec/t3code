@@ -37,7 +37,6 @@ import { eventVersion as messageVersion } from "./NativeTelemetryClient.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as TtsService from "../voice/TtsService.ts";
-import * as VoiceTranscription from "../voice/VoiceTranscription.ts";
 import { subscribeBeforeSnapshotWithoutMutex } from "../utils/subscribeBeforeSnapshot.ts";
 
 const INITIAL_SAMPLE_DEADLINE_MS = 90_000;
@@ -428,7 +427,6 @@ export const make = Effect.fn("resourceTelemetry.desktopTelemetryReceiver.make")
   const shellEnvironment = yield* makeDesktopShellEnvironmentUpdates(environment, platform);
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const tts = yield* TtsService.TtsService;
-  const transcription = yield* VoiceTranscription.VoiceTranscription;
   const latest = yield* Ref.make(Option.none<DesktopHostTelemetrySnapshot>());
   const receiverStartedAt = yield* DateTime.now;
   const lastContactAtMs = yield* Ref.make(
@@ -626,7 +624,6 @@ export const make = Effect.fn("resourceTelemetry.desktopTelemetryReceiver.make")
         if (message.type === "shellEnvironment") {
           return recordContact.pipe(
             Effect.andThen(shellEnvironment.apply(message)),
-            Effect.andThen(transcription.refreshEnvironment),
             Effect.andThen(tts.refreshEnvironment),
           );
         }

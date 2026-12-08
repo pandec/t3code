@@ -862,7 +862,6 @@ describe("sparse ServerSettings wire encoding", () => {
       issues: [],
       providers: [],
       availableEditors: [],
-      speechToText: { available: false },
       textToSpeech: { available: false },
       observability: {
         logsDirectoryPath: "/tmp/logs",
@@ -899,7 +898,6 @@ describe("sparse ServerSettings wire encoding", () => {
       issues: [] as const,
       providers: [] as const,
       availableEditors: [] as const,
-      speechToText: { available: false },
       textToSpeech: { available: false },
       observability: {
         logsDirectoryPath: "/tmp/logs",

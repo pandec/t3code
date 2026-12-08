@@ -1097,9 +1097,6 @@ export const ServerConfig = Schema.Struct({
   directEndpoints: Schema.optionalKey(ForwardCompatibleArray(ServerDirectEndpoint)),
   observability: ServerObservability,
   settings: ServerSettings,
-  speechToText: Schema.Struct({
-    available: Schema.Boolean,
-  }).pipe(Schema.withDecodingDefault(Effect.succeed({ available: false }))),
   textToSpeech: ServerTextToSpeechAvailability.pipe(
     Schema.withDecodingDefault(Effect.succeed({ available: false })),
   ),

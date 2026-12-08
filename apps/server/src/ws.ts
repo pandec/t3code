@@ -2752,10 +2752,6 @@ const makeWsRpcHandlers = (
             ),
           },
           settings,
-          speechToText: {
-            available:
-              ((yield* HostProcess.Environment).ELEVENLABS_API_KEY?.trim().length ?? 0) > 0,
-          },
           textToSpeech: {
             available: yield* ttsService.isConfigured(settings.voice.tts.provider),
             persistentJobs: true,
