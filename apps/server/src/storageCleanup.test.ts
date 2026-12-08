@@ -1136,10 +1136,9 @@ it.live("removes a task folder's clean worktrees and keeps the one with uncommit
         }),
       ]);
       const shared = yield* service.runNow;
-      // Fork `inUse` replaces upstream's sibling-checkout count for threads bound inside the folder.
       expect(shared.entries.find((entry) => entry.path === root)).toMatchObject({
         outcome: "kept",
-        reason: "Worktree is in use by a session or a pending archive or move",
+        reason: "Shared by 2 threads",
       });
       expect(yield* fs.exists(`${root}/dist/api/tracked.txt`)).toBe(true);
 
@@ -3644,14 +3643,13 @@ describe("settled worktree rechecks", () => {
               }),
           });
           const report = yield* fixture.service.runNow;
-          expect(guards).toEqual([
-            null,
-            "worktree came into use since check",
-            "worktree came into use since check",
-          ]);
+          // A thread bound inside the folder counts as a sharer before the fork's in-use check.
+          const reason =
+            change === "held queue" ? "shared by 2 threads" : "worktree came into use since check";
+          expect(guards).toEqual([null, reason, reason]);
           expect(report.entries.find((entry) => entry.path === nested)).toMatchObject({
             outcome: "kept",
-            reason: "Worktree came into use since check",
+            reason: reason[0]!.toUpperCase() + reason.slice(1),
           });
           expect(yield* fixture.fs.exists(nested)).toBe(true);
         }),
