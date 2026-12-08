@@ -40,6 +40,7 @@ import * as ProcessRunner from "../processRunner.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProviderSessionRuntime from "../persistence/ProviderSessionRuntime.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import { resolveClaudeConfigDirPath } from "../provider/Drivers/ClaudeHome.ts";
 import { resolveCodexHomeLayout } from "../provider/Drivers/CodexHomeLayout.ts";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
@@ -997,6 +998,13 @@ export const make = Effect.gen(function* () {
   const projectStore = yield* ProjectStore.ProjectStoreV2;
   const runtimes = yield* ProviderSessionRuntime.ProviderSessionRuntimeRepository;
   const instanceRegistry = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
+  // An instance goes live once its secrets are read, so a cached scan may lack its home.
+  let registryGeneration = 0;
+  yield* Stream.runForEach(Stream.fromSubscription(yield* instanceRegistry.subscribeChanges), () =>
+    Effect.sync(() => {
+      registryGeneration += 1;
+    }),
+  ).pipe(Effect.forkScoped);
   const configuredT3Dirs = {
     baseDir: path.resolve(serverConfig.baseDir),
     worktreesDir: path.resolve(serverConfig.worktreesDir),
@@ -1593,18 +1601,6 @@ export const make = Effect.gen(function* () {
     ).pipe(Effect.orElseSucceed((): ReadonlyMap<string, string> => new Map()));
   });
 
-  const resolveClaudeConfigDir = (homePath: string, environmentHome?: string): string => {
-    const configured = homePath.trim();
-    if (configured.length > 0) {
-      return path.resolve(expandHomePath(configured, homeDir));
-    }
-    const fromEnvironment = environmentHome?.trim() ?? "";
-    if (fromEnvironment.length > 0) {
-      return path.resolve(expandHomePath(fromEnvironment, homeDir));
-    }
-    return path.join(homeDir, ".claude");
-  };
-
   const discoverClaudeTranscripts = Effect.fn("AgentSessionScanner.discoverClaudeTranscripts")(
     function* (homePath: string, providerInstanceId: ProviderInstanceId, operationBudget: number) {
       const projectsDir = path.join(homePath, "projects");
@@ -1992,19 +1988,12 @@ export const make = Effect.gen(function* () {
           if (resolved === undefined) continue;
           instanceVariables = resolved;
         }
-        const environmentHome = (name: "CLAUDE_CONFIG_DIR" | "CODEX_HOME") => {
-          const configured = instanceVariables?.findLast(
-            (variable) => variable.name === name,
-          )?.value;
-          return typeof configured === "string" ? configured : hostEnvironment[name];
-        };
-
+        const environment = yield* mergeProviderInstanceEnvironment(
+          instanceVariables,
+          hostEnvironment,
+        ).pipe(Effect.provideService(HostProcess.HomeDirectory, homeDir));
         let homePath: string;
         if (source === "pi") {
-          const environment = yield* mergeProviderInstanceEnvironment(
-            instanceVariables,
-            hostEnvironment,
-          ).pipe(Effect.provideService(HostProcess.HomeDirectory, homeDir));
           homePath = resolvePiSessionsDir(
             environment,
             piHome(environment, homeDir, platform),
@@ -2013,9 +2002,9 @@ export const make = Effect.gen(function* () {
         } else if (source === "claudeAgent") {
           const config = decodeClaudeSettings(instance.config ?? {});
           if (Option.isNone(config)) continue;
-          homePath = resolveClaudeConfigDir(
-            config.value.homePath,
-            environmentHome("CLAUDE_CONFIG_DIR"),
+          homePath = yield* resolveClaudeConfigDirPath(config.value, environment).pipe(
+            Effect.provideService(Path.Path, path),
+            Effect.provideService(HostProcess.HomeDirectory, homeDir),
           );
         } else {
           const config = decodeCodexSettings(instance.config ?? {});
@@ -2023,11 +2012,7 @@ export const make = Effect.gen(function* () {
           // Same home the Codex driver runs with: configured home, then the
           // instance's CODEX_HOME, then the instance's HOME/.codex. Shadow
           // overlays share their sessions with that home.
-          const instanceEnvironment = yield* mergeProviderInstanceEnvironment(
-            instanceVariables,
-            hostEnvironment,
-          );
-          const layout = yield* resolveCodexHomeLayout(config.value, instanceEnvironment).pipe(
+          const layout = yield* resolveCodexHomeLayout(config.value, environment).pipe(
             Effect.provideService(Path.Path, path),
           );
           homePath = layout.sharedHomePath;
@@ -2113,8 +2098,10 @@ export const make = Effect.gen(function* () {
   });
 
   let cachedCandidates: Effect.Success<ReturnType<typeof collectCandidates>> | null = null;
+  let cachedGeneration = 0;
 
   const scan: AgentSessionScanner["Service"]["scan"] = Effect.gen(function* () {
+    cachedGeneration = registryGeneration;
     cachedCandidates = yield* collectCandidates();
     const { candidates: raw, truncated } = cachedCandidates;
 
@@ -2226,7 +2213,12 @@ export const make = Effect.gen(function* () {
     const cutoffMs = nowMs - RECENT_THREAD_WINDOW_MS;
 
     // Imports recorded since a budget-truncated collection can free budget for transcripts it cut off.
-    if (cachedCandidates === null || cachedCandidates.metadataTruncated) {
+    if (
+      cachedCandidates === null ||
+      cachedCandidates.metadataTruncated ||
+      cachedGeneration !== registryGeneration
+    ) {
+      cachedGeneration = registryGeneration;
       cachedCandidates = yield* collectCandidates();
     }
     const { candidates } = cachedCandidates;
