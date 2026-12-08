@@ -39,6 +39,7 @@ import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProviderSessionRuntime from "../persistence/ProviderSessionRuntime.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import { resolveCodexHomeLayout } from "../provider/Drivers/CodexHomeLayout.ts";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
@@ -995,6 +996,7 @@ export const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const projectStore = yield* ProjectStore.ProjectStoreV2;
   const runtimes = yield* ProviderSessionRuntime.ProviderSessionRuntimeRepository;
+  const instanceRegistry = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
   const configuredT3Dirs = {
     baseDir: path.resolve(serverConfig.baseDir),
     worktreesDir: path.resolve(serverConfig.worktreesDir),
@@ -1980,8 +1982,18 @@ export const make = Effect.gen(function* () {
       const homes: Array<{ homePath: string; providerInstanceId: ProviderInstanceId }> = [];
       const seenHomes = new Set<string>();
       for (const { instanceId, config: instance } of instances) {
+        let instanceVariables = instance.environment;
+        // Settings hold secret references; the registry read them for the driver, so its values
+        // pick the same home. An instance whose secrets were not read runs no driver.
+        if (instanceVariables?.some((variable) => typeof variable.value !== "string")) {
+          const resolved = yield* (
+            instanceRegistry.getInstanceEnvironment?.(instanceId) ?? Effect.undefined
+          );
+          if (resolved === undefined) continue;
+          instanceVariables = resolved;
+        }
         const environmentHome = (name: "CLAUDE_CONFIG_DIR" | "CODEX_HOME") => {
-          const configured = instance.environment?.findLast(
+          const configured = instanceVariables?.findLast(
             (variable) => variable.name === name,
           )?.value;
           return typeof configured === "string" ? configured : hostEnvironment[name];
@@ -1990,7 +2002,7 @@ export const make = Effect.gen(function* () {
         let homePath: string;
         if (source === "pi") {
           const environment = yield* mergeProviderInstanceEnvironment(
-            instance.environment,
+            instanceVariables,
             hostEnvironment,
           ).pipe(Effect.provideService(HostProcess.HomeDirectory, homeDir));
           homePath = resolvePiSessionsDir(
@@ -2012,7 +2024,7 @@ export const make = Effect.gen(function* () {
           // instance's CODEX_HOME, then the instance's HOME/.codex. Shadow
           // overlays share their sessions with that home.
           const instanceEnvironment = yield* mergeProviderInstanceEnvironment(
-            instance.environment,
+            instanceVariables,
             hostEnvironment,
           );
           const layout = yield* resolveCodexHomeLayout(config.value, instanceEnvironment).pipe(

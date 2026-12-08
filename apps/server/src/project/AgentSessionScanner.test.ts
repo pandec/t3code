@@ -13,6 +13,8 @@ import {
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
+  type ResolvedProviderInstanceEnvironment,
+  SecretProviderId,
   type ServerSettings as ContractServerSettings,
   ThreadId,
 } from "@t3tools/contracts";
@@ -32,6 +34,7 @@ import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProviderSessionRuntime from "../persistence/ProviderSessionRuntime.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AgentSessionScanner from "./AgentSessionScanner.ts";
 
@@ -67,6 +70,8 @@ interface ScannerTestInput {
     readonly sources: ReadonlyArray<AgentSessionImportSource>;
   };
   readonly processRunner?: Layer.Layer<ProcessRunner.ProcessRunner>;
+  /** Environments the registry read secrets into, by instance id. */
+  readonly resolvedEnvironments?: Readonly<Record<string, ResolvedProviderInstanceEnvironment>>;
 }
 
 const layerRuntimeRepository = (imported: ScannerTestInput["importedTranscripts"]) =>
@@ -136,6 +141,10 @@ const layerScannerTest = (input: ScannerTestInput) =>
         ),
         layerProjectStore(input.importedWorkspaceRoots ?? []),
         layerRuntimeRepository(input.importedTranscripts),
+        Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
+          getInstanceEnvironment: (instanceId) =>
+            Effect.succeed(input.resolvedEnvironments?.[instanceId]),
+        }),
       ),
     ),
   );
@@ -626,6 +635,48 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
         expect(result.candidates.map((candidate) => candidate.path).sort()).toEqual(
           [sharedWorkspace, userWorkspace].sort(),
         );
+      }),
+    );
+
+    it.effect("scans the Codex home a secret-backed CODEX_HOME resolves to", () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const claudeHomePath = yield* makeTempDir("t3code-claude-legacy-");
+        const codexHomePath = yield* makeTempDir("t3code-codex-legacy-");
+        const secretHome = yield* makeTempDir("t3code-codex-secret-home-");
+        const workspace = yield* makeTempDir("t3code-workspace-secret-");
+        yield* writeTranscript({
+          filePath: path.join(secretHome, "sessions", "2026", "01", "01", "rollout-session.jsonl"),
+          contents: codexRolloutLine(workspace),
+          mtimeMs: Date.parse("2026-01-01T00:00:00.000Z"),
+        });
+        const codexHome = {
+          provider: SecretProviderId.make("personal"),
+          reference: "op://Work/Codex/home",
+        };
+
+        const scan = (resolvedEnvironments: ScannerTestInput["resolvedEnvironments"]) =>
+          runScan({
+            claudeHomePath,
+            codexHomePath,
+            hostEnvironment: {},
+            providerInstances: {
+              [ProviderInstanceId.make("codex-secret")]: {
+                driver: ProviderDriverKind.make("codex"),
+                environment: [{ name: "CODEX_HOME", value: codexHome, sensitive: true }],
+                config: {},
+              },
+            },
+            ...(resolvedEnvironments === undefined ? {} : { resolvedEnvironments }),
+          });
+
+        const resolved = yield* scan({
+          "codex-secret": [{ name: "CODEX_HOME", value: secretHome, sensitive: true }],
+        });
+        expect(resolved.candidates.map((candidate) => candidate.path)).toEqual([workspace]);
+        // Unread secrets mean no running driver, so no guessed home is scanned.
+        const unread = yield* scan(undefined);
+        expect(unread.candidates).toEqual([]);
       }),
     );
 

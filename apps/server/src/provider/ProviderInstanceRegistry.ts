@@ -47,6 +47,10 @@ export class ProviderInstanceRegistry extends Context.Service<
     readonly getInstanceConfig?: (
       instanceId: ProviderInstanceId,
     ) => Effect.Effect<ProviderInstanceConfig | undefined>;
+    /** The environment a live instance's driver was created with, secrets read. Optional like `getInstanceConfig`. */
+    readonly getInstanceEnvironment?: (
+      instanceId: ProviderInstanceId,
+    ) => Effect.Effect<ResolvedProviderInstanceEnvironment | undefined>;
     readonly listInstances: Effect.Effect<ReadonlyArray<ProviderInstance>>;
     readonly listUnavailable: Effect.Effect<ReadonlyArray<ServerProvider>>;
     /** streamChanges subscribes on consumption; use subscribeChanges before forking to avoid missing the next publish. */
@@ -785,6 +789,8 @@ export const makeProviderInstanceRegistry = Effect.fn(
   const registry: ProviderInstanceRegistry["Service"] = {
     getInstance: (id) => Ref.get(entries).pipe(Effect.map((map) => map.get(id)?.instance)),
     getInstanceConfig: (id) => Ref.get(entries).pipe(Effect.map((map) => map.get(id)?.entry)),
+    getInstanceEnvironment: (id) =>
+      Ref.get(entries).pipe(Effect.map((map) => map.get(id)?.secrets.environment)),
     listInstances: Ref.get(entries).pipe(
       Effect.map(
         (map) =>
