@@ -240,7 +240,7 @@ import * as ProviderUsageRefresh from "./provider/ProviderUsageRefresh.ts";
 import * as ProviderInstanceRegistry from "./provider/ProviderInstanceRegistry.ts";
 import { configureOpenRouterCredits, readOpenRouterCredits } from "./provider/openRouterCredits.ts";
 import { MessageSpeech } from "./voice/MessageSpeech.ts";
-import { recordingSpeechAvailable } from "./voice/RecordingSpeech.ts";
+import { RecordingSpeech } from "./voice/RecordingSpeech.ts";
 import {
   configureLinear,
   createLinearComment,
@@ -2099,6 +2099,7 @@ type WsRpcServices =
   | ManagedProjectFolders.ManagedProjectFolders
   | McpAppRequests.McpAppRequests
   | MessageSpeech
+  | RecordingSpeech
   | NpmRelease.NpmRelease
   | OrchestrationEventStore.OrchestrationEventStore
   | Orchestrator.OrchestratorV2
@@ -2341,6 +2342,7 @@ const makeWsRpcHandlers = (
       const wsHttpClient = yield* HttpClient.HttpClient;
       const serverSecretStore = yield* ServerSecretStore.ServerSecretStore;
       const messageSpeech = yield* MessageSpeech;
+      const recordingSpeech = yield* RecordingSpeech;
       const provideSecretHttpServices = <A, E>(
         effect: Effect.Effect<A, E, HttpClient.HttpClient | ServerSecretStore.ServerSecretStore>,
       ): Effect.Effect<A, E> =>
@@ -2751,7 +2753,7 @@ const makeWsRpcHandlers = (
           },
           settings,
           textToSpeech: {
-            available: recordingSpeechAvailable(settings),
+            available: yield* recordingSpeech.available(settings),
             persistentJobs: true,
           },
           ...(serverSettings.managedPolicy === undefined
@@ -4849,20 +4851,21 @@ const makeWsRpcHandlers = (
                     )
                   : Stream.empty;
               const settingsUpdates = settingsChanges.pipe(
-                Stream.map((settings) => ({
-                  version: 1 as const,
-                  type: "settingsUpdated" as const,
-                  payload: {
-                    settings: ServerSettings.redactServerSettingsForClient(
-                      settings,
-                      settingsClient,
-                    ),
-                    textToSpeech: {
-                      available: recordingSpeechAvailable(settings),
-                      persistentJobs: true,
-                    },
-                  },
-                })),
+                Stream.mapEffect((settings) =>
+                  recordingSpeech.available(settings).pipe(
+                    Effect.map((available) => ({
+                      version: 1 as const,
+                      type: "settingsUpdated" as const,
+                      payload: {
+                        settings: ServerSettings.redactServerSettingsForClient(
+                          settings,
+                          settingsClient,
+                        ),
+                        textToSpeech: { available, persistentJobs: true },
+                      },
+                    })),
+                  ),
+                ),
               );
 
               const liveUpdates = Stream.merge(

@@ -239,6 +239,7 @@ import * as ProviderInstanceHealth from "./provider/ProviderInstanceHealth.ts";
 import * as ProviderUsageRefresh from "./provider/ProviderUsageRefresh.ts";
 import * as SessionImportService from "./sessionImport/SessionImportService.ts";
 import { MessageSpeech } from "./voice/MessageSpeech.ts";
+import { RecordingSpeech } from "./voice/RecordingSpeech.ts";
 import * as ProjectService from "./project/ProjectService.ts";
 import {
   layerWsRpc,
@@ -1619,6 +1620,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   ),
   Layer.mock(LabsService.LabsService)({}),
   Layer.mock(MessageSpeech)({}),
+  Layer.mock(RecordingSpeech)({ available: () => Effect.succeed(false) }),
   Layer.mock(ProviderInstanceHealth.ProviderInstanceHealth)({}),
   Layer.mock(ProviderUsageRefresh.ProviderUsageRefresh)({}),
   Layer.mock(RecentArchivedThreads.RecentArchivedThreads)({}),

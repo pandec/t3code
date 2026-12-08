@@ -42,7 +42,12 @@ import {
 import { readThreadSummaries } from "../messageArtifacts/threadSummaries.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 import { estimateSpeechDurationMs } from "./speechDuration.ts";
-import { RECORDING_MAX_SCRIPT_CHARS, RecordingSpeech } from "./RecordingSpeech.ts";
+import {
+  RECORDING_MAX_SCRIPT_CHARS,
+  RecordingSpeech,
+  recordingVoiceIdentity,
+  recordingVoiceKey,
+} from "./RecordingSpeech.ts";
 import { isSpeechAudioMimeType, MP3_MIME_TYPE, speechFileExtension } from "./ttsTypes.ts";
 
 export { makeMessageArtifactLockCoordinator as makeMessageSpeechLockCoordinator };
@@ -238,6 +243,8 @@ interface LineageThread {
 
 interface MessageSpeechJob {
   readonly threadId: string;
+  /** `recordingVoiceKey` of the voice it records with; only matching requests join it. */
+  readonly voiceKey: string;
   readonly done: Deferred.Deferred<MessageSpeechSynthesisResult, MessageSpeechError>;
 }
 
@@ -308,11 +315,7 @@ export const make = Effect.gen(function* () {
     if (!(yield* recordingSpeech.usable(voice))) {
       return yield* new MessageSpeechError({ reason: "unavailable" });
     }
-    // The vendor is part of the model so a cache hit for one provider's model
-    // id never serves another provider's audio.
-    const ttsModel = `${voice.provider}:${voice.model || "default"}`;
-    const voiceId = voice.voice || "default";
-    const maxChars = RECORDING_MAX_SCRIPT_CHARS;
+    const { ttsModel, voiceId } = recordingVoiceIdentity(voice);
 
     const source = yield* findMessageArtifactSource(sql, messageId).pipe(
       Effect.mapError(storageError),
@@ -324,7 +327,6 @@ export const make = Effect.gen(function* () {
       role: source.role,
       isStreaming: source.streaming !== 0,
       text: source.text,
-      maxSourceChars: maxChars,
     });
     if (sourceFailure !== null) {
       return yield* new MessageSpeechError({ reason: sourceFailure });
@@ -364,7 +366,7 @@ export const make = Effect.gen(function* () {
 
     const script = yield* speechScripts.generate({
       messageId,
-      maxScriptChars: maxChars,
+      maxScriptChars: RECORDING_MAX_SCRIPT_CHARS,
       modelSelection: settings.textGenerationModelSelection,
       instructions: voice.instructions,
     });
@@ -471,7 +473,7 @@ export const make = Effect.gen(function* () {
     voice: RecordingVoice,
   ) {
     const done = yield* Deferred.make<MessageSpeechSynthesisResult, MessageSpeechError>();
-    jobs.set(messageId, { threadId, done });
+    jobs.set(messageId, { threadId, voiceKey: recordingVoiceKey(voice), done });
     yield* publishChange(threadId, messageId);
     yield* runJob(messageId, voice).pipe(
       Effect.timeoutOrElse({
@@ -510,8 +512,9 @@ export const make = Effect.gen(function* () {
   const synthesize = Effect.fn("MessageSpeech.synthesize")(function* (
     request: MessageSpeechSynthesisRequest,
   ) {
-    const running = jobs.get(request.messageId);
-    if (running !== undefined) return yield* Deferred.await(running.done);
+    // The requester's voice becomes the reply voice even when it joins a running job.
+    if (request.voice !== undefined) yield* recordingSpeech.remember(request.voice);
+    const voice = request.voice ?? (yield* recordingSpeech.replyVoice);
     const source = yield* findMessageArtifactSource(sql, request.messageId).pipe(
       Effect.mapError(storageError),
     );
@@ -527,15 +530,21 @@ export const make = Effect.gen(function* () {
     if (sourceFailure !== null) {
       return yield* new MessageSpeechError({ reason: sourceFailure });
     }
-    const voice = request.voice ?? (yield* recordingSpeech.replyVoice);
     if (voice === null) {
       return yield* new MessageSpeechError({ reason: "unavailable" });
     }
-    if (request.voice !== undefined) yield* recordingSpeech.remember(request.voice);
-    const done =
-      jobs.get(request.messageId)?.done ??
-      (yield* startJob(request.messageId, source.threadId, voice));
-    return yield* Deferred.await(done);
+    // A message holds one recording: join a job recording this voice, and let one recording
+    // another voice finish before starting over with this one.
+    const voiceKey = recordingVoiceKey(voice);
+    let running = jobs.get(request.messageId);
+    while (running !== undefined) {
+      if (running.voiceKey === voiceKey) return yield* Deferred.await(running.done);
+      yield* Deferred.await(running.done).pipe(Effect.exit);
+      // A finished job may still be listed until its cleanup runs; it is not waited on again.
+      const next = jobs.get(request.messageId);
+      running = next === running ? undefined : next;
+    }
+    return yield* Deferred.await(yield* startJob(request.messageId, source.threadId, voice));
   });
 
   /**

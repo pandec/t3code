@@ -25,6 +25,7 @@ import { splitReadAloudSpans } from "@t3tools/shared/read-aloud";
 import { cloudSpeechLanguages, effectiveSpeechLanguage } from "@t3tools/shared/speech";
 import * as Context from "effect/Context";
 import * as ByteSize from "effect/ByteSize";
+import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Stream from "effect/Stream";
@@ -223,7 +224,7 @@ function openRouterStyle(model: string, instructions: string | undefined) {
 // and OpenRouter's Seed Audio accepts 3,000 characters. Pieces stream back to back, so small is cheap.
 const CLOUD_SYNTHESIS_TEXT_LIMIT = 1000;
 const XAI_SPEECH_RATE = 24_000;
-const SYNTHESIS_STALL_TIMEOUT = "30 seconds";
+const SYNTHESIS_STALL_TIMEOUT: Duration.Input = "30 seconds";
 
 function wave(samples: Float32Array) {
   const buffer = new ArrayBuffer(44 + samples.length * 2);
@@ -318,6 +319,8 @@ export class CloudSpeech extends Context.Service<
     readonly stream: (
       provider: CloudSpeechSynthesisProvider,
       request: SpeechSynthesisRequest,
+      /** Fork: how long a body may pause; recordings wait longer than live playback. */
+      stallTimeout?: Duration.Input,
     ) => Stream.Stream<SpeechSynthesisPart, SpeechSynthesisError | ServerSettingsError>;
     readonly configured: Effect.Effect<CloudSpeechKeys, ServerSettingsError>;
     /** OpenRouter's public transcription catalog, cached briefly on this server. */
@@ -634,7 +637,11 @@ export const layer = Layer.effect(
       );
     });
     const synthesizePiece = Effect.fn("CloudSpeech.synthesizePiece")(
-      function* (provider: CloudSpeechSynthesisProvider, input: SpeechSynthesisRequest) {
+      function* (
+        provider: CloudSpeechSynthesisProvider,
+        input: SpeechSynthesisRequest,
+        stallTimeout: Duration.Input,
+      ) {
         const unavailable = (cause?: unknown) =>
           isSynthesisError(cause)
             ? cause
@@ -671,7 +678,7 @@ export const layer = Layer.effect(
             ),
             // The request timeout ends at the headers; a body that stalls must fail too.
             Stream.timeoutOrElse({
-              duration: SYNTHESIS_STALL_TIMEOUT,
+              duration: stallTimeout,
               orElse: () => Stream.fail(unavailable()),
             }),
           );
@@ -734,7 +741,7 @@ export const layer = Layer.effect(
           ),
           // The request timeout ends at the headers; a body that stalls must fail too.
           Stream.timeoutOrElse({
-            duration: SYNTHESIS_STALL_TIMEOUT,
+            duration: stallTimeout,
             orElse: () => Stream.fail(unavailable()),
           }),
         );
@@ -750,7 +757,11 @@ export const layer = Layer.effect(
     );
     // Pieces play back to back as one stream; each is requested once the last one ends. A piece's
     // words move to its place in the request text and to where its audio starts.
-    const stream = (provider: CloudSpeechSynthesisProvider, request: SpeechSynthesisRequest) =>
+    const stream = (
+      provider: CloudSpeechSynthesisProvider,
+      request: SpeechSynthesisRequest,
+      stallTimeout: Duration.Input = SYNTHESIS_STALL_TIMEOUT,
+    ) =>
       Stream.suspend(() => {
         let elapsed = 0;
         return Stream.fromIterable(
@@ -760,7 +771,7 @@ export const layer = Layer.effect(
           // requested while this one plays.
           Stream.mapEffect(
             (span) =>
-              synthesizePiece(provider, { ...request, text: span.text }).pipe(
+              synthesizePiece(provider, { ...request, text: span.text }, stallTimeout).pipe(
                 Effect.map((parts) => ({ span, parts })),
               ),
             { concurrency: 2 },

@@ -1,5 +1,9 @@
 import { assert, it } from "@effect/vitest";
-import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@t3tools/contracts";
+import {
+  DEFAULT_SERVER_SETTINGS,
+  EMPTY_SPEECH_SYNTHESIS_CATALOG,
+  type ServerSettings,
+} from "@t3tools/contracts";
 import { applyServerSettingsPatch } from "@t3tools/shared/serverSettings";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -18,6 +22,7 @@ import { LEGACY_OPENROUTER_TTS_SECRET_NAME, make } from "./RecordingSpeech.ts";
 const makeHarness = Effect.fn("makeHarness")(function* (input: {
   readonly settings: ServerSettings;
   readonly legacyKey?: string;
+  readonly localInstalled?: boolean;
 }) {
   const settings = yield* Ref.make(input.settings);
   const secrets = yield* Ref.make(
@@ -28,6 +33,7 @@ const makeHarness = Effect.fn("makeHarness")(function* (input: {
     ),
   );
   const keys = yield* Ref.make<ReadonlyArray<string>>([]);
+  const stallTimeouts = yield* Ref.make<ReadonlyArray<unknown>>([]);
   const inFlight = yield* Ref.make({ now: 0, max: 0 });
   // The first piece finishes only once another runs beside it, so it also finishes last.
   const overlapped = yield* Deferred.make<void>();
@@ -54,12 +60,15 @@ const makeHarness = Effect.fn("makeHarness")(function* (input: {
           `${provider}:${key !== null && Redacted.isRedacted(key) ? Redacted.value(key) : ""}`,
         ]),
       synthesisModels: () => Effect.die("unused"),
-      stream: (_provider, request) =>
+      stream: (_provider, request, stallTimeout) =>
         Stream.fromEffect(
-          Ref.updateAndGet(inFlight, ({ now, max }) => ({
-            now: now + 1,
-            max: Math.max(max, now + 1),
-          })).pipe(
+          Ref.update(stallTimeouts, (seen) => [...seen, stallTimeout]).pipe(
+            Effect.andThen(
+              Ref.updateAndGet(inFlight, ({ now, max }) => ({
+                now: now + 1,
+                max: Math.max(max, now + 1),
+              })),
+            ),
             Effect.tap(({ now }) =>
               now > 1 ? Deferred.succeed(overlapped, undefined) : Effect.void,
             ),
@@ -69,10 +78,22 @@ const makeHarness = Effect.fn("makeHarness")(function* (input: {
           ),
         ),
     }),
-    Layer.mock(LocalSpeechSynthesis.LocalSpeechSynthesis)({}),
+    Layer.mock(LocalSpeechSynthesis.LocalSpeechSynthesis)({
+      catalog: Effect.succeed({
+        ...EMPTY_SPEECH_SYNTHESIS_CATALOG,
+        models: [
+          {
+            id: "local-voice",
+            name: "Local voice",
+            voices: [],
+            install: { state: input.localInstalled ? "installed" : "downloadable", size: 1 },
+          },
+        ],
+      }),
+    }),
   );
   const service = yield* make.pipe(Effect.provide(layer));
-  return { service, settings, secrets, keys, inFlight };
+  return { service, settings, secrets, keys, inFlight, stallTimeouts };
 });
 
 it.effect("moves the fork's OpenRouter key and profile to Settings → Voice once", () =>
@@ -102,7 +123,7 @@ it.effect("moves the fork's OpenRouter key and profile to Settings → Voice onc
   }),
 );
 
-it.effect("keeps a key already saved in Settings → Voice and stops reading the fork's", () =>
+it.effect("keeps a different key already saved in Settings → Voice and the fork's too", () =>
   Effect.gen(function* () {
     const harness = yield* makeHarness({
       settings: {
@@ -117,7 +138,38 @@ it.effect("keeps a key already saved in Settings → Voice and stops reading the
 
     assert.deepEqual(yield* Ref.get(harness.keys), []);
     assert.equal((yield* Ref.get(harness.settings)).voice.speech?.provider, "openrouter");
+    // The fork's key is not read again, but a different key is never deleted unseen.
+    assert.equal((yield* Ref.get(harness.secrets)).size, 1);
+  }),
+);
+
+it.effect("drops the fork's key when Settings → Voice already holds the same one", () =>
+  Effect.gen(function* () {
+    const harness = yield* makeHarness({
+      settings: {
+        ...DEFAULT_SERVER_SETTINGS,
+        cloudSpeechCredentials: {
+          ...DEFAULT_SERVER_SETTINGS.cloudSpeechCredentials,
+          openrouter: "sk-or-same",
+        },
+      },
+      legacyKey: "sk-or-same",
+    });
+
+    assert.deepEqual(yield* Ref.get(harness.keys), []);
     assert.equal((yield* Ref.get(harness.secrets)).size, 0);
+  }),
+);
+
+it.effect("offers listening with an installed local model and no hosted keys", () =>
+  Effect.gen(function* () {
+    const without = yield* makeHarness({ settings: DEFAULT_SERVER_SETTINGS });
+    assert.isFalse(yield* without.service.available(DEFAULT_SERVER_SETTINGS));
+    const installed = yield* makeHarness({
+      settings: DEFAULT_SERVER_SETTINGS,
+      localInstalled: true,
+    });
+    assert.isTrue(yield* installed.service.available(DEFAULT_SERVER_SETTINGS));
   }),
 );
 
@@ -138,5 +190,12 @@ it.effect("synthesizes long scripts in parallel pieces joined in script order", 
     );
     assert.equal(recorded.mimeType, "audio/mpeg");
     assert.isAbove((yield* Ref.get(harness.inFlight)).max, 1);
+    // Recordings wait longer for a slow piece than live Read aloud does.
+    assert.deepEqual(yield* Ref.get(harness.stallTimeouts), [
+      "2 minutes",
+      "2 minutes",
+      "2 minutes",
+      "2 minutes",
+    ]);
   }),
 );

@@ -199,6 +199,7 @@ const makeServices = Effect.fn("makeServices")(function* (
     Effect.provideService(TextGeneration, textGeneration),
   );
   const recordingSpeech = RecordingSpeech.of({
+    available: () => Effect.succeed(true),
     replyVoice: Effect.succeed({
       provider: "openrouter",
       model: "router",

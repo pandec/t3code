@@ -27,6 +27,12 @@ import { MP3_MIME_TYPE } from "./ttsTypes.ts";
  */
 const HOSTED_PIECE_CONCURRENCY = 4;
 
+/**
+ * How long a hosted piece may go without audio. Live Read aloud gives up after 30 seconds; a
+ * recording has its job's whole budget, and some models send nothing until a piece is spoken.
+ */
+const RECORDING_STALL_TIMEOUT = "2 minutes";
+
 /** Longest script one recording takes, so a long one still finishes within the job timeout. */
 export const RECORDING_MAX_SCRIPT_CHARS = 20_000;
 
@@ -61,11 +67,24 @@ const recordingError = (error: SpeechSynthesisError | ServerSettingsError) => {
   }
 };
 
-/** Whether listening can run here: a hosted provider has a key, or the last voice is local. */
-export const recordingSpeechAvailable = (settings: ServerSettings): boolean => {
-  const { xai, openrouter, elevenlabs } = settings.cloudSpeechCredentials;
-  return Boolean(xai || openrouter || elevenlabs) || settings.voice.speech?.provider === "local";
-};
+/**
+ * How a recording names its voice. The vendor is part of the model so a cache hit for one
+ * provider's model never serves another's audio, and a set language is part of the voice.
+ */
+export const recordingVoiceIdentity = (voice: RecordingVoice) => ({
+  ttsModel: `${voice.provider}:${voice.model || "default"}`,
+  voiceId: `${voice.voice || "default"}${voice.language === "auto" ? "" : `@${voice.language}`}`,
+});
+
+/** Equal for requests that produce the same recording. */
+export const recordingVoiceKey = (voice: RecordingVoice) =>
+  JSON.stringify([
+    voice.provider,
+    voice.model,
+    voice.voice,
+    voice.language,
+    voice.instructions?.trim() ?? "",
+  ]);
 
 /** The voice a fork profile from before Settings → Voice resolved to. */
 export const legacyRecordingVoice = (voice: VoiceSettings): RecordingVoice | null => {
@@ -88,6 +107,11 @@ export interface RecordedSpeech {
 }
 
 export interface RecordingSpeechShape {
+  /**
+   * Whether listening can run with `settings`: a hosted provider has a key, the last voice is
+   * local, or a local model is installed.
+   */
+  readonly available: (settings: ServerSettings) => Effect.Effect<boolean>;
   /** The voice agent replies use: that of the last listening request here. */
   readonly replyVoice: Effect.Effect<RecordingVoice | null>;
   /** Whether `voice` can synthesize here: a local model, or a hosted provider with a key. */
@@ -109,13 +133,6 @@ export class RecordingSpeech extends Context.Service<RecordingSpeech, RecordingS
   "t3/voice/RecordingSpeech",
 ) {}
 
-const sameVoice = (left: RecordingVoice, right: RecordingVoice) =>
-  left.provider === right.provider &&
-  left.model === right.model &&
-  left.voice === right.voice &&
-  left.language === right.language &&
-  (left.instructions ?? "") === (right.instructions ?? "");
-
 export const make = Effect.gen(function* () {
   const settings = yield* ServerSettingsService;
   const cloud = yield* CloudSpeech.CloudSpeech;
@@ -130,7 +147,8 @@ export const make = Effect.gen(function* () {
       Option.filter((key) => key.length > 0),
     );
     const current = yield* settings.getSettings;
-    if (Option.isSome(legacyKey) && !current.cloudSpeechCredentials.openrouter) {
+    const saved = current.cloudSpeechCredentials.openrouter;
+    if (Option.isSome(legacyKey) && !saved) {
       yield* cloud.setKey("openrouter", Redacted.make(legacyKey.value));
     }
     if (current.voice.speech === null) {
@@ -141,7 +159,10 @@ export const make = Effect.gen(function* () {
           : null);
       if (seeded !== null) yield* settings.updateSettings({ voice: { speech: seeded } });
     }
-    if (Option.isSome(legacyKey)) yield* secrets.remove(LEGACY_OPENROUTER_TTS_SECRET_NAME);
+    // A different key saved there wins, but the fork's stays where it is rather than being lost.
+    if (Option.isSome(legacyKey) && (!saved || saved === legacyKey.value)) {
+      yield* secrets.remove(LEGACY_OPENROUTER_TTS_SECRET_NAME);
+    }
   }).pipe(
     Effect.catchCause((cause) =>
       Effect.logWarning("Could not migrate the fork's speech settings.", { cause }),
@@ -152,6 +173,17 @@ export const make = Effect.gen(function* () {
     Effect.map((value) => value.voice.speech),
     Effect.orElseSucceed(() => null),
   );
+
+  const available = (value: ServerSettings) => {
+    const { xai, openrouter, elevenlabs } = value.cloudSpeechCredentials;
+    return xai || openrouter || elevenlabs || value.voice.speech?.provider === "local"
+      ? Effect.succeed(true)
+      : local.catalog.pipe(
+          Effect.map((catalog) =>
+            catalog.models.some((model) => model.install?.state === "installed"),
+          ),
+        );
+  };
 
   const usable = ({ provider }: RecordingVoice) =>
     provider === "local"
@@ -164,7 +196,7 @@ export const make = Effect.gen(function* () {
   const remember = (voice: RecordingVoice) =>
     replyVoice.pipe(
       Effect.flatMap((stored) =>
-        stored !== null && sameVoice(stored, voice)
+        stored !== null && recordingVoiceKey(stored) === recordingVoiceKey(voice)
           ? Effect.void
           : settings.updateSettings({ voice: { speech: voice } }).pipe(Effect.asVoid),
       ),
@@ -193,7 +225,9 @@ export const make = Effect.gen(function* () {
           ...(instructions ? { instructions } : {}),
         };
         return (
-          provider === "local" ? local.stream(request) : cloud.stream(provider, request)
+          provider === "local"
+            ? local.stream(request)
+            : cloud.stream(provider, request, RECORDING_STALL_TIMEOUT)
         ).pipe(
           Stream.filter((part): part is Uint8Array => part instanceof Uint8Array),
           Stream.runCollect,
@@ -222,7 +256,7 @@ export const make = Effect.gen(function* () {
     }),
   );
 
-  return RecordingSpeech.of({ replyVoice, usable, remember, synthesize });
+  return RecordingSpeech.of({ available, replyVoice, usable, remember, synthesize });
 });
 
 function joinBytes(chunks: ReadonlyArray<Uint8Array>): Uint8Array {

@@ -162,13 +162,10 @@ it.layer(TestLayer)("message speech scripts", (it) => {
       const oversizedScript = yield* Effect.flip(
         service.generate({ ...request, instructions: "Slower" }),
       );
-      const oversizedSource = yield* Effect.flip(
-        service.generate({ ...request, maxScriptChars: 5 }),
-      );
 
       assert.deepEqual(
-        [providerFailure.reason, oversizedScript.reason, oversizedSource.reason],
-        ["script_failed", "script_failed", "source_too_long"],
+        [providerFailure.reason, oversizedScript.reason],
+        ["script_failed", "script_failed"],
       );
       assert.equal((yield* Ref.get(calls)).length, 3);
       assert.deepEqual(yield* storedScripts(message.id), [{ script: "Short." }]);

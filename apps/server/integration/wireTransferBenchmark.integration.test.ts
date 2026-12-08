@@ -124,6 +124,7 @@ import * as AgentMcpServers from "../src/mcp/AgentMcpServers.ts";
 import * as McpAppRequests from "../src/mcpApps/McpAppRequests.ts";
 import * as LabsService from "../src/labs/LabsService.ts";
 import { MessageSpeech } from "../src/voice/MessageSpeech.ts";
+import { RecordingSpeech } from "../src/voice/RecordingSpeech.ts";
 import * as ProviderInstanceHealth from "../src/provider/ProviderInstanceHealth.ts";
 import * as ProviderUsageRefresh from "../src/provider/ProviderUsageRefresh.ts";
 import * as RecentArchivedThreads from "../src/orchestration-v2/RecentArchivedThreads.ts";
@@ -1317,6 +1318,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         // Fork services the handler map requires.
         Layer.mock(LabsService.LabsService)({}),
         Layer.mock(MessageSpeech)({}),
+        Layer.mock(RecordingSpeech)({ available: () => Effect.succeed(false) }),
         Layer.mock(ProviderInstanceHealth.ProviderInstanceHealth)({}),
         Layer.mock(ProviderUsageRefresh.ProviderUsageRefresh)({}),
         Layer.mock(RecentArchivedThreads.RecentArchivedThreads)({}),

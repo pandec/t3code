@@ -72,12 +72,14 @@ const makeSpeech = Effect.fn("makeSpeech")(function* (
     generateReviewGuide: () => Effect.die("unused"),
     generateTranscriptionPostProcessing: () => Effect.die("unused"),
     generateMessageSummary: () => Effect.die("unused"),
-    generateSpeechScript: (input) => Effect.succeed({ script: `Spoken: ${input.message}` }),
+    generateSpeechScript: (input) =>
+      Effect.succeed({ script: `Spoken: ${input.message}`.slice(0, input.maxScriptChars) }),
   });
   const scripts = yield* MessageSpeechScript.make.pipe(
     Effect.provideService(TextGeneration, textGeneration),
   );
   const recordingSpeech = RecordingSpeech.of({
+    available: () => Effect.succeed(true),
     replyVoice: Ref.get(replyVoice),
     usable: () => Effect.succeed(true),
     remember: (voice) => Ref.set(replyVoice, voice),
@@ -271,6 +273,51 @@ it.layer(TestLayer)("message listening", (it) => {
       assert.equal(result.origin, "user");
       assert.deepEqual(yield* Ref.get(voices), [deviceVoice]);
       assert.deepEqual(yield* Ref.get(replyVoice), deviceVoice);
+    }),
+  );
+
+  it.effect("records another voice after a running job instead of joining it", () =>
+    Effect.gen(function* () {
+      const message = yield* seed("speech-two-voices", "Two voices.");
+      const entered = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const { service, voices, replyVoice } = yield* makeSpeech((text) =>
+        Deferred.succeed(entered, undefined).pipe(
+          Effect.andThen(Deferred.await(release)),
+          Effect.as(new TextEncoder().encode(text)),
+        ),
+      );
+      const english: RecordingVoice = { ...STORED_VOICE, language: "en" };
+      const polish: RecordingVoice = { ...STORED_VOICE, language: "pl" };
+
+      const first = yield* Effect.forkChild(
+        service.synthesize({ messageId: message.id, voice: english }),
+      );
+      yield* Deferred.await(entered);
+      const second = yield* Effect.forkChild(
+        service.synthesize({ messageId: message.id, voice: polish }),
+      );
+      yield* Deferred.succeed(release, undefined);
+      const firstResult = yield* Fiber.join(first);
+      const secondResult = yield* Fiber.join(second);
+
+      // Only the language differs, and that alone is a different recording.
+      assert.notEqual(firstResult.speechId, secondResult.speechId);
+      assert.deepEqual(yield* Ref.get(voices), [english, polish]);
+      assert.deepEqual(yield* Ref.get(replyVoice), polish);
+    }),
+  );
+
+  it.effect("rewrites a message longer than one recording's script", () =>
+    Effect.gen(function* () {
+      const message = yield* seed("speech-long-source", `${"Long answer. ".repeat(2_000)}`);
+
+      const result = yield* (yield* makeSpeech((text) =>
+        Effect.succeed(new TextEncoder().encode(text)),
+      )).service.synthesize({ messageId: message.id });
+
+      assert.equal(result.origin, "user");
+      assert.isAtMost(result.transcript.length, 20_000);
     }),
   );
 

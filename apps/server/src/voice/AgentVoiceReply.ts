@@ -31,7 +31,7 @@ import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
 import { type AgentSpeechRecording, MessageSpeech } from "./MessageSpeech.ts";
 import { appendSpeechAudio } from "./speechChunks.ts";
 import { estimateSpeechDurationMs } from "./speechDuration.ts";
-import { RecordingSpeech } from "./RecordingSpeech.ts";
+import { RecordingSpeech, recordingVoiceIdentity } from "./RecordingSpeech.ts";
 import { speechFileExtension } from "./ttsTypes.ts";
 
 /** The run attempt a staged recording belongs to: the v2 counterpart of a provider turn. */
@@ -187,8 +187,7 @@ export const make = Effect.gen(function* () {
       if (voice === null || !(yield* recordingSpeech.usable(voice))) {
         return yield* new AgentVoiceReplyError({ reason: "unavailable" });
       }
-      // Vendor-qualified so a stored recording names where it came from.
-      const ttsModel = `${voice.provider}:${voice.model || "default"}`;
+      const { ttsModel, voiceId } = recordingVoiceIdentity(voice);
 
       const script = input.script.trim();
       if (script.length === 0) {
@@ -278,7 +277,7 @@ export const make = Effect.gen(function* () {
               mimeType,
               sizeBytes: audioBytes.byteLength,
               durationMs: estimateSpeechDurationMs(audioBytes),
-              voiceId: voice.voice || "default",
+              voiceId,
               ttsModel,
               createdAt: DateTime.formatIso(yield* DateTime.now),
             };
