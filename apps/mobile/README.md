@@ -112,7 +112,9 @@ vp run ios:release
 ```
 
 This private fork also has stable commands for Bartosz's paid Apple Developer team. Both use
-`com.pandec.tools.t3code`, install directly on a connected iPhone, and replace each other:
+`com.pandec.tools.t3code`, install directly on a connected device, and replace each other.
+`ios:local:release` targets the iPhone by default; set `T3CODE_IOS_DEVICE` to another device name
+from `xcrun devicectl list devices`:
 
 ```bash
 # Development build with Metro
@@ -120,6 +122,7 @@ vp run ios:local
 
 # Self-contained Release build
 vp run ios:local:release
+T3CODE_IOS_DEVICE='Bartosz’s iPad' vp run ios:local:release
 ```
 
 ### TestFlight

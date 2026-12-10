@@ -35,13 +35,20 @@ const REMOTE_EXIT_CODES = {
 const REMOTE_PREFLIGHT_EXIT_CODE = 46;
 const PREFLIGHT_MARKER = "__T3_PREFLIGHT_V1__";
 const OUTPUT_TAIL_CHARS = 8_192;
+// Names match `xcrun devicectl list devices`; Expo resolves `--device` by name.
+export const LOCAL_IOS_DEVICES = {
+  iphone: { label: "iPhone", name: "Bartosz Dec’s iPhone" },
+  ipad: { label: "iPad", name: "Bartosz’s iPad" },
+} as const;
+export type LocalIosDevice = keyof typeof LOCAL_IOS_DEVICES;
+const LOCAL_IOS_DEVICE_IDS = Object.keys(LOCAL_IOS_DEVICES) as ReadonlyArray<LocalIosDevice>;
 const STAGE_MARKER_TAIL_CHARS = 64;
 
 export interface CliOptions {
   readonly hosts: ReadonlyArray<string>;
   readonly includeLocalDesktop: boolean;
   readonly excludeLocalDesktop: boolean;
-  readonly includeLocalIos: boolean;
+  readonly includeLocalIos: ReadonlyArray<LocalIosDevice>;
   readonly excludeLocalIos: boolean;
   readonly localMachine?: string | undefined;
   readonly dryRun: boolean;
@@ -85,6 +92,7 @@ export interface SelectionChoice {
   readonly target: Machine;
   readonly kind: "remote-desktop" | "local-desktop" | "local-ios";
   readonly label: string;
+  readonly iosDevice?: LocalIosDevice | undefined;
 }
 
 export interface RunRequest {
@@ -134,7 +142,7 @@ export interface TargetResult {
 export interface LocalUpdatePlan {
   readonly machine: Machine;
   readonly desktop: boolean;
-  readonly ios: boolean;
+  readonly ios: ReadonlyArray<LocalIosDevice>;
 }
 
 export interface UpdatePlan {
@@ -233,7 +241,11 @@ export function normalizeHostname(hostname: string): string {
     .trim()
     .toLowerCase()
     .replace(/\.local$/u, "");
-  return normalized.replace(/[^a-z0-9]+/gu, "-").replace(/^-|-$/gu, "");
+  // macOS appends "-<n>" to the local hostname when another device claims the same name.
+  return normalized
+    .replace(/[^a-z0-9]+/gu, "-")
+    .replace(/^-|-$/gu, "")
+    .replace(/-\d+$/u, "");
 }
 
 export function resolveLocalMachine(
@@ -297,7 +309,7 @@ export function parseCliArgs(args: ReadonlyArray<string>): CliOptions {
   const simulatedFailures: string[] = [];
   let includeLocalDesktop = false;
   let excludeLocalDesktop = false;
-  let includeLocalIos = false;
+  const includeLocalIos = new Set<LocalIosDevice>();
   let excludeLocalIos = false;
   let localMachine: string | undefined;
   let dryRun = false;
@@ -315,8 +327,8 @@ export function parseCliArgs(args: ReadonlyArray<string>): CliOptions {
     } else if (arg === "--no-local-desktop") {
       excludeLocalDesktop = true;
       explicitSelection = true;
-    } else if (arg === "--include-local-ios") {
-      includeLocalIos = true;
+    } else if (arg === "--include-local-ios" || arg === "--include-local-ipad") {
+      includeLocalIos.add(arg === "--include-local-ios" ? "iphone" : "ipad");
       explicitSelection = true;
     } else if (arg === "--no-local-ios") {
       excludeLocalIos = true;
@@ -342,8 +354,10 @@ export function parseCliArgs(args: ReadonlyArray<string>): CliOptions {
       "--include-local-desktop and --no-local-desktop cannot be combined.",
     );
   }
-  if (includeLocalIos && excludeLocalIos) {
-    throw new MachineUpdateError("--include-local-ios and --no-local-ios cannot be combined.");
+  if (includeLocalIos.size > 0 && excludeLocalIos) {
+    throw new MachineUpdateError(
+      "--include-local-ios/--include-local-ipad and --no-local-ios cannot be combined.",
+    );
   }
   if (simulatedFailures.length > 0 && !dryRun) {
     throw new MachineUpdateError("--fail may only be used with --dry-run.");
@@ -353,7 +367,7 @@ export function parseCliArgs(args: ReadonlyArray<string>): CliOptions {
     hosts,
     includeLocalDesktop,
     excludeLocalDesktop,
-    includeLocalIos,
+    includeLocalIos: LOCAL_IOS_DEVICE_IDS.filter((device) => includeLocalIos.has(device)),
     excludeLocalIos,
     localMachine,
     dryRun,
@@ -419,7 +433,7 @@ export function validateSimulatedFailures(
           `Invalid --fail "${failure.target}:${failure.stage}": local desktop is not selected.`,
         );
       }
-      if (failure.stage === "ios" && !plan.local.ios) {
+      if (failure.stage === "ios" && plan.local.ios.length === 0) {
         throw new MachineUpdateError(
           `Invalid --fail "${failure.target}:${failure.stage}": local iOS is not selected.`,
         );
@@ -550,14 +564,13 @@ export function buildSelectionChoices(
       label: `${localMachine} desktop (local)`,
     } satisfies SelectionChoice,
     ...(platform === "darwin"
-      ? [
-          {
-            id: "local:ios",
-            target: localMachine,
-            kind: "local-ios",
-            label: `${localMachine} iOS (local)`,
-          } satisfies SelectionChoice,
-        ]
+      ? LOCAL_IOS_DEVICE_IDS.map((device): SelectionChoice => ({
+          id: `local:${device}`,
+          target: localMachine,
+          kind: "local-ios",
+          label: `${localMachine} ${LOCAL_IOS_DEVICES[device].label} (local)`,
+          iosDevice: device,
+        }))
       : []),
   ];
 }
@@ -571,7 +584,7 @@ export function planFromChoices(
     .filter((choice) => choice.kind === "remote-desktop")
     .map((choice) => choice.target);
   const localDesktop = selected.some((choice) => choice.kind === "local-desktop");
-  const localIos = selected.some((choice) => choice.kind === "local-ios");
+  const localIos = selected.flatMap((choice) => (choice.iosDevice ? [choice.iosDevice] : []));
   const localChoice = selected.find((choice) => choice.kind !== "remote-desktop");
   return {
     remoteTargets,
@@ -618,14 +631,16 @@ export function createExplicitPlan(
   eligibleTargets: ReadonlyArray<Machine>,
 ): UpdatePlan {
   const remoteTargets = validateSelectedHosts(options.hosts, eligibleTargets);
-  if (options.includeLocalIos && platform !== "darwin") {
-    throw new MachineUpdateError("--include-local-ios is only available on macOS.");
+  if (options.includeLocalIos.length > 0 && platform !== "darwin") {
+    throw new MachineUpdateError(
+      "--include-local-ios and --include-local-ipad are only available on macOS.",
+    );
   }
   const desktop = options.includeLocalDesktop;
   const ios = options.includeLocalIos;
   return {
     remoteTargets,
-    ...(desktop || ios ? { local: { machine: localMachine, desktop, ios } } : {}),
+    ...(desktop || ios.length > 0 ? { local: { machine: localMachine, desktop, ios } } : {}),
   };
 }
 
@@ -1208,12 +1223,16 @@ function hasInteractiveTerminal(input: TerminalInput, output: TerminalOutput): b
   return input.isTTY === true && output.isTTY === true && input.setRawMode !== undefined;
 }
 
+function localSurfacesLabel(plan: LocalUpdatePlan): string {
+  return [
+    ...(plan.desktop ? ["desktop"] : []),
+    ...plan.ios.map((device) => LOCAL_IOS_DEVICES[device].label),
+  ].join(" + ");
+}
+
 function selectedTargetLabel(plan: UpdatePlan, target: Machine): string {
   const local = plan.local?.machine === target ? plan.local : undefined;
-  const surfaces = local
-    ? [local.desktop ? "desktop" : "", local.ios ? "iOS" : ""].filter(Boolean).join(" + ")
-    : "desktop";
-  return `${target} ${surfaces}`;
+  return `${target} ${local ? localSurfacesLabel(local) : "desktop"}`;
 }
 
 function preflightIssueDetail(preflight: PreflightResult): string {
@@ -1445,7 +1464,7 @@ function remainingLocalStages(
   return [
     ...PREP_STAGES.slice(fromPrepIndex),
     ...(plan.desktop ? (["desktop"] as const) : []),
-    ...(plan.ios ? (["ios"] as const) : []),
+    ...(plan.ios.length > 0 ? (["ios"] as const) : []),
   ];
 }
 
@@ -1455,10 +1474,7 @@ export async function runLocalTarget(
   preflight?: PreflightResult,
 ): Promise<TargetResult> {
   const jobId = `local-${plan.machine}`;
-  const selectedSurfaces = [plan.desktop ? "desktop" : "", plan.ios ? "iOS" : ""]
-    .filter(Boolean)
-    .join(" + ");
-  const label = `${plan.machine} ${selectedSurfaces}`;
+  const label = `${plan.machine} ${localSurfacesLabel(plan)}`;
   const logPath = jobLogPath(dependencies, jobId);
   const stages: StageResult[] = preflight
     ? [{ stage: "preflight", status: "OK" } satisfies StageResult]
@@ -1695,9 +1711,17 @@ export async function runLocalTarget(
       ? ([["pnpm", ["run", "release:fork"]]] as const)
       : []),
   ];
+  // One prebuild serves every device; later installs reuse the Release build products.
+  const iosSteps: readonly [Step, ...Step[]] = [
+    ["pnpm", ["run", "ios:local:prebuild"]],
+    ...plan.ios.map((device): Step => [
+      "env",
+      [`T3CODE_IOS_DEVICE=${LOCAL_IOS_DEVICES[device].name}`, "pnpm", "run", "ios:local:install"],
+    ]),
+  ];
   const surfaces: ReadonlyArray<readonly ["desktop" | "ios", readonly [Step, ...Step[]]]> = [
     ...(plan.desktop ? ([["desktop", desktopSteps]] as const) : []),
-    ...(plan.ios ? ([["ios", [["pnpm", ["run", "ios:local:release"]]]]] as const) : []),
+    ...(plan.ios.length > 0 ? ([["ios", iosSteps]] as const) : []),
   ];
   if (surfaces.length > 0) {
     dependencies.progress?.stage(jobId, surfaces.map(([stage]) => stage).join(" + "));
@@ -1705,7 +1729,7 @@ export async function runLocalTarget(
     // instead of after it. Only iOS is handed the terminal, because Expo needs a
     // real TTY to offer its device-unlock prompt.
     const interactiveTerminal =
-      plan.ios &&
+      plan.ios.length > 0 &&
       !dependencies.runner.dryRun &&
       dependencies.input?.isTTY === true &&
       dependencies.input.setRawMode !== undefined &&
@@ -1795,7 +1819,7 @@ function skippedPreflightTarget(plan: UpdatePlan, decision: PreflightDecision): 
     "pull",
     "dependencies",
     ...(local?.desktop || !local ? (["desktop"] as const) : []),
-    ...(local?.ios ? (["ios"] as const) : []),
+    ...(local && local.ios.length > 0 ? (["ios"] as const) : []),
   ] as const;
   return {
     target: decision.preflight.target,
@@ -2168,14 +2192,15 @@ async function readSshAliases(homeDir: string): Promise<ReadonlyArray<string>> {
 
 export const HELP = `Usage: pnpm update:machines [options]
 
-With no selection flags, one arrow/Space selector lists remote desktops plus local desktop and, on macOS, local iOS. Every row starts unchecked. Any explicit selection flag defines the complete plan and suppresses the selector. All selected checkouts are inspected concurrently and dirty, uninspectable, or non-dev states are shown before mutation. Clean non-dev targets can be approved in one unchecked batch to switch to dev. When some selected targets are eligible and others are excluded, interactive runs ask (default No) before continuing with the eligible remainder; non-TTY runs skip non-dev targets while dirty or uninspectable targets fail.
+With no selection flags, one arrow/Space selector lists remote desktops plus local desktop and, on macOS, the local iPhone and iPad. Every row starts unchecked. Any explicit selection flag defines the complete plan and suppresses the selector. All selected checkouts are inspected concurrently and dirty, uninspectable, or non-dev states are shown before mutation. Clean non-dev targets can be approved in one unchecked batch to switch to dev. When some selected targets are eligible and others are excluded, interactive runs ask (default No) before continuing with the eligible remainder; non-TTY runs skip non-dev targets while dirty or uninspectable targets fail.
 
 Options:
   --host <alias>              Select a remote fleet desktop; repeatable
   --include-local-desktop     Update the desktop on this machine
   --no-local-desktop          Explicitly omit this machine's desktop
-  --include-local-ios         Build and install iOS on this macOS machine
-  --no-local-ios              Explicitly omit local iOS
+  --include-local-ios         Build and install iOS on the connected iPhone
+  --include-local-ipad        Build and install iOS on the connected iPad
+  --no-local-ios              Explicitly omit local iPhone and iPad
   --local-machine <name>      Override normalized hostname detection
   --dry-run                   Print synthetic commands; never spawn update processes
   --fail <target:stage>       Simulate a dry-run failure; repeatable
@@ -2186,6 +2211,7 @@ Examples:
   pnpm update:machines
   pnpm update:machines -- --host grey-mac --include-local-desktop
   pnpm update:machines -- --include-local-desktop --include-local-ios
+  pnpm update:machines -- --include-local-ios --include-local-ipad
   pnpm update:machines -- --host grey-mac --dry-run --fail grey-mac:pull`;
 
 export async function main(

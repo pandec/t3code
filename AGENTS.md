@@ -75,14 +75,15 @@ platform-specific list.
   owns the same T3 home, because the app's backend cannot start there.
 - `t3-dev` (macOS): run the Electron desktop app directly from source for development checks.
 - `t3-run` / `qt3`: launch or restart the installed packaged Dev desktop app.
-- `t3-install-ios` (macOS): build and install the self-contained iOS release on a connected iPhone.
+- `t3-install-ios` (macOS): build and install the self-contained iOS release on a connected iPhone
+  (set `T3CODE_IOS_DEVICE` to target another device, such as the iPad).
 - `t3-build-ios` (macOS): archive the production iOS app and upload it to internal TestFlight.
 - `t3-build-expo` (macOS): publish a JavaScript-only Expo (OTA) update to the installed production
   build; only valid while the runtime fingerprint still matches that binary.
 
 The fleet updater is a repo script, not a shell helper: run `vp run update:machines` from this checkout
 (`scripts/machine-update.ts`; the maintainer's shell aliases it as `t3-update-machines`). It offers one
-arrow/Space selector to opt into remote desktops, the local desktop, and (on macOS) local iOS. Every selected
+arrow/Space selector to opt into remote desktops, the local desktop, and (on macOS) the local iPhone and iPad. Every selected
 checkout is inspected concurrently and dirty, uninspectable, or non-`dev` states are reported before mutation;
 dirty or uninspectable targets fail the run. Clean non-`dev` targets require a second unchecked batch approval
 to switch branches. When some targets are eligible and others are excluded, interactive runs ask (default No)
@@ -90,7 +91,7 @@ before continuing with the eligible remainder, while non-TTY use skips non-`dev`
 `com.t3tools.t3code.service` LaunchAgent on macOS), the desktop stage also runs `vp run release:fork`
 (`scripts/fork-release.ts`), because that service runs its own pinned runtime rather than the desktop app. Local targets share
 checkout/dependency preparation; remote targets, the local desktop install, and the local iOS build all run
-concurrently. Explicit `--host`, `--include-local-desktop`, and `--include-local-ios` flags define the
+concurrently; one iOS prebuild serves both devices, which then install in turn. Explicit `--host`, `--include-local-desktop`, `--include-local-ios` (iPhone), and `--include-local-ipad` flags define the
 complete non-interactive plan. Real subprocess output stays in compact progress rows and retained failure
 logs, except interactive local iOS temporarily owns the terminal and streams live so Expo can prompt to
 unlock the phone; the progress rows, including the concurrent desktop install, stay hidden until that build

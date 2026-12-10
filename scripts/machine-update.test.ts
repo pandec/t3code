@@ -132,6 +132,7 @@ function fakeTerminal(keys: ReadonlyArray<string>): {
 it("normalizes known hostnames and fails safely for unknown machines", () => {
   assert.equal(normalizeHostname("SpaceMac.local"), "spacemac");
   assert.equal(resolveLocalMachine("SpaceMac.local"), "space-mac");
+  assert.equal(resolveLocalMachine("SpaceMac-4.local"), "space-mac");
   assert.equal(resolveLocalMachine("Mac.ts.net lan", undefined, ["SpaceMac"]), "space-mac");
   assert.equal(resolveLocalMachine("Mac.ts.net lan", "grey-mac", ["SpaceMac"]), "grey-mac");
   assert.equal(resolveLocalMachine("unknown", "grey-mac"), "grey-mac");
@@ -151,7 +152,8 @@ it("builds one unified unchecked selector with independent local rows and macOS 
       ["remote-desktop", "grey-mac desktop (remote)"],
       ["remote-desktop", "ubuntu-dell desktop (remote)"],
       ["local-desktop", "space-mac desktop (local)"],
-      ["local-ios", "space-mac iOS (local)"],
+      ["local-ios", "space-mac iPhone (local)"],
+      ["local-ios", "space-mac iPad (local)"],
     ],
   );
   assert.deepStrictEqual(
@@ -164,13 +166,13 @@ it("builds one unified unchecked selector with independent local rows and macOS 
     remoteTargets: [],
   });
   assert.include(empty.written(), "[ ] space-mac desktop (local)");
-  assert.include(empty.written(), "[ ] space-mac iOS (local)");
+  assert.include(empty.written(), "[ ] space-mac iPhone (local)");
   assert.deepStrictEqual(empty.rawModes, [true, false]);
 
-  const iosOnly = fakeTerminal(["[B", "[B", "[B", " ", "\r"]);
+  const iosOnly = fakeTerminal(["[B", "[B", "[B", " ", "[B", " ", "\r"]);
   assert.deepStrictEqual(await selectUpdatePlan(macChoices, iosOnly.input, iosOnly.output), {
     remoteTargets: [],
-    local: { machine: "space-mac", desktop: false, ios: true },
+    local: { machine: "space-mac", desktop: false, ios: ["iphone", "ipad"] },
   });
   assert.equal((iosOnly.written().match(/Select updates/gu) ?? []).length >= 1, true);
   assert.notInclude(iosOnly.written(), "Build and install local iOS");
@@ -205,7 +207,7 @@ it("parses complete explicit plans and selection flags", () => {
     hosts: ["grey-mac", "ubuntu-dell"],
     includeLocalDesktop: true,
     excludeLocalDesktop: false,
-    includeLocalIos: false,
+    includeLocalIos: [],
     excludeLocalIos: true,
     localMachine: undefined,
     dryRun: true,
@@ -218,7 +220,7 @@ it("parses complete explicit plans and selection flags", () => {
     createExplicitPlan(options, "space-mac", "darwin", ["grey-mac", "ubuntu-dell"]),
     {
       remoteTargets: ["grey-mac", "ubuntu-dell"],
-      local: { machine: "space-mac", desktop: true, ios: false },
+      local: { machine: "space-mac", desktop: true, ios: [] },
     },
   );
   assert.deepStrictEqual(
@@ -241,11 +243,11 @@ it("maps selected rows to independent local desktop/iOS plans", () => {
   const choices = buildSelectionChoices(["grey-mac"], "space-mac", "darwin");
   assert.deepStrictEqual(planFromChoices(choices, new Set(["local:desktop"])), {
     remoteTargets: [],
-    local: { machine: "space-mac", desktop: true, ios: false },
+    local: { machine: "space-mac", desktop: true, ios: [] },
   });
-  assert.deepStrictEqual(planFromChoices(choices, new Set(["remote:grey-mac", "local:ios"])), {
+  assert.deepStrictEqual(planFromChoices(choices, new Set(["remote:grey-mac", "local:iphone"])), {
     remoteTargets: ["grey-mac"],
-    local: { machine: "space-mac", desktop: false, ios: true },
+    local: { machine: "space-mac", desktop: false, ios: ["iphone"] },
   });
 });
 
@@ -257,13 +259,13 @@ it("validates selected hosts and selected-surface simulated failures", () => {
   assert.throws(() => validateSelectedHosts(["space-mac"], ["grey-mac"]), /not eligible/);
   validateSimulatedFailures(parseSimulatedFailures(["space-mac:desktop"]), {
     remoteTargets: [],
-    local: { machine: "space-mac", desktop: true, ios: false },
+    local: { machine: "space-mac", desktop: true, ios: [] },
   });
   assert.throws(
     () =>
       validateSimulatedFailures(parseSimulatedFailures(["space-mac:ios"]), {
         remoteTargets: [],
-        local: { machine: "space-mac", desktop: true, ios: false },
+        local: { machine: "space-mac", desktop: true, ios: [] },
       }),
     /local iOS is not selected/,
   );
@@ -331,7 +333,7 @@ it("starts remote lanes and the local lane concurrently, while preserving summar
   const promise = executeUpdatePlan(
     {
       remoteTargets: ["grey-mac", "ubuntu-dell"],
-      local: { machine: "space-mac", desktop: true, ios: false },
+      local: { machine: "space-mac", desktop: true, ios: [] },
     },
     testDependencies(runner),
   );
@@ -378,13 +380,13 @@ it("shares local prep, runs surfaces concurrently, and reports a failed desktop 
   const execution = await executeUpdatePlan(
     {
       remoteTargets: [],
-      local: { machine: "space-mac", desktop: true, ios: true },
+      local: { machine: "space-mac", desktop: true, ios: ["iphone"] },
     },
     testDependencies(runner),
   );
   assert.deepStrictEqual(
     requests.map(({ stage }) => stage),
-    ["pull", "dependencies", "desktop", "ios"],
+    ["pull", "dependencies", "desktop", "ios", "ios"],
   );
   assert.isTrue(requests.every((request) => request.interactiveTerminal === undefined));
   assert.deepStrictEqual(
@@ -415,7 +417,7 @@ it("moves a local background service to a fork build after the desktop install",
       },
     };
     const execution = await executeUpdatePlan(
-      { remoteTargets: [], local: { machine: "ubuntu-dell", desktop: true, ios: false } },
+      { remoteTargets: [], local: { machine: "ubuntu-dell", desktop: true, ios: [] } },
       { ...testDependencies(runner), hasLocalService: () => hasLocalService },
     );
     return { commands, exitCode: resultExitCode(execution) };
@@ -447,7 +449,7 @@ it("hands only real TTY local iOS execution to the terminal", async () => {
   const execution = await executeUpdatePlan(
     {
       remoteTargets: [],
-      local: { machine: "space-mac", desktop: true, ios: true },
+      local: { machine: "space-mac", desktop: true, ios: ["iphone"] },
     },
     {
       ...testDependencies(runner),
@@ -471,12 +473,14 @@ it("hands only real TTY local iOS execution to the terminal", async () => {
       ["dependencies", undefined],
       ["desktop", undefined],
       ["ios", true],
+      ["ios", true],
     ],
   );
-  assert.deepStrictEqual(progress.slice(-6), [
+  assert.deepStrictEqual(progress.slice(-7), [
     "stage:desktop + ios",
     "suspend",
     "run:desktop:false",
+    "run:ios:true",
     "run:ios:true",
     "resume",
     "finish:OK",
@@ -503,7 +507,7 @@ it("restores terminal ownership when interactive iOS execution rejects", async (
     await executeUpdatePlan(
       {
         remoteTargets: [],
-        local: { machine: "space-mac", desktop: false, ios: true },
+        local: { machine: "space-mac", desktop: false, ios: ["iphone"] },
       },
       {
         ...testDependencies(runner),
@@ -541,7 +545,7 @@ it("prep failure skips both selected local surfaces", async () => {
   const execution = await executeUpdatePlan(
     {
       remoteTargets: [],
-      local: { machine: "space-mac", desktop: true, ios: true },
+      local: { machine: "space-mac", desktop: true, ios: ["iphone"] },
     },
     testDependencies(runner),
   );
@@ -592,7 +596,7 @@ it("suspends TTY progress redraws while an interactive child owns the terminal",
   const reporter = createProgressReporter(
     [
       ["remote-grey-mac", "grey-mac desktop"],
-      ["local-space-mac", "space-mac iOS"],
+      ["local-space-mac", "space-mac iPhone"],
     ],
     { isTTY: true, write: (value) => (written += value) },
   );
@@ -606,7 +610,7 @@ it("suspends TTY progress redraws while an interactive child owns the terminal",
   reporter.resume();
   const resumedOutput = written.slice(suspendedOutput.length);
   assert.include(resumedOutput, "RUNNING grey-mac desktop — pull");
-  assert.include(resumedOutput, "OK space-mac iOS — OK");
+  assert.include(resumedOutput, "OK space-mac iPhone — OK");
   assert.isTrue(suspendedOutput.endsWith("[2A[J[?25h"));
 
   reporter.close();
@@ -726,7 +730,7 @@ it("runs every preflight concurrently before starting any mutation", async () =>
   const promise = executeUpdatePlan(
     {
       remoteTargets: ["grey-mac", "ubuntu-dell"],
-      local: { machine: "space-mac", desktop: true, ios: false },
+      local: { machine: "space-mac", desktop: true, ios: [] },
     },
     dependencies,
   );
@@ -832,7 +836,7 @@ it("reports mixed preflight issues before confirming and mutating a partial flee
   };
   const plan = {
     remoteTargets: ["grey-mac", "ubuntu-dell"] as const,
-    local: { machine: "space-mac" as const, desktop: true, ios: true },
+    local: { machine: "space-mac" as const, desktop: true, ios: ["iphone" as const] },
   };
   const dependencies: UpdateDependencies = {
     ...testDependencies(runner),
@@ -1149,7 +1153,7 @@ it("builds progress rows only for approved targets", () => {
     buildProgressRows({
       plan: {
         remoteTargets: ["grey-mac", "ubuntu-dell"],
-        local: { machine: "space-mac", desktop: true, ios: true },
+        local: { machine: "space-mac", desktop: true, ios: ["iphone"] },
       },
       decisions: [
         {
@@ -1290,7 +1294,7 @@ it("reports issues early and continues eligible targets non-interactively", asyn
   const execution = await executeUpdatePlan(
     {
       remoteTargets: ["grey-mac", "ubuntu-dell"],
-      local: { machine: "space-mac", desktop: true, ios: false },
+      local: { machine: "space-mac", desktop: true, ios: [] },
     },
     {
       ...testDependencies(runner, lines),
@@ -1341,7 +1345,7 @@ it("reports issues early and continues eligible targets non-interactively", asyn
 it("dry-run ignores the real checkout and defaults to synthetic clean dev", async () => {
   const lines: string[] = [];
   const execution = await executeUpdatePlan(
-    { remoteTargets: [], local: { machine: "space-mac", desktop: true, ios: false } },
+    { remoteTargets: [], local: { machine: "space-mac", desktop: true, ios: [] } },
     {
       ...testDependencies(createDryRunRunner([], (line) => lines.push(line))),
       env: { T3CODE_REPO: "/real/checkout" },
@@ -1376,7 +1380,7 @@ it("switches an approved local non-dev target before mutation", async () => {
     {
       plan: {
         remoteTargets: [],
-        local: { machine: "space-mac", desktop: true, ios: false },
+        local: { machine: "space-mac", desktop: true, ios: [] },
       },
       decisions: [
         {
@@ -1415,7 +1419,7 @@ it("blocks mutation when checkout state changes after preflight", async () => {
     },
   };
   const execution = await executeUpdatePlan(
-    { remoteTargets: [], local: { machine: "space-mac", desktop: true, ios: false } },
+    { remoteTargets: [], local: { machine: "space-mac", desktop: true, ios: [] } },
     { ...testDependencies(runner), defensiveRevalidation: true },
   );
   assert.isFalse(requests.some((request) => request.stage === "pull"));
@@ -1442,7 +1446,7 @@ it("reports cancellation during defensive revalidation as cancelled", async () =
         : { ...ok(), stdoutTail: "dev\n" },
   };
   const execution = await executeUpdatePlan(
-    { remoteTargets: [], local: { machine: "space-mac", desktop: true, ios: false } },
+    { remoteTargets: [], local: { machine: "space-mac", desktop: true, ios: [] } },
     { ...testDependencies(runner), defensiveRevalidation: true },
   );
   assert.deepStrictEqual(
@@ -1470,7 +1474,7 @@ it("exposes logs from defensive revalidation failures", async () => {
         : { ...ok(), stdoutTail: "dev\n" },
   };
   const execution = await executeUpdatePlan(
-    { remoteTargets: [], local: { machine: "space-mac", desktop: true, ios: false } },
+    { remoteTargets: [], local: { machine: "space-mac", desktop: true, ios: [] } },
     {
       ...testDependencies(runner),
       defensiveRevalidation: true,
@@ -1526,7 +1530,7 @@ it("dry-run is synthetic, invokes only its fake runner, and simulates all lanes"
   const execution = await executeUpdatePlan(
     {
       remoteTargets: ["grey-mac"],
-      local: { machine: "space-mac", desktop: true, ios: true },
+      local: { machine: "space-mac", desktop: true, ios: ["iphone", "ipad"] },
     },
     {
       ...testDependencies(runner),
@@ -1547,7 +1551,14 @@ it("dry-run is synthetic, invokes only its fake runner, and simulates all lanes"
   assert.deepStrictEqual(terminal.rawModes, []);
   assert.isTrue(lines.some((line) => line.startsWith("$ 'ssh'")));
   assert.isTrue(lines.some((line) => line.includes("install:desktop:dev")));
-  assert.isTrue(lines.some((line) => line.includes("ios:local:release")));
+  assert.deepStrictEqual(
+    lines.filter((line) => line.includes("ios:local:")),
+    [
+      "$ 'pnpm' 'run' 'ios:local:prebuild' (cwd: /repo)",
+      "$ 'env' 'T3CODE_IOS_DEVICE=Bartosz Dec’s iPhone' 'pnpm' 'run' 'ios:local:install' (cwd: /repo)",
+      "$ 'env' 'T3CODE_IOS_DEVICE=Bartosz’s iPad' 'pnpm' 'run' 'ios:local:install' (cwd: /repo)",
+    ],
+  );
   assert.deepStrictEqual(
     execution.results[0]?.stages.map(({ stage, status }) => [stage, status]),
     [

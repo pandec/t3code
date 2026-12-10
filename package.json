@@ -44,6 +44,8 @@
     "lint:mobile": "node scripts/mobile-native-static-check.ts",
     "ios:local": "vp run @t3tools/mobile#ios:local",
     "ios:local:release": "vp run @t3tools/mobile#ios:local:release",
+    "ios:local:prebuild": "vp run @t3tools/mobile#ios:local:prebuild",
+    "ios:local:install": "vp run @t3tools/mobile#ios:local:install",
     "ios:testflight": "vp run @t3tools/mobile#ios:testflight",
     "mobile:install": "node scripts/mobile-native-client.ts ensure",
     "mobile:audit": "node scripts/mobile-audit.ts",
