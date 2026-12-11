@@ -109,7 +109,21 @@ vi.mock("./components/SettingsEnvironmentFilterHeader", () => ({
 }));
 vi.mock("./components/DatabaseStorageNotice", () => ({ DatabaseStorageNotice: () => null }));
 vi.mock("./components/SettingsSection", () => ({ SettingsSection: Children }));
-vi.mock("../../components/ui/ListChoiceRow", () => ({ ListChoiceRow: () => null }));
+vi.mock("../../components/ui/ListChoiceRow", () => ({
+  ListChoiceRow: ({
+    label,
+    disabled,
+    onPress,
+  }: {
+    label: string;
+    disabled?: boolean;
+    onPress: () => void;
+  }) => (
+    <button role="radio" disabled={disabled} onClick={onPress}>
+      {label}
+    </button>
+  ),
+}));
 vi.mock("./components/SettingsSwitchRow", () => ({
   SettingsSwitchRow: ({
     label,
@@ -230,5 +244,26 @@ describe("SettingsServerControlsRouteScreen", () => {
       (button) => button.textContent === "Auto-settle merged threads",
     )!;
     expect(autoSettle.disabled).toBe(true);
+  });
+
+  it("saves a project's default thread group (BD) only where Thread groups (BD) are on", () => {
+    const upstreamGroups = environment("remote", "Remote");
+    upstreamGroups.serverConfig.settings.threadGroupsEnabled = true;
+    mocks.targets = [environment("local", "Local"), upstreamGroups];
+    mocks.readOnly = new Set(["remote"]);
+    mocks.projectSelected = true;
+    act(() => root.render(<SettingsThreadsRouteScreen />));
+
+    const active = [...container.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find(
+      (button) => button.textContent === "Active",
+    )!;
+    expect(active.disabled).toBe(false);
+    act(() => active.click());
+
+    expect(mocks.updateSettings).toHaveBeenCalledOnce();
+    expect(mocks.updateSettings).toHaveBeenCalledWith({
+      environmentId: "local",
+      input: { patch: { projectSettingsOverrides: { project: { defaultThreadGroupId: null } } } },
+    });
   });
 });

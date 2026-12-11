@@ -29,6 +29,7 @@ import { serverEnvironment } from "../../state/server";
 import { useEnvironmentsWithScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { usePrimarySettings, useUpdatePrimarySettings } from "../../hooks/useSettings";
+import { useThreadGroupCatalog } from "../../hooks/useThreadGroups";
 import { DraftInput } from "../ui/draft-input";
 import {
   NumberField,
@@ -623,6 +624,7 @@ function SidebarExtrasSection() {
   const searchableSetting = useSearchableSetting();
   const settings = usePrimarySettings();
   const updateSettings = useUpdatePrimarySettings();
+  const customGroupsSwitchedOff = useThreadGroupCatalog().switchedOff;
   const archivedSectionVisibleCount = clampArchivedSectionVisibleCount(
     settings.archivedSectionVisibleCount,
   );
@@ -700,12 +702,16 @@ function SidebarExtrasSection() {
 
       <SettingsRow
         {...searchableSetting("sidebar-thread-groups-button")}
-        description="Show a Thread groups button in the sidebar toolbar. The command palette can always open the same dialog."
+        description={
+          customGroupsSwitchedOff
+            ? "Show a Thread groups (BD) button in the sidebar toolbar. Off while Labs → Thread groups is on."
+            : "Show a Thread groups (BD) button in the sidebar toolbar. The command palette can always open the same dialog."
+        }
         resetAction={
           settings.sidebarThreadGroupsButton !==
           DEFAULT_UNIFIED_SETTINGS.sidebarThreadGroupsButton ? (
             <SettingResetButton
-              ariaLabel="Reset thread groups button to default"
+              ariaLabel="Reset Thread groups (BD) button to default"
               onClick={() =>
                 updateSettings({
                   sidebarThreadGroupsButton: DEFAULT_UNIFIED_SETTINGS.sidebarThreadGroupsButton,
@@ -720,7 +726,7 @@ function SidebarExtrasSection() {
             onCheckedChange={(checked) =>
               updateSettings({ sidebarThreadGroupsButton: Boolean(checked) })
             }
-            aria-label="Show thread groups button in the sidebar"
+            aria-label="Show Thread groups (BD) button in the sidebar"
           />
         }
       />

@@ -5,6 +5,7 @@ import { useEffect, useRef, type RefObject } from "react";
 import { isCommandPaletteOpen } from "../commandPaletteBus";
 import { useClientSettings } from "../hooks/useSettings";
 import { resolveShortcutCommand, shortcutLabelForCommand } from "../keybindings";
+import { isElementOfAnyWindow, useOwnerWindow } from "../lib/ownerWindow";
 import { getTerminalFocusOwner } from "../lib/terminalFocus";
 
 const HOLD_THRESHOLD_MS = 300;
@@ -18,6 +19,7 @@ type SpeechActions = {
   state: VoiceInputState;
   start(): Promise<void>;
   stop(): Promise<void>;
+  bindRecording(): { stop(): Promise<void>; cancel(): void };
   cancel(): void;
 };
 
@@ -44,7 +46,9 @@ type ShortcutInput = {
 };
 
 // Several editors can bind the chord; the busy one, then the focused one, then the untargeted one wins.
+// Focus counts only among the editors of the window the keys arrive in (a thread pop-out has its own).
 const shortcutTargets = new Map<symbol, () => ShortcutInput>();
+const shortcutWindows = new Map<symbol, Window>();
 
 function ownsShortcut(id: symbol) {
   const entries = [...shortcutTargets];
@@ -53,11 +57,15 @@ function ownsShortcut(id: symbol) {
     return phase !== "idle" && phase !== "error";
   });
   if (busy) return busy[0] === id;
+  const ownerWindow = shortcutWindows.get(id);
+  const local = entries.filter(([other]) => shortcutWindows.get(other) === ownerWindow);
   const focused =
-    entries.find(([, read]) => read().ownsFocus?.()) ??
-    entries.find(([, read]) => read().targetRef?.current?.contains(document.activeElement));
+    local.find(([, read]) => read().ownsFocus?.()) ??
+    local.find(([, read]) =>
+      read().targetRef?.current?.contains(ownerWindow?.document.activeElement ?? null),
+    );
   if (focused) return focused[0] === id;
-  return entries.find(([, read]) => !read().targetRef && !read().ownsFocus)?.[0] === id;
+  return local.find(([, read]) => !read().targetRef && !read().ownsFocus)?.[0] === id;
 }
 
 const targetScope = (field: HTMLElement | null | undefined) =>
@@ -72,8 +80,9 @@ const relayedFrom = new WeakMap<Event, symbol>();
 function inOtherShortcutTarget(id: symbol, event: Event) {
   const source = relayedFrom.get(event);
   if (source) return source !== id;
-  const target = event.target;
-  if (!(target instanceof Node)) return false;
+  // A thread pop-out's nodes come from its own window, so `instanceof Node` would miss them.
+  const target = event.target as Node | null;
+  if (target === null || !("nodeType" in target)) return false;
   const own = shortcutTargets.get(id)?.().targetRef?.current;
   const others = [...shortcutTargets]
     .filter(([other]) => other !== id)
@@ -83,50 +92,82 @@ function inOtherShortcutTarget(id: symbol, event: Event) {
     if (scope(own)?.contains(target)) return false;
     if (others.some((field) => scope(field)?.contains(target))) return true;
   }
-  const dialog = (target instanceof Element ? target : target.parentElement)?.closest(
+  const dialog = (isElementOfAnyWindow(target) ? target : target.parentElement)?.closest(
     '[role="dialog"]',
   );
   return !!dialog && !dialog.contains(own ?? null);
+}
+
+type HoldPress = {
+  generation: number;
+  code: string;
+  modifiers: string[];
+  startedAt: number;
+  mode: "auto" | "hold" | "toggle";
+  starting: Promise<void>;
+  recording: ReturnType<SpeechActions["bindRecording"]>;
+  /** The window the chord was pressed in, which hears its release. */
+  window: Window;
+};
+
+// The held chord outlives the editor that started it: switching threads can unmount that editor.
+let held: HoldPress | null = null;
+let holdGeneration = 0;
+
+function releaseHold(event: KeyboardEvent | null) {
+  const press = held;
+  if (!press) return;
+  // macOS can omit the letter keyup while Command is held; releasing a chord modifier ends it too.
+  if (event && (event.code || event.key) !== press.code && !press.modifiers.includes(event.key))
+    return;
+  endHold();
+  if (shouldFinishDictationOnRelease(press.mode, performance.now() - press.startedAt)) {
+    void press.starting.then(() => {
+      if (holdGeneration === press.generation) return press.recording.stop();
+    });
+  }
+}
+const releaseHoldOnBlur = () => releaseHold(null);
+
+function endHold() {
+  const press = held;
+  held = null;
+  press?.window.removeEventListener("keyup", releaseHold, true);
+  press?.window.removeEventListener("blur", releaseHoldOnBlur);
+}
+
+// Outside the hook on purpose: the React Compiler inlines a local copy of `held` in the
+// hook's handlers, so the copy would read null once endHold() ran.
+function cancelHold() {
+  const press = held;
+  endHold();
+  holdGeneration += 1;
+  press?.recording.cancel();
+}
+
+function beginHold(press: HoldPress) {
+  endHold();
+  held = press;
+  press.window.addEventListener("keyup", releaseHold, true);
+  press.window.addEventListener("blur", releaseHoldOnBlur);
 }
 
 export function useDictationShortcut(input: ShortcutInput) {
   const id = useRef(Symbol("dictation-target"));
   const subscribeKeys = input.subscribeKeys;
   const mode = useClientSettings((settings) => settings.voiceShortcutMode);
+  const ownerWindow = useOwnerWindow();
   const current = useRef(input);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes committed actions to the window keyboard listener and shortcut registry
   useEffect(() => {
     current.current = input;
   });
-  const generation = useRef(0);
-  const pressed = useRef<{
-    generation: number;
-    code: string;
-    modifiers: string[];
-    startedAt: number;
-    mode: typeof mode;
-    starting: Promise<void>;
-  } | null>(null);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- owns the window keyboard listeners and dictation target registry entry
   useEffect(() => {
     if (typeof window === "undefined") return;
-    let disposed = false;
     shortcutTargets.set(id.current, () => current.current);
-    const finish = (event: KeyboardEvent | null) => {
-      const press = pressed.current;
-      if (!press) return;
-      // macOS can omit the letter keyup while Command is held; releasing a chord modifier ends it too.
-      if (event && (event.code || event.key) !== press.code && !press.modifiers.includes(event.key))
-        return;
-      pressed.current = null;
-      if (shouldFinishDictationOnRelease(press.mode, performance.now() - press.startedAt)) {
-        void press.starting.then(() => {
-          if (!disposed && generation.current === press.generation)
-            return current.current.speech.stop();
-        });
-      }
-    };
+    shortcutWindows.set(id.current, ownerWindow);
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (!ownsShortcut(id.current)) return;
@@ -135,20 +176,18 @@ export function useDictationShortcut(input: ShortcutInput) {
       if (
         event.defaultPrevented ||
         isCommandPaletteOpen() ||
-        (event.target instanceof Element && event.target.closest("[data-keybinding-capture]"))
+        (isElementOfAnyWindow(event.target) && event.target.closest("[data-keybinding-capture]"))
       )
         return;
       if (
         event.key === "Escape" &&
-        (pressed.current !== null ||
-          (speech.state.phase !== "idle" && speech.state.phase !== "error")) &&
+        (held !== null || (speech.state.phase !== "idle" && speech.state.phase !== "error")) &&
         !inOtherShortcutTarget(id.current, event)
       ) {
         event.preventDefault();
         event.stopImmediatePropagation();
-        pressed.current = null;
-        generation.current += 1;
         speech.cancel();
+        cancelHold();
         return;
       }
       const { keybindings, terminalOpen, modelPickerOpen, disabled } = current.current;
@@ -171,44 +210,40 @@ export function useDictationShortcut(input: ShortcutInput) {
       event.stopPropagation();
       if (event.repeat || (!canStart && speech.state.phase !== "recording")) return;
       // macOS may omit the previous non-modifier keyup while Command is held.
-      pressed.current = null;
-      generation.current += 1;
+      endHold();
+      holdGeneration += 1;
       if (speech.state.phase === "recording") {
         void speech.stop();
         return;
       }
-      pressed.current = {
-        generation: generation.current,
+      beginHold({
+        generation: holdGeneration,
         code: event.code || event.key,
         modifiers: ["Alt", "Control", "Meta", "Shift"].filter((key) => event.getModifierState(key)),
         startedAt: performance.now(),
         mode,
         starting: speech.start(),
-      };
+        recording: speech.bindRecording(),
+        window: ownerWindow,
+      });
     };
-    const onBlur = () => finish(null);
     const relay = (event: KeyboardEvent) => {
       relayedFrom.set(event, id.current);
-      window.dispatchEvent(event);
+      ownerWindow.dispatchEvent(event);
     };
     const unsubscribe = subscribeKeys?.({
       keydown: relay,
       keyup: relay,
-      blur: onBlur,
+      blur: releaseHoldOnBlur,
     });
-    window.addEventListener("keydown", onKeyDown, true);
-    window.addEventListener("keyup", finish, true);
-    window.addEventListener("blur", onBlur);
+    ownerWindow.addEventListener("keydown", onKeyDown, true);
     return () => {
-      disposed = true;
-      pressed.current = null;
       shortcutTargets.delete(id.current);
+      shortcutWindows.delete(id.current);
       unsubscribe?.();
-      window.removeEventListener("keydown", onKeyDown, true);
-      window.removeEventListener("keyup", finish, true);
-      window.removeEventListener("blur", onBlur);
+      ownerWindow.removeEventListener("keydown", onKeyDown, true);
     };
-  }, [mode, subscribeKeys]);
+  }, [mode, ownerWindow, subscribeKeys]);
 
   return shortcutLabelForCommand(input.keybindings, "composer.dictation", {
     context: { terminalFocus: false, terminalOpen: input.terminalOpen },

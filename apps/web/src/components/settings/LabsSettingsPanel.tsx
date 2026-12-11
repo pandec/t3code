@@ -32,6 +32,7 @@ import {
 } from "./useScopedSettings";
 import { useOptionalSettingsScope, useSettingsScope } from "./SettingsScopeContext";
 import { firstManagedDenial, usePrimaryManagedPolicy } from "~/state/managedPolicy";
+import { threadPopoutsSupported } from "~/threadPopoutStore";
 
 /** Features still settling in, and legacy behavior kept for people who rely on it. */
 export function LabsSettingsPanel() {
@@ -40,12 +41,12 @@ export function LabsSettingsPanel() {
     <SettingsPageContainer>
       <SettingsSection id="beta" title={gt`Beta`}>
         <BoringSidebarRow />
+        <ThreadGroupsRow />
+        {threadPopoutsSupported ? <ThreadPopoutWindowsRow /> : null}
         {/* Clerk is only mounted when this build has T3 Connect. */}
         {hasCloudPublicConfig() ? <GuestLinksRowWithSignIn /> : <GuestLinksRow />}
-        <LinkedEnvironmentsRow />
         <WorkflowsRow />
         <WorkflowSkippedRunsRow />
-        <PromptSuggestionsRow />
         <McpGatewayRow />
         <SimlockHostsRow />
         <FastWorktreeCheckoutRow />
@@ -83,6 +84,35 @@ function BoringSidebarRow() {
   );
 }
 
+function ThreadGroupsRow() {
+  const searchableSetting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
+  return (
+    <SettingsRow
+      serverScoped
+      {...searchableSetting("thread-groups")}
+      settingKeys={["threadGroupsEnabled"]}
+      description={
+        <>
+          {gt`Keep this machine's related threads together in the sidebar, with threads from other projects and machines. Its agents can read and change groups. Turn it on for each machine. While off, its threads keep their groups but nothing shows them.`}{" "}
+          Turning it on switches off Thread groups (BD) on this machine; they come back when it is
+          off.
+        </>
+      }
+      control={
+        <ScopedSwitch
+          settingKeys={["threadGroupsEnabled"]}
+          checked={settings.threadGroupsEnabled}
+          onCheckedChange={(checked) => updateSettings({ threadGroupsEnabled: Boolean(checked) })}
+          aria-label={gt`Thread groups`}
+        />
+      }
+    />
+  );
+}
+
 function BoringSidebarMultilineRow() {
   const searchableSetting = useSearchableSetting();
   const settings = useScopedSettings();
@@ -101,6 +131,29 @@ function BoringSidebarMultilineRow() {
             updateSettings({ boringSidebarMultilineRows: Boolean(checked) })
           }
           aria-label={gt`Two-line folder rows`}
+        />
+      }
+    />
+  );
+}
+
+function ThreadPopoutWindowsRow() {
+  const searchableSetting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
+  return (
+    <SettingsRow
+      {...searchableSetting("thread-popout-windows")}
+      devicePreference
+      description={gt`Right-click a thread to open it in its own window.`}
+      control={
+        <Switch
+          checked={settings.threadPopoutWindowsEnabled}
+          onCheckedChange={(checked) =>
+            updateSettings({ threadPopoutWindowsEnabled: Boolean(checked) })
+          }
+          aria-label={gt`Thread pop-out windows`}
         />
       }
     />
@@ -166,40 +219,6 @@ function GuestLinksRow() {
           checked={settings.guestSharingEnabled}
           onCheckedChange={(checked) => updateSettings({ guestSharingEnabled: Boolean(checked) })}
           aria-label={gt`Guest links`}
-        />
-      }
-    />
-  );
-}
-
-function LinkedEnvironmentsRow() {
-  const searchableSetting = useSearchableSetting();
-  const settings = useScopedSettings();
-  const updateSettings = useUpdateScopedSettings();
-  const gt = useGT();
-  return (
-    <SettingsRow
-      serverScoped
-      {...searchableSetting("linked-environments-beta")}
-      settingKeys={["linkedEnvironmentsEnabled"]}
-      description={
-        <T>
-          Let agents here work on your other machines, and theirs here. Turn it on for each machine,
-          then link them in{" "}
-          <Link to="/settings/connections" className="underline underline-offset-2">
-            Connections
-          </Link>
-          . While off, nothing new starts over a link; running tasks finish.
-        </T>
-      }
-      control={
-        <ScopedSwitch
-          settingKeys={["linkedEnvironmentsEnabled"]}
-          checked={settings.linkedEnvironmentsEnabled}
-          onCheckedChange={(checked) =>
-            updateSettings({ linkedEnvironmentsEnabled: Boolean(checked) })
-          }
-          aria-label={gt`Linked environments`}
         />
       }
     />
@@ -277,31 +296,6 @@ function WorkflowSkippedRunsRow() {
             </NumberFieldGroup>
           </NumberField>
         </div>
-      }
-    />
-  );
-}
-
-function PromptSuggestionsRow() {
-  const searchableSetting = useSearchableSetting();
-  const settings = useScopedSettings();
-  const updateSettings = useUpdateScopedSettings();
-  const gt = useGT();
-  return (
-    <SettingsRow
-      serverScoped
-      {...searchableSetting("prompt-suggestions-beta")}
-      settingKeys={["promptSuggestionsEnabled"]}
-      description={gt`Show a predicted next message in the empty composer after a Claude or Codex turn. Tab uses it. Each is an extra cached request on your plan. Needs Codex 0.165+. Claude threads update on restart.`}
-      control={
-        <ScopedSwitch
-          settingKeys={["promptSuggestionsEnabled"]}
-          checked={settings.promptSuggestionsEnabled}
-          onCheckedChange={(checked) =>
-            updateSettings({ promptSuggestionsEnabled: Boolean(checked) })
-          }
-          aria-label={gt`Suggest next prompt`}
-        />
       }
     />
   );

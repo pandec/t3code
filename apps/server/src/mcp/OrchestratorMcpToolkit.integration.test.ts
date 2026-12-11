@@ -199,6 +199,8 @@ const layerUnusedScheduledTaskStub = Layer.succeed(
   ScheduledTaskService.ScheduledTaskService,
   ScheduledTaskService.ScheduledTaskService.of({
     list: () => Effect.succeed({ tasks: [] }),
+    find: () => Effect.succeed(null),
+    findSettled: () => Effect.succeed(null),
     subscribeList: () => Stream.succeed({ tasks: [] }),
     upsert: () => Effect.die("ScheduledTaskService.upsert is unused in this test"),
     setEnabled: () => Effect.die("ScheduledTaskService.setEnabled is unused in this test"),
@@ -264,6 +266,8 @@ describe("orchestrator MCP toolkit", () => {
           ),
         ),
       );
+      // Stands in for switching to upstream Thread groups, which refuses every BD group.
+      let bdGroupsRefused = false;
       const layerProviderRegistry = ProviderRegistryMock.layer([
         makeProviderSnapshot({
           instanceId: codexInstanceId,
@@ -302,7 +306,7 @@ describe("orchestrator MCP toolkit", () => {
         Layer.provide(
           Layer.mock(ThreadGroupsMcpService.ThreadGroupsMcpService)({
             requireGroup: (groupId) =>
-              groupId === "group:batch"
+              groupId === "group:batch" && !bdGroupsRefused
                 ? Effect.succeed({ id: groupId, name: "Batch" })
                 : Effect.fail(
                     new OrchestratorMcpFailure({
@@ -401,11 +405,12 @@ describe("orchestrator MCP toolkit", () => {
             );
 
         // Fork: a batch starts in the requested group; an unknown group creates nothing.
-        const groupedCall = yield* invoke("create_threads", {
+        const groupedArgs = {
           threads: [{ title: "Grouped one" }, { title: "Grouped two" }],
           groupId: "group:batch",
           clientRequestId: "grouped-batch-1",
-        });
+        };
+        const groupedCall = yield* invoke("create_threads", groupedArgs);
         const grouped = yield* decodeCreateThreadsResult(groupedCall.structuredContent).pipe(
           Effect.orDie,
         );
@@ -416,6 +421,18 @@ describe("orchestrator MCP toolkit", () => {
             "group:batch",
           );
         }
+        // A retry replays after the group check stops passing; a new entry is still refused.
+        bdGroupsRefused = true;
+        const replayedCall = yield* invoke("create_threads", groupedArgs);
+        expect(
+          yield* decodeCreateThreadsResult(replayedCall.structuredContent).pipe(Effect.orDie),
+        ).toEqual(grouped);
+        const extendedCall = yield* invoke("create_threads", {
+          ...groupedArgs,
+          threads: [...groupedArgs.threads, { title: "Grouped three" }],
+        });
+        expect(declaredFailure(extendedCall)).toMatchObject({ code: "invalid_request" });
+        bdGroupsRefused = false;
         const unknownGroupCall = yield* invoke("create_threads", {
           threads: [{ title: "Lost" }],
           groupId: "group:deleted",
@@ -447,7 +464,9 @@ describe("orchestrator MCP toolkit", () => {
         ).toBeNull();
         expect(
           (yield* orchestrator.getThreadProjection(parentThreadId)).visibleTurnItems.some(
-            (row) => row.item.type === "thread_created" && row.item.title === "Lost",
+            (row) =>
+              row.item.type === "thread_created" &&
+              (row.item.title === "Lost" || row.item.title === "Grouped three"),
           ),
         ).toBe(false);
 
@@ -801,10 +820,10 @@ describe("orchestrator MCP toolkit", () => {
         expect(
           messageReads.filter((query) => query.includes("$.notification.source.kind")),
         ).toHaveLength(1);
-        // The orchestrator's restart-continuation guard still reads its own records.
+        // The earlier delegated run is not this run's work, so no thread-wide pending read runs.
         expect(
           messageReads.filter((query) => !query.includes("$.notification.source.kind")),
-        ).toHaveLength(1);
+        ).toHaveLength(0);
         const parentlessRead = yield* invoke(
           "t3_thread_read",
           {

@@ -470,3 +470,25 @@ it("blocks model and option picks while a queued edit save is in flight", () => 
   selectThreadModel({ ...ref, draftKey }, changed, thread);
   expect(getComposerDraftSnapshot(draftKey).modelSelection).toEqual(changed);
 });
+
+it("stages a confirmed model pick on an existing thread without giving its draft a model", () => {
+  const ref = {
+    environmentId: EnvironmentId.make("env-model-pick"),
+    threadId: ThreadId.make("thread"),
+  };
+  const threadKey = scopedThreadKey(ref.environmentId, ref.threadId);
+  const thread = {
+    modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+    runtimeMode: "full-access",
+    interactionMode: "default",
+  } as const;
+  const picked = { instanceId: ProviderInstanceId.make("claude"), model: "claude-opus-4-1" };
+
+  selectThreadModel(ref, picked, thread);
+
+  expect(getStagedThreadSettings(threadKey)?.modelSelection).toEqual({
+    value: picked,
+    baseline: thread.modelSelection,
+  });
+  expect(getComposerDraftSnapshot(threadKey).modelSelection).toBeUndefined();
+});

@@ -15,7 +15,11 @@ import {
   PROJECT_SCOPED_SERVER_SETTING_KEYS,
   type ProjectScopedServerSettingKey,
 } from "@t3tools/contracts";
-import { mergeThreadGroups, visibleThreadGroups } from "@t3tools/shared/threadGroups";
+import {
+  customThreadGroupsActive,
+  mergeThreadGroups,
+  visibleThreadGroups,
+} from "@t3tools/shared/threadGroups";
 import { useRef, useState } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -152,22 +156,42 @@ const AUTO_SETTLE_SETTING_KEYS: ReadonlySet<string> = new Set([
   "snoozeLimitedThreads",
 ]);
 
+function customGroupsTarget(target: ScopedMobileSettingsTarget) {
+  return customThreadGroupsActive(target.environment.serverConfig.settings);
+}
+
 function planServerSettingsWrites(
   targets: readonly ScopedMobileSettingsTarget[],
   projectSelected: boolean,
   patch: ServerSettingsPatch,
 ) {
-  const capable = targets.filter((target) => supportsSharedSettingsSync(target.environment));
-  const others = targets.filter((target) => !supportsSharedSettingsSync(target.environment));
-  const othersPatch = Object.fromEntries(
-    Object.entries(patch).filter(([key]) => !AUTO_SETTLE_SETTING_KEYS.has(key)),
-  ) as ServerSettingsPatch;
-  return [
-    ...planMobileScopedSettingsPatch(capable, projectSelected, patch),
-    ...(Object.keys(othersPatch).length > 0
-      ? planMobileScopedSettingsPatch(others, projectSelected, othersPatch)
-      : []),
-  ];
+  const plans = new Map<
+    string,
+    { targets: ScopedMobileSettingsTarget[]; patch: ServerSettingsPatch }
+  >();
+  for (const target of targets) {
+    const autoSettle = supportsSharedSettingsSync(target.environment);
+    // Fork: Labs → Thread groups keeps the dormant Thread groups (BD) default for switching back.
+    const customGroups = customGroupsTarget(target);
+    const key = `${autoSettle}:${customGroups}`;
+    const plan = plans.get(key) ?? {
+      targets: [],
+      patch: Object.fromEntries(
+        Object.entries(patch).filter(
+          ([setting]) =>
+            (autoSettle || !AUTO_SETTLE_SETTING_KEYS.has(setting)) &&
+            (customGroups || setting !== "defaultThreadGroupId"),
+        ),
+      ) as ServerSettingsPatch,
+    };
+    plan.targets.push(target);
+    plans.set(key, plan);
+  }
+  return [...plans.values()].flatMap((plan) =>
+    Object.keys(plan.patch).length > 0
+      ? planMobileScopedSettingsPatch(plan.targets, projectSelected, plan.patch)
+      : [],
+  );
 }
 
 export function SettingsThreadsRouteScreen() {
@@ -232,15 +256,13 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
       };
       return;
     }
+    if (!hasConnectedSelection) return;
+    const writes = planServerSettingsWrites(targets, projectSelected, patch);
     if (
-      !hasConnectedSelection ||
-      !targets.every((target) =>
-        readEnvironmentScope(target.environment.environmentId, AuthSettingsWriteScope),
-      )
+      writes.length === 0 ||
+      !writes.every((entry) => readEnvironmentScope(entry.environmentId, AuthSettingsWriteScope))
     )
       return;
-    const writes = planServerSettingsWrites(targets, projectSelected, patch);
-    if (writes.length === 0) return;
     writeInFlight.current = true;
     setPendingTargets(targets);
     setPendingWrites((count) => count + 1);
@@ -284,8 +306,25 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
       ),
     ),
   );
+  // Fork: the project default reads and writes only targets with Thread groups (BD) on.
+  const groupTargets = targets.filter(customGroupsTarget);
+  const groupDisplayTargets = displayTargets.filter(customGroupsTarget);
+  const groupReference = groupDisplayTargets[0] ?? null;
   const defaultGroupId =
-    threadGroups.find((group) => group.id === reference?.settings.defaultThreadGroupId)?.id ?? null;
+    threadGroups.find((group) => group.id === groupReference?.settings.defaultThreadGroupId)?.id ??
+    null;
+  const defaultGroupMixed =
+    groupReference === null ||
+    groupDisplayTargets.some(
+      (entry) =>
+        entry.settings.defaultThreadGroupId !== groupReference.settings.defaultThreadGroupId,
+    );
+  const defaultGroupManaged = managedSettingReason(groupTargets, ["defaultThreadGroupId"], m);
+  const defaultGroupDisabled =
+    pendingWrites > 0 ||
+    defaultGroupManaged !== undefined ||
+    !groupTargets.every((target) => writableEnvironments.has(target.environment.environmentId));
+  const customGroupsOff = targets.length > 0 && groupTargets.length === 0;
   const disabled = !canWriteSettings || pendingWrites > 0 || !hasConnectedSelection;
   const managed = (...keys: string[]) => managedSettingReason(targets, keys, m);
   // A locked row keeps its explanation and says who manages it.
@@ -363,12 +402,19 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                     />
                   ))}
                 </SettingsSection>
-                {projectSelected ? (
+                {projectSelected && customGroupsOff ? (
                   <SettingsSection
-                    title={gt`Default thread group`}
-                    footer={managed("defaultThreadGroupId")}
+                    title="Default thread group (BD)"
+                    footer="Off while Labs → Thread groups is on. The saved group applies again when it is off."
+                  >
+                    {null}
+                  </SettingsSection>
+                ) : projectSelected ? (
+                  <SettingsSection
+                    title="Default thread group (BD)"
+                    footer={defaultGroupManaged}
                     trailing={
-                      pendingWrites === 0 && isMixed("defaultThreadGroupId") ? (
+                      pendingWrites === 0 && defaultGroupMixed ? (
                         <MixedValuesLabel projectSelected={projectSelected} />
                       ) : null
                     }
@@ -377,11 +423,9 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                       <SettingsChoiceRow
                         key={group?.id ?? "active"}
                         label={group?.name ?? gt({ context: "thread list section" })`Active`}
-                        selected={
-                          !isMixed("defaultThreadGroupId") && defaultGroupId === (group?.id ?? null)
-                        }
+                        selected={!defaultGroupMixed && defaultGroupId === (group?.id ?? null)}
                         separated={index > 0}
-                        disabled={disabledFor("defaultThreadGroupId")}
+                        disabled={defaultGroupDisabled}
                         onPress={() => write({ defaultThreadGroupId: group?.id ?? null })}
                       />
                     ))}

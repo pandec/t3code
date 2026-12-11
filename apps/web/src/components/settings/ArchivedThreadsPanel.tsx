@@ -45,7 +45,7 @@ import { observeIntersection } from "~/lib/observeIntersection";
 import { useEnvironments, usePrimaryEnvironment } from "../../state/environments";
 import { useProjectAccentColors } from "../../hooks/useProjectAccentColors";
 
-import { msg, T, useGT, useMessages } from "gt-react";
+import { msg, T, useGT, useMessages, Var } from "gt-react";
 
 function ArchivedThreadModelIcon({ thread }: { readonly thread: EnvironmentThreadShell }) {
   const serverConfig = useAtomValue(serverEnvironment.configValueAtom(thread.environmentId));
@@ -348,9 +348,14 @@ export function ArchivedThreadsPanel() {
             {thread.modelSelection.model}
             {" \u00b7 "}
             <T>
-              Archived <RelativeTime timestamp={thread.archivedAt ?? thread.createdAt} />
+              Archived{" "}
+              <Var>
+                <RelativeTime timestamp={thread.archivedAt ?? thread.createdAt} />
+              </Var>
               {" \u00b7 Created "}
-              <RelativeTime timestamp={thread.createdAt} />
+              <Var>
+                <RelativeTime timestamp={thread.createdAt} />
+              </Var>
             </T>
           </>
         }

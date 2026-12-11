@@ -1,7 +1,11 @@
 import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import { SheetHeader } from "../../components/ui/SheetHeader";
 import { useThreadGroups } from "../../state/use-thread-groups";
-import { threadGroupId, threadGroupSections } from "@t3tools/shared/threadGroups";
+import {
+  customThreadGroupsAvailable,
+  threadGroupId,
+  threadGroupSections,
+} from "@t3tools/shared/threadGroups";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
@@ -244,7 +248,7 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
       active: boringSidebarEnabled
         ? sortWorkingThreadsBySend(active)
         : workingShelfEnabled
-          ? sortInboxThreadsByReturn(active, threadListInboxReturns.returnedAt)
+          ? sortInboxThreadsByReturn(active, threadListInboxReturns.returnedAt, threads)
           : active,
       snoozed: parked.filter((thread) => effectiveSnoozed(thread, { now })),
       settled: sortSettledThreads(parked.filter((thread) => !effectiveSnoozed(thread, { now }))),
@@ -406,8 +410,7 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
           destination = { section: target.section, targetId: null, placement: "before" };
       } else if (
         (!candidate.customGroupId ||
-          latest.current.configs.get(current.thread.environmentId)?.environment.capabilities
-            .threadCustomGroups === true) &&
+          customThreadGroupsAvailable(latest.current.configs.get(current.thread.environmentId))) &&
         latest.current.planners[target.section](keyOf(current.thread), candidate) !== null
       )
         destination = candidate;
@@ -580,11 +583,7 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
                             : [];
                         })
                       : [];
-                    if (
-                      thread &&
-                      configs.get(thread.environmentId)?.environment.capabilities
-                        .threadCustomGroups === true
-                    ) {
+                    if (thread && customThreadGroupsAvailable(configs.get(thread.environmentId))) {
                       for (const group of customGroups.groups) {
                         if (item.section === "active" && item.customGroupId === group.id) continue;
                         const destination: Destination = {

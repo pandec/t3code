@@ -3,6 +3,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts";
 
 import ChatView from "../ChatView";
 import { useOpenThreadFamily } from "../ThreadRouteView";
+import { PoppedOutThreadState } from "../ThreadPopoutHost";
 import { Button } from "~/components/ui/button";
 import { openCommandPalette } from "../../commandPaletteBus";
 import {
@@ -14,6 +15,7 @@ import {
 import { useEnvironment, useEnvironments } from "../../state/environments";
 import { useEnvironmentQuery } from "../../state/query";
 import { environmentShell } from "../../state/shell";
+import { useThreadPopout } from "../../threadPopoutStore";
 import { resolveArchivedThreadRouteState, resolveThreadRouteRenderState } from "../../threadRoutes";
 import { useThreadSplitStore } from "./threadSplitStore";
 
@@ -58,6 +60,8 @@ export function ServerThreadPaneHost({ threadRef }: { threadRef: ScopedThreadRef
 
   const { isReady: environmentCatalogReady } = useEnvironments();
   const environment = useEnvironment(threadRef.environmentId);
+  // One view per thread: its own window has the chat, so this pane offers the way back.
+  const poppedOut = useThreadPopout(threadRef) !== undefined;
 
   if (hiddenByTags) {
     return (
@@ -95,9 +99,11 @@ export function ServerThreadPaneHost({ threadRef }: { threadRef: ScopedThreadRef
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-background text-foreground">
-      {renderState === "ready" ||
-      (renderState === "loading" &&
-        (serverThreadShell !== null || archivedLookupThread !== null)) ? (
+      {poppedOut ? (
+        <PoppedOutThreadState threadRef={threadRef} />
+      ) : renderState === "ready" ||
+        (renderState === "loading" &&
+          (serverThreadShell !== null || archivedLookupThread !== null)) ? (
         <ChatView
           key={scopedThreadKey(threadRef)}
           environmentId={threadRef.environmentId}

@@ -290,6 +290,7 @@ describe("V2 environment commands", () => {
               createdAt: "2026-06-20T00:00:00.000Z",
               // Fork: the draft's custom group rides on the first-send launch.
               customGroupId: "research",
+              group: { id: "group-1", name: "Launch" },
             },
           },
         }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
@@ -299,6 +300,8 @@ describe("V2 environment commands", () => {
           customGroupId: "research",
           title: "Continue here",
           generateTitle: true,
+          // A group draft's thread starts in its group.
+          group: { id: "group-1", name: "Launch" },
           workspaceStrategy:
             workspace === "lab"
               ? { type: "lab", labId: "sp-lab-1", purpose: "Continue here" }

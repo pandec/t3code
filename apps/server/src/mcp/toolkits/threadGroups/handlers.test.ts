@@ -9,9 +9,10 @@ import {
   ProjectId,
   ProviderInstanceId,
   RunId,
-  type ThreadGroup,
+  type CustomThreadGroup,
   ThreadId,
 } from "@t3tools/contracts";
+import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -36,7 +37,7 @@ const callerId = ThreadId.make("thread:groups-caller");
 const targetId = ThreadId.make("thread:groups-target");
 const codex = ProviderInstanceId.make("codex");
 
-const seeded: ReadonlyArray<ThreadGroup> = [
+const seeded: ReadonlyArray<CustomThreadGroup> = [
   {
     id: "top",
     name: "Top",
@@ -86,6 +87,7 @@ const makeLayer = (options: {
   readonly dispatched: Array<OrchestrationV2Command>;
   /** Completes on each read of the caller's shell. */
   readonly callerRead?: Deferred.Deferred<void>;
+  readonly threadGroupsEnabled?: boolean;
 }) => {
   const shells = options.shells;
   if (!shells.has(callerId)) {
@@ -127,7 +129,10 @@ const makeLayer = (options: {
         return { sequence: options.dispatched.length } as never;
       }),
   });
-  const settings = ServerSettings.layerTest({ threadGroups: seeded });
+  const settings = ServerSettings.layerTest({
+    threadGroups: seeded,
+    threadGroupsEnabled: options.threadGroupsEnabled === true,
+  });
   return McpHttpServer.toolkitRegistration(
     ThreadGroupsToolkit,
     ThreadGroupsToolkitHandlersLive,
@@ -146,24 +151,29 @@ const makeLayer = (options: {
   );
 };
 
-const call = (args: Record<string, unknown>) =>
+const scope = (threadGroups = false): McpInvocationContext.McpInvocationScope => ({
+  environmentId: EnvironmentId.make("environment:groups"),
+  requestNamespace: "provider-session:groups",
+  thread: {
+    threadId: callerId,
+    providerSessionId: "provider-session:groups",
+    providerInstanceId: codex,
+  },
+  client: undefined,
+  capabilities: new Set(["orchestration"] as const),
+  issuedAt: 1,
+  threadGroups,
+});
+
+const call = (args: Record<string, unknown>, threadGroups = false) =>
   Effect.gen(function* () {
     const server = yield* McpServer.McpServer;
-    const result = yield* server.callTool({ name: "t3_thread_groups", arguments: args }).pipe(
-      Effect.provideService(McpInvocationContext.McpInvocationContext, {
-        environmentId: EnvironmentId.make("environment:groups"),
-        requestNamespace: "provider-session:groups",
-        thread: {
-          threadId: callerId,
-          providerSessionId: "provider-session:groups",
-          providerInstanceId: codex,
-        },
-        client: undefined,
-        capabilities: new Set(["orchestration"] as const),
-        issuedAt: 1,
-      }),
-      Effect.provideService(McpSchema.McpServerClient, client),
-    );
+    const result = yield* server
+      .callTool({ name: "t3_thread_groups", arguments: args })
+      .pipe(
+        Effect.provideService(McpInvocationContext.McpInvocationContext, scope(threadGroups)),
+        Effect.provideService(McpSchema.McpServerClient, client),
+      );
     const text = result.content[0];
     // Declared failures come back as isError with the encoded failure as text.
     return result.isError === true && text?.type === "text"
@@ -335,4 +345,43 @@ it.effect("refuses group creation when the caller's turn ends while it waits for
       expect((yield* settings.getSettings).threadGroups).toHaveLength(2);
     }).pipe(Effect.provide(makeLayer({ shells, dispatched: [], callerRead })));
   }).pipe(Effect.scoped);
+});
+
+it.effect("is hidden and refused while Labs Thread groups is on, keeping stored groups", () => {
+  const dispatched: Array<OrchestrationV2Command> = [];
+  const shells = new Map([[targetId, shell(targetId, { customGroupId: "top" })]]);
+  return Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const offered = (threadGroups: boolean) =>
+      Effect.sync(() =>
+        server.tools
+          .filter(
+            ({ annotations }) =>
+              Context.getOrUndefined(
+                annotations,
+                McpSchema.EnabledWhen,
+              )?.(client.initializePayload) !== false,
+          )
+          .map(({ tool }) => tool.name),
+      ).pipe(Effect.provideService(McpInvocationContext.McpInvocationContext, scope(threadGroups)));
+    expect(yield* offered(false)).toContain("t3_thread_groups");
+    expect(yield* offered(true)).not.toContain("t3_thread_groups");
+    expect(String(yield* call({ action: "list" }, true).pipe(Effect.flip))).toContain("not found");
+    // A request that read the setting before it changed is refused by the service.
+    for (const args of [
+      { action: "list" },
+      { action: "create", name: "Late" },
+      { action: "move_thread", threadId: targetId, groupId: null },
+    ]) {
+      const refused = (yield* call(args)).failure;
+      expect(refused?.code).toBe("capability_denied");
+      expect(refused?.message).toContain("Labs → Thread groups");
+    }
+    expect(dispatched).toEqual([]);
+    const settings = yield* ServerSettings.ServerSettingsService;
+    expect((yield* settings.getSettings).threadGroups).toHaveLength(2);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(makeLayer({ shells, dispatched, threadGroupsEnabled: true })),
+  );
 });

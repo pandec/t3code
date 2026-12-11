@@ -82,10 +82,9 @@ const projectsSettled = (): Promise<void> =>
  * take them.
  */
 function threadShowingBrowser(
-  routeParams: Record<string, string | undefined>,
+  threadRef: ScopedThreadRef | null,
   fileEnvironmentId: EnvironmentId | null,
 ): ScopedThreadRef | null {
-  const threadRef = activePaneThread(routeParams);
   if (threadRef === null || !isPreviewAvailableFor(threadRef.environmentId)) return null;
   if (fileEnvironmentId !== null && threadRef.environmentId !== fileEnvironmentId) return null;
   const surface = selectActiveRightPanelSurface(
@@ -101,7 +100,7 @@ export function DesktopWebLinkCoordinator() {
   const primaryEnvironment = usePrimaryEnvironment();
   const openPullRequestsInApp = useClientSettings((settings) => settings.pullRequestLinksOpenInApp);
   const openChangeRequest = useOpenChangeRequestLink();
-  const { scratchEnvironmentId, openScratchProject } = useScratchProject();
+  const { scratchEnvironmentId, scratchWorkspaceRootFor, openScratchProject } = useScratchProject();
   const openThread = useNewThreadHandler();
   const openPreview = useAtomCommand(previewEnvironment.open, { reportFailure: false });
   const createAssetUrl = useAtomQueryRunner(assetEnvironment.createUrl, {
@@ -164,8 +163,14 @@ export function DesktopWebLinkCoordinator() {
     });
   };
 
-  const startThread = async (url: string): Promise<ScopedThreadRef | null> => {
-    const environmentId = scratchEnvironmentId(primaryEnvironment?.environmentId ?? null);
+  const startThread = async (
+    url: string,
+    activeEnvironmentId: EnvironmentId | null,
+  ): Promise<ScopedThreadRef | null> => {
+    const environmentId =
+      activeEnvironmentId !== null && scratchWorkspaceRootFor(activeEnvironmentId) !== null
+        ? activeEnvironmentId
+        : scratchEnvironmentId(primaryEnvironment?.environmentId ?? null);
     if (environmentId === null) {
       reportFailure(url);
       return null;
@@ -224,11 +229,15 @@ export function DesktopWebLinkCoordinator() {
       reportFailure(url);
       return;
     }
+    const primaryEnvironmentId = primaryEnvironment?.environmentId ?? null;
+    const activeThreadRef = activePaneThread(routeParams);
     const threadRef =
-      threadShowingBrowser(
-        routeParams,
-        isFile ? (primaryEnvironment?.environmentId ?? null) : null,
-      ) ?? (await startThread(url));
+      threadShowingBrowser(activeThreadRef, isFile ? primaryEnvironmentId : null) ??
+      (await startThread(
+        url,
+        // Files need this machine's environment; a webpage follows the thread on screen.
+        isFile ? primaryEnvironmentId : (activeThreadRef?.environmentId ?? null),
+      ));
     if (threadRef === null) return;
     const result = isFile
       ? httpBaseUrl === null

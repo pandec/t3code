@@ -23,7 +23,7 @@ import { msg } from "gt-react";
 import { m } from "../../i18n/messages";
 import { randomUUID } from "~/lib/utils";
 import { applyMessageContextRestore, planMessageContextRestore } from "./messageContextRestore";
-import { releaseDraftAttachments } from "../../lib/attachmentUploadQueue";
+import { discardComposerDraftContent } from "../../lib/discardComposerDraft";
 import {
   attachmentContextRecord,
   isSameComposerContextPayload,
@@ -86,18 +86,9 @@ export function matchRestorableQueuedAttachment(input: {
   return { attachment: match.attachment, contextId };
 }
 
-/** Staged attachments upload as soon as they are added, so a dropped edit must release them. */
 export function discardQueuedEditDraft(target: ComposerThreadTarget): void {
-  const store = useComposerDraftStore.getState();
-  const draft = store.getComposerDraft(target);
-  if (draft) {
-    releaseDraftAttachments([...draft.images, ...draft.files]);
-    for (const image of draft.images) {
-      if (image.previewUrl.startsWith("blob:")) URL.revokeObjectURL(image.previewUrl);
-    }
-  }
-  store.clearComposerContent(target);
-  store.clearDraftThread(target);
+  discardComposerDraftContent(target);
+  useComposerDraftStore.getState().clearDraftThread(target);
 }
 
 /**

@@ -2,7 +2,7 @@ import {
   CommandId,
   isListedThreadLineage,
   OrchestratorMcpFailure,
-  type ThreadGroup,
+  type CustomThreadGroup,
   type ThreadId,
 } from "@t3tools/contracts";
 import { pinOrderKeyBetween } from "@t3tools/client-runtime/state/thread-sort";
@@ -72,11 +72,11 @@ export class ThreadGroupsMcpService extends Context.Service<
   }
 >()("t3/mcp/ThreadGroupsMcpService") {}
 
-const groupRef = (group: ThreadGroup | null | undefined): ThreadGroupRef | null =>
+const groupRef = (group: CustomThreadGroup | null | undefined): ThreadGroupRef | null =>
   group == null ? null : { id: group.id, name: group.name };
 
 /** Same rule as the web dialog's newThreadGroupOrderKey: new groups start at the bottom. */
-const newGroupOrderKey = (groups: ReadonlyArray<ThreadGroup>) =>
+const newGroupOrderKey = (groups: ReadonlyArray<CustomThreadGroup>) =>
   pinOrderKeyBetween(
     groups.filter((group) => group.aboveActive !== true).at(-1)?.orderKey ?? null,
     null,
@@ -90,13 +90,24 @@ const make = Effect.gen(function* () {
   // one name yield one group.
   const createLock = yield* Semaphore.make(1);
 
+  // Labs → Thread groups switches these groups off; their stored catalog and memberships stay.
   const catalog = settings.getSettings.pipe(
-    Effect.map((current) => current.threadGroups),
     Effect.mapError(unavailable),
+    Effect.flatMap((current) =>
+      current.threadGroupsEnabled
+        ? Effect.fail(
+            new OrchestratorMcpFailure({
+              code: "capability_denied",
+              message:
+                "Custom thread groups are off on this machine while Labs → Thread groups is on. Use t3_thread_group, and omit groupId when launching threads.",
+            }),
+          )
+        : Effect.succeed(current.threadGroups),
+    ),
   );
   const randomId = random.uuidV4();
   const findGroup = Effect.fn("ThreadGroupsMcpService.findGroup")(function* (
-    groups: ReadonlyArray<ThreadGroup>,
+    groups: ReadonlyArray<CustomThreadGroup>,
     groupId: string,
   ) {
     const group = groups.find((candidate) => candidate.id === groupId);
@@ -155,7 +166,7 @@ const make = Effect.gen(function* () {
             yield* Clock.currentTimeMillis,
             yield* randomId,
           ),
-        } satisfies ThreadGroup;
+        } satisfies CustomThreadGroup;
         yield* settings
           .updateSettings({ threadGroups: [group] })
           .pipe(Effect.mapError(unavailable));

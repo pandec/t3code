@@ -13,7 +13,7 @@ import {
   resolveOlderSettledScopes,
   type ThreadListV2ProjectFolders,
 } from "@t3tools/client-runtime/state/thread-list";
-import type { EnvironmentId, ThreadGroup } from "@t3tools/contracts";
+import type { EnvironmentId, CustomThreadGroup } from "@t3tools/contracts";
 import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
 import { useLocale, useMessages } from "gt-react-native";
 import { useMemo, useState, useSyncExternalStore } from "react";
@@ -197,7 +197,7 @@ export function useThreadListV2(input: {
   readonly settledShelfExpanded: boolean;
   readonly pinnedShelfExpanded: boolean;
   /** Fork: custom groups split Active into folding sections, as does the built-in Active fold. */
-  readonly customGroups: ReadonlyArray<ThreadGroup>;
+  readonly customGroups: ReadonlyArray<CustomThreadGroup>;
   readonly collapsedGroupIds: ReadonlySet<string>;
   readonly activeShelfExpanded: boolean;
   readonly selectedThreadKey: string | null;

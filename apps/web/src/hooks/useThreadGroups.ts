@@ -1,8 +1,13 @@
 import { randomUUID } from "~/lib/utils";
 import { useEffect, useRef } from "react";
-import { AuthSettingsWriteScope, type EnvironmentId, type ThreadGroup } from "@t3tools/contracts";
+import {
+  AuthSettingsWriteScope,
+  type EnvironmentId,
+  type CustomThreadGroup,
+} from "@t3tools/contracts";
 import {
   canSyncThreadGroups,
+  customThreadGroupsMode,
   mergeThreadGroups,
   retryThreadGroupSync,
   nextThreadGroupRevision,
@@ -33,13 +38,16 @@ export function useThreadGroupCatalog() {
       environment.serverConfig ? [environment.serverConfig.settings.threadGroups] : [],
     ),
   );
-  const groups = visibleThreadGroups(catalog);
-  return { catalog, groups, targets, canEdit: targets.length > 0 };
+  const { active, switchedOff } = customThreadGroupsMode(
+    environments.map((environment) => environment.serverConfig ?? undefined),
+  );
+  const groups = active ? visibleThreadGroups(catalog) : [];
+  return { catalog, groups, targets, active, switchedOff, canEdit: active && targets.length > 0 };
 }
 
 /** Connected clients bridge the catalog between servers; thread membership stays with its owner. */
 export function useThreadGroups() {
-  const { catalog, groups, targets, canEdit } = useThreadGroupCatalog();
+  const { catalog, groups, targets, active, canEdit } = useThreadGroupCatalog();
   const persist = useAtomCommand(serverEnvironment.updateSettings, { reportFailure: false });
   const save = useAtomCommand(serverEnvironment.updateSettings, "thread groups update");
   const inFlight = useRef(
@@ -89,7 +97,7 @@ export function useThreadGroups() {
       });
     }
   }, [catalog, targets, persist]);
-  const update = async (entries: ReadonlyArray<Omit<ThreadGroup, "revision">>) => {
+  const update = async (entries: ReadonlyArray<Omit<CustomThreadGroup, "revision">>) => {
     const revision = nextThreadGroupRevision(
       mergeThreadGroups(latest.current, catalog),
       Date.now(),
@@ -109,5 +117,5 @@ export function useThreadGroups() {
     if (success) latest.current = mergeThreadGroups(latest.current, patch);
     return success;
   };
-  return { groups, update, canEdit };
+  return { groups, update, active, canEdit };
 }

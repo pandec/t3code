@@ -1,5 +1,4 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import { type ThreadReferenceCopyTarget } from "@t3tools/client-runtime/thread-reference";
 import {
   foldSearchQuery,
   isMessagePhraseMatch,
@@ -59,31 +58,6 @@ import { type Project, type SidebarThreadSummary, type Thread } from "../types";
 export const RECENT_THREAD_LIMIT = 12;
 export const ITEM_ICON_CLASS = "size-4 text-icon-muted";
 export const ADDON_ICON_CLASS = "size-4";
-
-/**
- * Fork: "Copy PR link" for the open pull request panel. Copy thread and Copy
- * thread ID come from the thread action menu rows instead.
- */
-export function buildPullRequestCopyActionItems(input: {
-  reference: ThreadReferenceCopyTarget | null;
-  icon: ReactNode;
-  copy: (target: ThreadReferenceCopyTarget | null) => Promise<void>;
-}): CommandPaletteActionItem[] {
-  const reference = input.reference;
-  if (reference?.kind !== "pull-request") return [];
-  return [
-    {
-      kind: "action",
-      value: "action:copy-thread-reference",
-      searchTerms: ["copy", "pull request", "pr link", "reference"],
-      title: "Copy PR link",
-      description: reference.description,
-      icon: input.icon,
-      shortcutCommand: "thread.copyReference",
-      run: () => input.copy(reference),
-    },
-  ];
-}
 
 export function buildLinkedThreadActionItems(
   input: CommandPaletteLinkedThreads & {
@@ -279,6 +253,8 @@ export interface CommandPaletteItem {
   /** The title as plain text, for searching, when `title` is styled. */
   readonly searchTitle?: string;
   readonly description?: ReactNode;
+  /** Keeps the description on its own line (a project's path) instead of beside the title. */
+  readonly descriptionBelow?: boolean;
   readonly threadContentMatch?: CommandPaletteThreadContentMatch;
   readonly timestamp?: string;
   /** Thread rows rank by this, with use history, instead of by `searchTerms`. */
@@ -493,6 +469,7 @@ export function buildProjectActionItems(input: {
       ],
       title: project.displayName,
       description: input.renderDescription?.(project) ?? project.workspaceRoot,
+      descriptionBelow: true,
       icon: input.icon(project),
       ...(projectAccentColor !== null ? { projectAccentColor } : {}),
       ...(disabledReason !== null ? { disabled: true, description: disabledReason } : {}),
@@ -1012,7 +989,7 @@ export function filterCommandPaletteGroups(
       (left, right) => Number(left.item.secondary ?? false) - Number(right.item.secondary ?? false),
     )) {
       if (exactItems.length + items.length >= limit) break;
-      const wholeName = phraseValues.size > 0 && isWholeNameMatch(match.quality);
+      const wholeName = !item.secondary && phraseValues.size > 0 && isWholeNameMatch(match.quality);
       if (!wholeName && phraseValues.has(item.value)) continue;
       const matchHint = match.ranges.length === 0 ? match.explain?.() : undefined;
       const result = matchHint ? { ...item, matchHint } : item;

@@ -25,6 +25,7 @@ import { releaseDraftAttachments } from "../../lib/attachmentUploadQueue";
 import type { buildMessageContext } from "../../lib/composerContextRecords";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { threadEnvironment } from "../../state/threads";
+import { draftSendGroup } from "../../lib/draftThreadGroup";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { draftSubmissionTracker } from "../../draftSubmissionState";
@@ -166,6 +167,11 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
           clearedDraftSnapshot &&
         appAtomRegistry.get(fanoutSelectionsAtom) === submittedSelections;
       setThreadError(threadId, null);
+      // Every thread a group draft starts joins the draft's group.
+      const group = draftSendGroup(
+        draftId ? useComposerDraftStore.getState().getDraftSession(draftId)?.group : undefined,
+        environmentId,
+      );
       const starts = Promise.all(
         targets.map(async (target) => {
           const started = await startFanoutThread({
@@ -209,6 +215,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
                       worktreePath: null,
                       createdAt: createdAt,
                       ...(customGroupId !== null ? { customGroupId } : {}),
+                      ...(group ? { group } : {}),
                     },
                     prepareWorktree: {
                       projectCwd: project.workspaceRoot,

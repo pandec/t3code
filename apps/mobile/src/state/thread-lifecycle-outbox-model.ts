@@ -14,6 +14,7 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import { withThreadGroupMode } from "@t3tools/shared/threadGroups";
 
 import { scopedThreadKey } from "../lib/scopedEntities";
 import { shouldRetryThreadOutboxDelivery } from "./thread-outbox-model";
@@ -295,6 +296,8 @@ export interface ThreadLifecyclePresentation {
 export function deriveThreadLifecyclePresentation(
   canonicalThreads: ReadonlyArray<EnvironmentThreadShell>,
   intents: Readonly<Record<string, ThreadLifecycleIntent>>,
+  /** Labs → Thread groups per environment; a saved snapshot shows only that mode's group. */
+  threadGroupsEnabled: (environmentId: EnvironmentId) => boolean = () => false,
 ): ThreadLifecyclePresentation {
   if (Object.keys(intents).length === 0) {
     return {
@@ -317,7 +320,12 @@ export function deriveThreadLifecyclePresentation(
   for (const [key, intent] of Object.entries(intents)) {
     const shell =
       activeByKey.get(key) ??
-      (intent.thread === null ? undefined : scopeThreadShell(intent.environmentId, intent.thread));
+      (intent.thread === null
+        ? undefined
+        : withThreadGroupMode(
+            scopeThreadShell(intent.environmentId, intent.thread),
+            threadGroupsEnabled(intent.environmentId),
+          ));
     if (intent.desiredArchived) {
       activeByKey.delete(key);
       pendingArchivedThreadKeys.add(key);

@@ -5,7 +5,7 @@ import {
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
-import { Tool, Toolkit } from "effect/ai";
+import { McpSchema, Tool, Toolkit } from "effect/ai";
 
 import * as ThreadCommandExecutor from "../../../orchestration-v2/ThreadCommandExecutor.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
@@ -55,7 +55,7 @@ const ThreadGroups = Tool.make("t3_thread_groups", {
       Schema.NullOr(TrimmedNonEmptyString).annotate({
         description: "move_thread: required. Destination group id, or null to move to Active.",
       }),
-    ),
+    ).annotateKey({ advertiseNull: true }),
   }),
   success: ThreadGroupsToolResult,
   failure: OrchestratorMcpFailure,
@@ -70,6 +70,7 @@ const ThreadGroups = Tool.make("t3_thread_groups", {
   .annotate(Tool.Title, "Manage thread groups")
   .annotate(Tool.Readonly, false)
   .annotate(Tool.Destructive, false)
-  .annotate(Tool.OpenWorld, false);
+  .annotate(Tool.OpenWorld, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWhileThreadGroupsOn);
 
 export const ThreadGroupsToolkit = Toolkit.make(ThreadGroups);

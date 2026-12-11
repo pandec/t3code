@@ -75,7 +75,10 @@ import {
 import { useAtomCommand } from "../../state/use-atom-command";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import type { ChatComposerHandle } from "./ChatComposer";
-import { fileAttachmentCapabilityBlockReason } from "./composerAttachmentFiles";
+import {
+  environmentFileAttachmentBytes,
+  fileAttachmentCapabilityBlockReason,
+} from "./composerAttachmentFiles";
 import { pendingDraftWork } from "./pendingDraftWork";
 import { composerDraftContentChanged } from "./composerSend.logic";
 import {
@@ -259,10 +262,13 @@ async function submitQueuedRunEdit(input: {
       const config = appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId) ?? null;
       const reason = fileAttachmentCapabilityBlockReason({
         files,
+        environmentId,
         attachmentUploadsCapabilityKnown: config !== null,
         supportsAttachmentUploads: config !== null,
-        maxFileAttachmentBytes:
-          config?.environment.capabilities.fileAttachments?.maxUploadBytes ?? null,
+        maxFileAttachmentBytes: environmentFileAttachmentBytes(
+          config,
+          readPreparedConnection(environmentId),
+        ),
       });
       if (reason !== null) throw new Error(reason);
     };
@@ -626,7 +632,7 @@ export function useQueuedRunEdit(input: {
       workflow.activeRun === null ||
       !workflow.canPromoteToSteer ||
       queued.stopBlocksPromotion ||
-      (queued.run.freshContext === true && !workflow.promoteSkipsCompaction)
+      (queued.startsOwnTurn && !workflow.promoteSkipsCompaction)
     ) {
       return;
     }

@@ -2,7 +2,7 @@ import * as Effect from "effect/Effect";
 import type {
   ExecutionEnvironmentCapabilities,
   ServerSettings,
-  ThreadGroup,
+  CustomThreadGroup,
 } from "@t3tools/contracts";
 
 /** Only write catalogs where placement survives decoding, including repair pushes. */
@@ -14,12 +14,58 @@ export function canSyncThreadGroups(
   return capabilities?.threadCustomGroups === true && capabilities.threadGroupPlacement === true;
 }
 
+/** One group system runs per environment: Labs → Thread groups switches off Thread groups (BD).
+ * Stored catalogs, memberships and project defaults stay, so switching back restores them. */
+export function customThreadGroupsActive(
+  settings: Pick<ServerSettings, "threadGroupsEnabled"> | undefined,
+): boolean {
+  return settings?.threadGroupsEnabled !== true;
+}
+
+/** A thread as its environment's group mode shows it: the other system's membership is hidden. */
+export function withThreadGroupMode<
+  T extends { readonly group?: unknown; readonly customGroupId?: string | null | undefined },
+>(thread: T, threadGroupsEnabled: boolean): T {
+  if (threadGroupsEnabled)
+    return thread.customGroupId == null ? thread : { ...thread, customGroupId: null };
+  return thread.group ? { ...thread, group: null } : thread;
+}
+
+interface CustomThreadGroupsConfig {
+  readonly environment: {
+    readonly capabilities: Pick<ExecutionEnvironmentCapabilities, "threadCustomGroups">;
+  };
+  readonly settings: Pick<ServerSettings, "threadGroupsEnabled">;
+}
+
+/** Whether an environment stores Thread groups (BD) membership and has them switched on. */
+export function customThreadGroupsAvailable(config: CustomThreadGroupsConfig | undefined): boolean {
+  return (
+    config?.environment.capabilities.threadCustomGroups === true &&
+    customThreadGroupsActive(config.settings)
+  );
+}
+
+/** Clients show the catalog while any environment has Thread groups (BD) on. `switchedOff`
+ * marks the case where Labs → Thread groups, not missing support, hides them. */
+export function customThreadGroupsMode(
+  configs: ReadonlyArray<CustomThreadGroupsConfig | undefined>,
+): { readonly active: boolean; readonly switchedOff: boolean } {
+  const active = configs.some(customThreadGroupsAvailable);
+  return {
+    active,
+    switchedOff:
+      !active &&
+      configs.some((config) => config !== undefined && !customThreadGroupsActive(config.settings)),
+  };
+}
+
 /** Merge per group so edits on disconnected servers preserve unrelated groups.
  * Deleted entries remain in the catalog to prevent resurrection on reconnect. */
 export function mergeThreadGroups(
-  ...catalogs: ReadonlyArray<ReadonlyArray<ThreadGroup>>
-): ThreadGroup[] {
-  const groups = new Map<string, ThreadGroup>();
+  ...catalogs: ReadonlyArray<ReadonlyArray<CustomThreadGroup>>
+): CustomThreadGroup[] {
+  const groups = new Map<string, CustomThreadGroup>();
   for (const catalog of catalogs) {
     for (const group of catalog) {
       const previous = groups.get(group.id);
@@ -39,7 +85,9 @@ export function mergeThreadGroups(
   return [...groups.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
-export function visibleThreadGroups(catalog: ReadonlyArray<ThreadGroup>): ThreadGroup[] {
+export function visibleThreadGroups(
+  catalog: ReadonlyArray<CustomThreadGroup>,
+): CustomThreadGroup[] {
   return catalog
     .filter((group) => !group.deleted)
     .sort(
@@ -50,7 +98,9 @@ export function visibleThreadGroups(catalog: ReadonlyArray<ThreadGroup>): Thread
 }
 
 /** Insert Active into the visible, sorted catalog for every client's list and editor. */
-export function threadGroupSections(groups: readonly ThreadGroup[]): Array<ThreadGroup | null> {
+export function threadGroupSections(
+  groups: readonly CustomThreadGroup[],
+): Array<CustomThreadGroup | null> {
   return [
     ...groups.filter((group) => group.aboveActive === true),
     null,
@@ -59,7 +109,7 @@ export function threadGroupSections(groups: readonly ThreadGroup[]): Array<Threa
 }
 
 export function nextThreadGroupRevision(
-  catalog: ReadonlyArray<ThreadGroup>,
+  catalog: ReadonlyArray<CustomThreadGroup>,
   now: number,
   editId: string,
 ): string {
@@ -72,7 +122,7 @@ export function nextThreadGroupRevision(
 
 export function threadGroupId(
   thread: { readonly customGroupId?: string | null | undefined },
-  groups: ReadonlyArray<ThreadGroup>,
+  groups: ReadonlyArray<CustomThreadGroup>,
 ): string | null {
   return groups.some((group) => !group.deleted && group.id === thread.customGroupId)
     ? (thread.customGroupId ?? null)
@@ -83,7 +133,7 @@ export function threadGroupId(
  * deleted. Clients pass their merged catalog, since a new group may not have replicated yet. */
 export function defaultThreadGroupId(
   settings: Pick<ServerSettings, "defaultThreadGroupId" | "threadGroups">,
-  catalog: ReadonlyArray<ThreadGroup> = settings.threadGroups,
+  catalog: ReadonlyArray<CustomThreadGroup> = settings.threadGroups,
 ): string | null {
   return threadGroupId({ customGroupId: settings.defaultThreadGroupId }, catalog);
 }

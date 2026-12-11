@@ -63,6 +63,7 @@ import {
   ClientWebDeployment,
   type DiscoveredLocalServerList,
   type EditorId,
+  type ExecutionEnvironmentCapabilities,
   type FileManagerRevealKind,
   type OrchestrationV2Command,
   type GitActionProgressEvent,
@@ -85,6 +86,7 @@ import {
   HTTP_USAGE_LIMIT_SOURCES_CAPABILITY,
   SETTINGS_SECRET_REFERENCES_CAPABILITY,
   ORCHESTRATION_PROTOCOL_VERSION,
+  PROVIDER_SEND_TURN_MAX_DIRECT_FILE_BYTES,
   OrchestrationV2DispatchCommandError,
   OrchestrationV2GetShellSnapshotError,
   OrchestrationV2ThreadArchiveError,
@@ -359,6 +361,7 @@ import * as VcsProjectConfig from "./vcs/VcsProjectConfig.ts";
 import * as PairingGrantStore from "./auth/PairingGrantStore.ts";
 import * as SessionStore from "./auth/SessionStore.ts";
 import { failEnvironmentAuthInvalid, failEnvironmentInternal } from "./auth/http.ts";
+import { isDirectRouteRequest, isTailscalePeerRequest } from "./auth/utils.ts";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
 import { isNetworkPath } from "@t3tools/shared/path";
 import * as RelayClient from "@t3tools/shared/relayClient";
@@ -442,6 +445,7 @@ const withLateConfigDiscovery = <E, R>(
   remoteOpenTargets: Pick<RemoteOpenTargets.RemoteOpenTargets["Service"], "resolveTargets">,
   directEndpoints: Pick<DirectEndpoints.DirectEndpoints["Service"], "resolve">,
   environmentLabel: Effect.Effect<string>,
+  scratchRoot: Effect.Effect<Option.Option<string>>,
   options?: { readonly discoveryDeltas?: boolean },
 ) => {
   const discoveryDeltas = options?.discoveryDeltas === true;
@@ -498,9 +502,22 @@ const withLateConfigDiscovery = <E, R>(
     Stream.map((endpoints) => ({ type: "directEndpointsResolved" as const, endpoints })),
   );
 
+  // A Git check that timed out during the snapshot left scratch off; deliver it once Git answers.
+  const lateScratchRoot =
+    config.scratchWorkspaceRoot === undefined
+      ? Stream.fromEffect(scratchRoot).pipe(
+          Stream.catchCause(() => Stream.empty),
+          Stream.filter(Option.isSome),
+          Stream.map((root) => ({ type: "scratchRootResolved" as const, root: root.value })),
+        )
+      : Stream.empty;
+
   return Stream.merge(
     labelledUpdates,
-    Stream.merge(lateEditorConfig, Stream.merge(lateRemoteOpenTargets, lateDirectEndpoints)),
+    Stream.merge(
+      lateEditorConfig,
+      Stream.merge(lateRemoteOpenTargets, Stream.merge(lateDirectEndpoints, lateScratchRoot)),
+    ),
   ).pipe(
     Stream.mapAccum(
       (): ClientServerConfig => config,
@@ -559,6 +576,10 @@ const withLateConfigDiscovery = <E, R>(
                   : { version: 1, type: "snapshot", config: next },
               ],
             ];
+          }
+          case "scratchRootResolved": {
+            const next = { ...current, scratchWorkspaceRoot: event.root };
+            return [next, [{ version: 1, type: "snapshot", config: next }]];
           }
           case "keybindingsUpdated":
             return [{ ...current, ...event.payload }, [event]];
@@ -681,7 +702,10 @@ function withoutWorkspaceSnapshots(
     return catalogDigests
       ? {
           ...provider,
-          slashCommands: [],
+          // Kept so clients can offer compaction before they load the catalog.
+          slashCommands: provider.slashCommands
+            .filter(({ name }) => name === "compact")
+            .map(({ name }) => ({ name })),
           skills: [],
           catalogDigest: machineCatalogDigest(provider),
         }
@@ -2193,6 +2217,8 @@ const makeWsRpcHandlers = (
   serverBrowser: ServerBrowser.ServerBrowser["Service"],
   reportProfiles: ServerBrowser.ProfileReporter,
   settingsClient: ServerSettings.SettingsClient,
+  /** Set for a socket from this machine or over Tailscale: its uploads may pass the usual cap. */
+  directFileAttachments?: ExecutionEnvironmentCapabilities["fileAttachments"],
 ) =>
   identity(
     Effect.gen(function* () {
@@ -2289,7 +2315,6 @@ const makeWsRpcHandlers = (
       const projectCloneTracker = yield* ProjectCloneTracker.ProjectCloneTracker;
       const repositoryIdentityResolver =
         yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
-      const projectEnrichment = yield* ProjectEnrichmentService.ProjectEnrichmentService;
       const agentSessionScanner = yield* AgentSessionScanner.AgentSessionScanner;
       const agentSessionImporter = yield* AgentSessionImporter.AgentSessionImporter;
       const sessionImport = yield* SessionImportService.SessionImportService;
@@ -2710,7 +2735,16 @@ const makeWsRpcHandlers = (
         });
 
         return {
-          environment,
+          environment:
+            directFileAttachments && environment.capabilities.fileAttachments !== undefined
+              ? {
+                  ...environment,
+                  capabilities: {
+                    ...environment.capabilities,
+                    fileAttachments: directFileAttachments,
+                  },
+                }
+              : environment,
           auth,
           cwd: config.cwd,
           hostname: yield* HostProcess.Hostname,
@@ -2722,6 +2756,11 @@ const makeWsRpcHandlers = (
           observability: {
             logsDirectoryPath: config.logsDir,
             localTracingEnabled: true,
+            browserTraceUpload: {
+              gzip: true,
+              sampleRoutineSpans:
+                config.otlpTracesUrl === undefined && ServerConfig.sampleRoutineSpans(config),
+            },
             ...(config.otlpTracesUrl !== undefined
               ? {
                   otlpTracesUrl: HttpObservability.redactConfiguredUrl(config.otlpTracesUrl),
@@ -2834,7 +2873,7 @@ const makeWsRpcHandlers = (
         function* (
           options:
             | { readonly location: "active"; readonly familyOf: ThreadId }
-            | { readonly worktreePath: string },
+            | { readonly worktreePath: string; readonly insideWorktreePath: true },
           message: string,
         ) {
           const { threads, snapshotSequence } = yield* loadShellSnapshotParts({
@@ -3095,9 +3134,10 @@ const makeWsRpcHandlers = (
             ),
           ),
         [ORCHESTRATION_V2_WS_METHODS.getWorktreeThreadIds]: (input) =>
-          // Archived threads still own their checkout, so they keep the worktree too.
+          // Archived threads still own their checkout, and a thread in a folder inside the worktree
+          // loses its files with it, so both keep the worktree too.
           readOmittableShellRows(
-            { worktreePath: input.worktreePath },
+            { worktreePath: input.worktreePath, insideWorktreePath: true },
             "Failed to load the worktree's threads",
           ).pipe(Effect.map(({ threads }) => ({ threadIds: threads.map((thread) => thread.id) }))),
         [ORCHESTRATION_V2_WS_METHODS.getThreadProjection]: (input) => {
@@ -3245,6 +3285,7 @@ const makeWsRpcHandlers = (
                         ...(input.customGroupId == null
                           ? {}
                           : { customGroupId: input.customGroupId }),
+                        ...(input.group === undefined ? {} : { group: input.group }),
                         ...(input.initialMessage === undefined
                           ? {}
                           : {
@@ -4175,19 +4216,9 @@ const makeWsRpcHandlers = (
                         }),
                   ),
                 ),
-            onCloned: (project) =>
-              repositoryIdentityResolver.resolve(project.workspaceRoot, { refresh: true }).pipe(
-                Effect.andThen(
-                  projectService.update({
-                    commandId: CommandId.make(`project-clone-done:${project.projectId}`),
-                    projectId: project.projectId,
-                  }),
-                ),
-                Effect.andThen(refreshGitStatus(project.workspaceRoot)),
-                // The folder was empty when the project was created, so the cached
-                // enrichment says "no repository" and clients cannot group it yet.
-                Effect.andThen(projectEnrichment.invalidate([project.workspaceRoot])),
-                Effect.andThen(projectEnrichment.request(project.workspaceRoot)),
+            onCloned: (clone) =>
+              projectService.finishClone(clone).pipe(
+                Effect.flatMap((project) => refreshGitStatus(project.workspaceRoot)),
                 Effect.ignoreCause({ log: true }),
               ),
           }),
@@ -4556,21 +4587,23 @@ const makeWsRpcHandlers = (
             Effect.tap(() => refreshGitStatus(input.cwd)),
           ),
         [WS_METHODS.vcsRemoveWorktree]: (input) =>
-          // A thread's worktree may be a task folder: its repositories' worktrees go with it.
           taskFolders
-            .removeIfTaskFolder({ path: input.path, force: input.force === true, projectCommands })
+            .removeWorktree({
+              cwd: input.cwd,
+              path: input.path,
+              force: input.force === true,
+              projectCommands,
+            })
             .pipe(
-              Effect.mapError(
-                (cause) =>
-                  new GitCommandError({
-                    operation: "TaskFolders.remove",
-                    command: "git worktree remove",
-                    cwd: input.cwd,
-                    detail: cause.detail,
-                  }),
-              ),
-              Effect.flatMap((removed) =>
-                removed ? Effect.void : gitWorkflow.removeWorktree(input),
+              Effect.mapError((cause) =>
+                cause._tag === "TaskFolderError"
+                  ? new GitCommandError({
+                      operation: "TaskFolders.remove",
+                      command: "git worktree remove",
+                      cwd: input.cwd,
+                      detail: cause.detail,
+                    })
+                  : cause,
               ),
               // No project-root refresh here: the client awaits vcs.refreshStatus right after, and a
               // second refresh would queue behind this one and reread an unchanged repository.
@@ -4920,6 +4953,7 @@ const makeWsRpcHandlers = (
                 { resolveTargets: () => remoteOpenTargets.resolveSettledTargets() },
                 { resolve: () => directDiscovery.settled },
                 serverEnvironment.getDescriptor.pipe(Effect.map((descriptor) => descriptor.label)),
+                managedFolders.settledScratchRoot,
                 { discoveryDeltas: input.discoveryDeltas === true },
               );
               const events = Stream.concat(
@@ -5102,6 +5136,7 @@ export const layer = Layer.unwrap(
             failEnvironmentAuthInvalid(
               EnvironmentAuth.serverAuthCredentialReason(error),
               EnvironmentAuth.serverAuthDpopFailureReason(error),
+              EnvironmentAuth.serverAuthCredentialFailureReason(error),
             ),
           ),
           Effect.catchIf(EnvironmentAuth.isServerAuthInternalError, (error) =>
@@ -5155,6 +5190,12 @@ export const layer = Layer.unwrap(
               serverBrowser,
               reportProfiles,
               readSettingsClient(url.value),
+              isDirectRouteRequest(request)
+                ? {
+                    maxUploadBytes: PROVIDER_SEND_TURN_MAX_DIRECT_FILE_BYTES,
+                    ...(isTailscalePeerRequest(request) ? { tailscalePeer: true as const } : {}),
+                  }
+                : undefined,
             ).pipe(
               Layer.provideMerge(RpcSerialization.layerJson),
               // Handler-context reporters see only request defects, not server-wide defects.

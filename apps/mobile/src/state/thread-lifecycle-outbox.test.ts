@@ -384,6 +384,35 @@ describe("thread lifecycle outbox model", () => {
     );
     expect(merged).toEqual({ threads: [], totalCount: 2 });
   });
+
+  it("shows an offline unarchive's snapshot in its environment's group mode", () => {
+    const upstreamEnvironmentId = EnvironmentId.make("environment-upstream-groups");
+    const snapshot = makeRawThreadShell({
+      id: threadId,
+      archivedAt: makeRawThreadShell().createdAt,
+      group: { id: "upstream", name: "Upstream" },
+      customGroupId: "bd",
+    });
+    const presentation = deriveThreadLifecyclePresentation(
+      [],
+      {
+        [key]: intent({ desiredArchived: false, thread: snapshot }),
+        [threadLifecycleIntentKey(upstreamEnvironmentId, threadId)]: intent({
+          environmentId: upstreamEnvironmentId,
+          desiredArchived: false,
+          thread: snapshot,
+        }),
+      },
+      (id) => id === upstreamEnvironmentId,
+    );
+    expect(
+      presentation.activeThreads.map((thread) => [thread.group?.id ?? null, thread.customGroupId]),
+    ).toEqual([
+      [null, "bd"],
+      ["upstream", null],
+    ]);
+    expect(snapshot.group?.id).toBe("upstream");
+  });
 });
 
 describe("thread lifecycle outbox manager", () => {

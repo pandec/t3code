@@ -20,6 +20,7 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   RunId,
+  ScheduledTaskId,
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
@@ -1728,29 +1729,53 @@ it.layer(TestLayer)("deferred archive on the orchestrator", (it) => {
     }),
   );
 
-  it.effect("an agent's message leaves the thread archived and its removal pending", () =>
-    Effect.gen(function* () {
-      yield* resetRemoval();
-      const scheduler = yield* ThreadArchiveScheduler.ThreadArchiveScheduler;
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const threadId = yield* createThread("remove-agent-message");
-      yield* scheduler.schedule({ threadId, afterTurn: false, removeWorktree: true });
-      yield* orchestrator.dispatch({
-        type: "message.dispatch",
-        createdBy: "agent",
-        creationSource: "mcp",
-        commandId: CommandId.make("remove-agent-message"),
-        threadId,
-        messageId: MessageId.make("remove-agent-message"),
-        text: "Work",
-        attachments: [],
-        modelSelection,
-        dispatchMode: { type: "queue_after_active" },
-      });
-      const thread = yield* threadState(threadId);
-      assert.isNotNull(thread.archivedAt);
-      assert.equal(thread.archiveRequest?.status, "pending");
-    }),
+  it.effect.each([
+    { sender: "an agent's", key: "agent", createdBy: "agent" as const },
+    {
+      sender: "a scheduled task's",
+      key: "scheduled",
+      createdBy: "user" as const,
+      scheduledTaskId: ScheduledTaskId.make("task:remove-scheduled-message"),
+    },
+  ])(
+    "$sender message is refused and leaves the thread archived and its removal pending",
+    ({ key, createdBy, scheduledTaskId }) =>
+      Effect.gen(function* () {
+        yield* resetRemoval();
+        const scheduler = yield* ThreadArchiveScheduler.ThreadArchiveScheduler;
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const threadId = yield* createThread(`remove-${key}-message`);
+        yield* scheduler.schedule({ threadId, afterTurn: false, removeWorktree: true });
+        // Refused as archived even while the removal holds its reservation, not told to retry.
+        const refused = yield* Effect.scoped(
+          Effect.gen(function* () {
+            assert.isTrue(
+              yield* reserveWorkspace(`/tmp/deferred-archive-remove-${key}-message`, "removal"),
+            );
+            return yield* orchestrator
+              .dispatch({
+                type: "message.dispatch",
+                createdBy,
+                ...(scheduledTaskId === undefined ? {} : { scheduledTaskId }),
+                creationSource: "mcp",
+                commandId: CommandId.make(`remove-${key}-message`),
+                threadId,
+                messageId: MessageId.make(`remove-${key}-message`),
+                text: "Work",
+                attachments: [],
+                modelSelection,
+                dispatchMode: { type: "queue_after_active" },
+              })
+              .pipe(Effect.flip);
+          }),
+        ).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
+        assert.equal(refused._tag, "OrchestratorDispatchError");
+        assert.include(String(refused.cause), "is archived");
+        assert.include(String(refused.cause), "t3_thread_organize action='unarchive'");
+        const thread = yield* threadState(threadId);
+        assert.isNotNull(thread.archivedAt);
+        assert.equal(thread.archiveRequest?.status, "pending");
+      }),
   );
 
   it.effect("archive tools read the archived thread for its own provider only", () =>

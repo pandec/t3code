@@ -21,29 +21,42 @@ export const canonicalWorkspacePath = Effect.fn("canonicalWorkspacePath")(functi
   }
 });
 
-const leases = new Map<string, { semaphore: Semaphore.Semaphore; users: number }>();
+const EXCLUSIVE = Number.MAX_SAFE_INTEGER;
 
+const makeKeyedLease = () => {
+  const leases = new Map<string, { semaphore: Semaphore.Semaphore; users: number }>();
+  return <A, E, R>(
+    cwd: string,
+    permits: number,
+    effect: Effect.Effect<A, E, R>,
+  ): Effect.Effect<A, E, R> =>
+    Effect.suspend(() => {
+      const lease = leases.get(cwd) ?? { semaphore: Semaphore.makeUnsafe(EXCLUSIVE), users: 0 };
+      leases.set(cwd, lease);
+      lease.users++;
+      return lease.semaphore
+        .withPermits(permits)(effect)
+        .pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              lease.users--;
+              if (lease.users === 0) leases.delete(cwd);
+            }),
+          ),
+        );
+    });
+};
+
+const workspaceLease = makeKeyedLease();
+const checkoutLease = makeKeyedLease();
+const terminalLease = makeKeyedLease();
+
+/** Exclusive over the folder: for work that removes, recreates or rewrites it. */
 export const withWorkspaceLease = <A, E, R>(
   cwd: string,
   effect: Effect.Effect<A, E, R>,
 ): Effect.Effect<A, E, R | FileSystem.FileSystem | Path.Path> =>
-  canonicalWorkspacePath(cwd).pipe(
-    Effect.flatMap((key) =>
-      Effect.suspend(() => {
-        const lease = leases.get(key) ?? { semaphore: Semaphore.makeUnsafe(1), users: 0 };
-        leases.set(key, lease);
-        lease.users++;
-        return lease.semaphore.withPermit(effect).pipe(
-          Effect.ensuring(
-            Effect.sync(() => {
-              lease.users--;
-              if (lease.users === 0) leases.delete(key);
-            }),
-          ),
-        );
-      }),
-    ),
-  );
+  canonicalWorkspacePath(cwd).pipe(Effect.flatMap((key) => workspaceLease(key, EXCLUSIVE, effect)));
 
 // Claims cover command persistence, independently of the startup lease: a
 // switch reactor can hold that lease while waiting for its engine command.
@@ -81,6 +94,25 @@ export const reserveWorkspace = Effect.fn("reserveWorkspace")(function* (
       }),
   );
 });
+
+// Both lanes key by the canonical path, so a symlink alias still waits out removal.
+const withSharedLane =
+  (lane: ReturnType<typeof makeKeyedLease>) =>
+  <A, E, R>(
+    cwd: string,
+    effect: Effect.Effect<A, E, R>,
+  ): Effect.Effect<A, E, R | FileSystem.FileSystem | Path.Path> =>
+    canonicalWorkspacePath(cwd).pipe(
+      Effect.flatMap((key) => lane(key, EXCLUSIVE, workspaceLease(key, 1, effect))),
+    );
+
+// Git mutations exclude each other, but hold the folder shared so a long commit
+// or push does not keep terminals from opening there.
+export const withGitCheckoutLease = withSharedLane(checkoutLease);
+
+// Terminal startup can recreate a removed worktree, so opens on one path exclude
+// each other; they hold the folder shared so they do not wait for Git work.
+export const withTerminalLease = withSharedLane(terminalLease);
 
 // A restore rewrites files under its directory, so it must exclude provider
 // startup in any overlapping workspace: symlink aliases, parents, and children.

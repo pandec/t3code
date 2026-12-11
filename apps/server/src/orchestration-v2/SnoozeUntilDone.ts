@@ -5,6 +5,7 @@ import type {
   RunId,
 } from "@t3tools/contracts";
 import {
+  backgroundWorkNeedsUserAction,
   derivePendingBackgroundWork,
   snoozeUntilDoneWorkContinues,
 } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
@@ -81,6 +82,28 @@ function untilDoneWorkContinues(
 }
 
 /**
+ * Whether the thread waits on the user: a pending request, or a wait the agent marked as needing
+ * the user (`needsUserAction`), which has no card. Either is a question to "until it's done".
+ */
+export function untilDoneAsksUser(
+  projection: Pick<
+    OrchestrationV2ThreadProjection,
+    "thread" | "runs" | "providerThreads" | "turnItems" | "runtimeRequests"
+  >,
+): boolean {
+  if (projection.runtimeRequests.some((request) => request.status === "pending")) return true;
+  return backgroundWorkNeedsUserAction(
+    derivePendingBackgroundWork({
+      latestRun: latestUnheldRun(projection.runs),
+      providerThreads: projection.providerThreads,
+      turnItems: projection.turnItems,
+      activeProviderThreadId: projection.thread.activeProviderThreadId,
+      runs: projection.runs,
+    }),
+  );
+}
+
+/**
  * The run an "until it's done" snooze would wait on now: the latest run,
  * while it is live, queued messages wait behind it, or its agent background
  * work runs on. Null when nothing is working, so there is nothing to wait for.
@@ -100,7 +123,7 @@ export function snoozeUntilDoneAwaitedRunId(projection: UntilDoneProjection): Ru
 export function snoozeUntilDoneHolds(projection: UntilDoneProjection): boolean {
   return (
     isSnoozedUntilDone(projection.thread) &&
-    !projection.runtimeRequests.some((request) => request.status === "pending") &&
+    !untilDoneAsksUser(projection) &&
     untilDoneWorkContinues(projection, projection.thread.snoozedUntilRunId)
   );
 }
@@ -111,13 +134,16 @@ export function snoozeUntilDoneHolds(projection: UntilDoneProjection): boolean {
  * delivery is all that remains of it.
  */
 export function delegatedCompletionContinuesUntilDone(
-  projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "runtimeRequests">,
+  projection: Pick<
+    OrchestrationV2ThreadProjection,
+    "thread" | "runs" | "providerThreads" | "turnItems" | "runtimeRequests"
+  >,
   command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
 ): boolean {
   const parentRunId = command.delegatedCompletion?.parentRunId;
   if (parentRunId === undefined || !isSnoozedUntilDone(projection.thread)) return false;
   if (projection.thread.snoozedUntilRunId !== parentRunId) return false;
-  if (projection.runtimeRequests.some((request) => request.status === "pending")) return false;
+  if (untilDoneAsksUser(projection)) return false;
   const latestRun = latestUnheldRun(projection.runs);
   return latestRun?.id === parentRunId && latestRun.status !== "failed";
 }

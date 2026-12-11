@@ -30,6 +30,7 @@ import { useDiffPanelStore } from "../../diffPanelStore";
 import { type ThreadPanelPresentation } from "../../rightPanelLayout";
 import {
   selectThreadPanelOpen,
+  selectThreadRightPanelState,
   type FileTabMode,
   type RightPanelSurface,
   useRightPanelStore,
@@ -76,6 +77,7 @@ interface RightPanelActionsInput {
   readonly rightPanelMaximized: boolean;
   readonly supportsPullRequests: boolean;
   readonly pullRequestsSurfaceAvailable: boolean;
+  readonly subagentsSurfaceAvailable: boolean;
   readonly activeWorkspaceRoot: string | undefined;
   readonly activeThreadKey: string | null;
   readonly threadSplitActive: boolean;
@@ -116,6 +118,7 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     rightPanelMaximized,
     supportsPullRequests,
     pullRequestsSurfaceAvailable,
+    subagentsSurfaceAvailable,
     activeWorkspaceRoot,
     activeThreadKey,
     threadSplitActive,
@@ -125,12 +128,19 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
   const openPreview = useAtomCommand(previewEnvironment.open, { reportFailure: false });
   const threadPaneId = useThreadPaneId();
   const onToggleDiff = () => {
+    if (!activeThreadRef) return false;
+    const { byThreadKey, toggle } = useRightPanelStore.getState();
+    const { surfaces } = selectThreadRightPanelState(byThreadKey, activeThreadRef);
+    // Without a Git diff, only a retained tool-call diff still has something to show.
+    const retainsToolCallDiff =
+      surfaces.some((surface) => surface.kind === "diff") &&
+      useDiffPanelStore.getState().byThreadKey[scopedThreadKey(activeThreadRef)]?.kind ===
+        "tool-call";
+    if (!diffAvailable && !diffOpen && !retainsToolCallDiff) return false;
     if (!diffOpen) {
       onDiffPanelOpen?.();
     }
-    if (activeThreadRef) {
-      useRightPanelStore.getState().toggle(activeThreadRef, "diff");
-    }
+    toggle(activeThreadRef, "diff");
   };
   const onToggleDiffStable = useStableCallback(onToggleDiff);
   const createBrowserSurface = (profileId?: string, duplicateFrom?: PreviewSessionSnapshot) => {
@@ -182,6 +192,11 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     useRightPanelStore.getState().open(activeThreadRef, "pull-requests");
   };
   const addPullRequestsSurfaceStable = useStableCallback(addPullRequestsSurface);
+  const addSubagentsSurface = () => {
+    if (!activeThreadRef || !subagentsSurfaceAvailable) return;
+    useRightPanelStore.getState().open(activeThreadRef, "subagents");
+  };
+  const addSubagentsSurfaceStable = useStableCallback(addSubagentsSurface);
   const addDeviceSurface = () => {
     if (!activeThreadRef) return;
     if (needsDeviceSetup(readLoadedDeviceState(activeThreadRef.environmentId), serverSettings)) {
@@ -393,6 +408,7 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     addFilesSurfaceStable,
     addPullRequestSurfaceStable,
     addPullRequestsSurfaceStable,
+    addSubagentsSurfaceStable,
     closePreviewPanelStable,
     copyRightPanelFilePathStable,
     createBrowserSurface,

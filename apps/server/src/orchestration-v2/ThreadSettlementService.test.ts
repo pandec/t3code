@@ -2026,6 +2026,49 @@ describe("isSnoozed", () => {
       ),
     ).toBe(false);
   });
+  it("treats a wait marked as needing the user as a question", () => {
+    const wait = (needsUserActionAt: DateTime.Utc) => ({
+      taskId: "sign-in",
+      kind: "command" as const,
+      awaited: true as const,
+      needsUserAction: true as const,
+      needsUserActionAt: DateTime.formatIso(needsUserActionAt),
+    });
+    expect(
+      ThreadSettlementService.isSnoozed(
+        shell({ ...snoozed, pendingBackgroundTasks: [wait(at(-3 * DAY_MS))] }),
+        NOW_MS,
+      ),
+    ).toBe(true);
+    expect(
+      ThreadSettlementService.isSnoozed(
+        shell({ ...snoozed, pendingBackgroundTasks: [wait(at(-DAY_MS))] }),
+        NOW_MS,
+      ),
+    ).toBe(false);
+    // Fork: "until it's done" always wakes for a question, even while a subagent works on.
+    const runId = RunId.make("run-until-done");
+    const untilDone = {
+      snoozedUntil: null,
+      snoozedAt: at(-2 * DAY_MS),
+      snoozedUntilRunId: runId,
+      latestRunId: runId,
+      status: "completed" as const,
+    };
+    const subagent = { taskId: "agent", kind: "subagent" as const };
+    expect(
+      ThreadSettlementService.isSnoozed(
+        shell({ ...untilDone, pendingBackgroundTasks: [subagent] }),
+        NOW_MS,
+      ),
+    ).toBe(true);
+    expect(
+      ThreadSettlementService.isSnoozed(
+        shell({ ...untilDone, pendingBackgroundTasks: [subagent, wait(at(-3 * DAY_MS))] }),
+        NOW_MS,
+      ),
+    ).toBe(false);
+  });
   it("keeps a run completed after snoozing parked until the timer or a merge", () => {
     const thread = shell({
       ...snoozed,

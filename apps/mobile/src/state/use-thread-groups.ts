@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import { AuthSettingsWriteScope, type EnvironmentId } from "@t3tools/contracts";
 import {
+  customThreadGroupsMode,
   mergeThreadGroups,
   retryThreadGroupSync,
   visibleThreadGroups,
@@ -29,7 +30,10 @@ export function useThreadGroups() {
       ),
     [environments],
   );
-  const groups = useMemo(() => visibleThreadGroups(catalog), [catalog]);
+  const { active, switchedOff } = customThreadGroupsMode(
+    environments.map((environment) => environment.serverConfig ?? undefined),
+  );
+  const groups = useMemo(() => (active ? visibleThreadGroups(catalog) : []), [active, catalog]);
   const inFlight = useRef(
     new Map<EnvironmentId, { signature: string; controller: AbortController }>(),
   );
@@ -74,5 +78,5 @@ export function useThreadGroups() {
       });
     }
   }, [catalog, targets, persist]);
-  return { groups };
+  return { groups, switchedOff };
 }

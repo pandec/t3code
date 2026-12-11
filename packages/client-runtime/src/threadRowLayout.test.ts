@@ -13,6 +13,7 @@ import {
   withoutSidebarRowItem,
   type SidebarRowLayout,
 } from "./threadRowLayout.ts";
+import { groupRowLayout } from "./state/threadGroups.ts";
 
 const ids = (tokens: ReadonlyArray<{ id: string }> | null) => tokens?.map((token) => token.id);
 const LINES = ["top", "middle", "bottom", "hidden"] as const;
@@ -115,5 +116,21 @@ describe("fork sidebar defaults", () => {
 
     const saved = resolveSidebarRowLayout({ middle: ["title"], bottom: ["agents"] }, compact);
     expect(ids(saved.bottom)).toEqual(["agents"]);
+  });
+});
+
+describe("group row layouts", () => {
+  it("replace only the default layout; a saved layout wins (fork)", () => {
+    const group = resolveSidebarRowLayout({ top: ["title"] });
+    const fallback = resolveSidebarRowLayout({}, MOBILE_DEFAULT_STORED_LAYOUT);
+    const saved = resolveSidebarRowLayout(
+      { top: ["title", "branch"], bottom: ["agents"] },
+      MOBILE_DEFAULT_STORED_LAYOUT,
+    );
+    const resolve = (layout: SidebarRowLayout) =>
+      groupRowLayout(group, layout, MOBILE_DEFAULT_STORED_LAYOUT);
+
+    expect(resolve(fallback)).toBe(group);
+    expect(resolve(saved)).toBe(saved);
   });
 });

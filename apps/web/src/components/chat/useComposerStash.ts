@@ -43,6 +43,7 @@ import { isContextMenuOpen } from "../../contextMenuFallback";
 import { pendingDraftWork } from "./pendingDraftWork";
 import { countPreparingComposerImages } from "./preparingComposerImages";
 import {
+  asKnownContextRecord,
   isResponseContextRecord,
   previewAnnotationContextRecord,
   reviewCommentContextRecord,
@@ -77,6 +78,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useOwnerWindow } from "../../lib/ownerWindow";
 import { BackgroundThreadContext, HiddenThreadContext } from "./backgroundThread";
 import { isInsideRestingComposerControlScope } from "./composerEventScope";
 import { isEditableFocused } from "../../lib/editableFocus";
@@ -98,6 +100,7 @@ export interface QueuedMessageStashMove {
  */
 export function useComposerStash(input: {
   readonly environmentId: EnvironmentId;
+  readonly linkedEnvironments: ReadonlyMap<EnvironmentId, string>;
   readonly composerDraftTarget: ChatComposerProps["composerDraftTarget"];
   readonly promptRef: ChatComposerProps["promptRef"];
   readonly readAttachmentDraft: () => Pick<ComposerThreadDraftState, "images" | "files">;
@@ -139,6 +142,7 @@ export function useComposerStash(input: {
   const threadPaneId = useThreadPaneId();
   const {
     environmentId,
+    linkedEnvironments,
     composerDraftTarget,
     promptRef,
     readAttachmentDraft,
@@ -240,6 +244,24 @@ export function useComposerStash(input: {
         type: "error",
         title: m(msg("Stashed files belong to another environment")),
         description: m(msg("Restore this prompt in the environment that received its files.")),
+      });
+      return;
+    }
+    // Restoring drops a thread this machine cannot read, so keep the entry for one that can.
+    if (
+      menuEntry.records?.some((candidate) => {
+        const record = asKnownContextRecord(candidate);
+        return (
+          record?.kind === "thread" &&
+          record.environmentId !== environmentId &&
+          !linkedEnvironments.has(record.environmentId)
+        );
+      })
+    ) {
+      toastManager.add({
+        type: "error",
+        title: m(msg("Stashed thread mentions belong to another environment")),
+        description: m(msg("Restore this prompt in an environment that can read those threads.")),
       });
       return;
     }
@@ -876,6 +898,7 @@ export function useComposerStash(input: {
   const toggleStashMenuStable = useStableCallback(toggleStashMenu);
 
   const embedded = use(BackgroundThreadContext);
+  const view = useOwnerWindow();
   // Read at event time, so the scope registers once per mounted composer instead of
   // re-registering (and reshuffling capture-scope priority) whenever a guard flips.
   const handleStashShortcut = useStableCallback((event: KeyboardEvent) => {
@@ -885,7 +908,8 @@ export function useComposerStash(input: {
     event.stopPropagation();
     if (event.repeat) return;
     if (isCommandPaletteOpen() || isRevertingCheckpoint()) return;
-    if (isContextMenuOpen() || document.querySelector(OPEN_MODAL_DIALOG_SELECTOR) !== null) return;
+    if (isContextMenuOpen() || view.document.querySelector(OPEN_MODAL_DIALOG_SELECTOR) !== null)
+      return;
     if (!embedded && document.querySelector(OPEN_SHEET_SELECTOR) !== null) return;
     if (embedded && !isSideChatCommandTarget(event.target)) return;
     if (
@@ -922,6 +946,7 @@ export function useComposerStash(input: {
       { "composer.stash": handleStashShortcut },
       {
         capture: true,
+        view,
         context: readShortcutContext,
         // Split view: only the active pane claims it. A side chat's composer claims the keys
         // pressed in its pane or its popups; the main one takes the rest.
@@ -929,7 +954,7 @@ export function useComposerStash(input: {
           isThreadPaneActive(threadPaneId) && isSideChatShortcutTarget(event.target) === embedded,
       },
     );
-  }, [embedded, hiddenThread, handleStashShortcut, readShortcutContext, threadPaneId]);
+  }, [embedded, hiddenThread, handleStashShortcut, readShortcutContext, threadPaneId, view]);
 
   return {
     stashQueue,

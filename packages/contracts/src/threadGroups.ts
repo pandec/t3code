@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
 import { TrimmedNonEmptyString } from "./baseSchemas.ts";
 
-export const ThreadGroup = Schema.Struct({
+export const CustomThreadGroup = Schema.Struct({
   id: TrimmedNonEmptyString,
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(80)),
   orderKey: TrimmedNonEmptyString,
@@ -12,5 +12,5 @@ export const ThreadGroup = Schema.Struct({
   // Retained so reconnecting servers cannot resurrect a deleted group.
   deleted: Schema.Boolean,
 });
-export type ThreadGroup = typeof ThreadGroup.Type;
-export const ThreadGroups = Schema.Array(ThreadGroup);
+export type CustomThreadGroup = typeof CustomThreadGroup.Type;
+export const CustomThreadGroups = Schema.Array(CustomThreadGroup);

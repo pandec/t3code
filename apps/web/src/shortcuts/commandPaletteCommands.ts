@@ -49,12 +49,8 @@ export function installCommandPaletteCommands(
   router: AnyRouter,
   options: Pick<CommandScopeOptions, "keybindings"> = {},
 ): () => void {
-  const readRouteThreadRef = () => {
-    const target = readActivePaneThreadTarget(
-      resolveThreadRouteTarget(router.state.matches.at(-1)?.params ?? {}),
-    );
-    return target?.kind === "server" ? target.threadRef : null;
-  };
+  const readRouteTarget = () =>
+    readActivePaneThreadTarget(resolveThreadRouteTarget(router.state.matches.at(-1)?.params ?? {}));
 
   // A child search (files, contents) goes back to the palette on Escape before
   // its own widgets or the dialog can treat the key as a close.
@@ -126,7 +122,8 @@ export function installCommandPaletteCommands(
       ...options,
       when: isCommandPaletteShortcutEvent,
       context: () => {
-        const threadRef = readRouteThreadRef();
+        const target = readRouteTarget();
+        const threadRef = target?.kind === "server" ? target.threadRef : null;
         return {
           terminalOpen: threadRef
             ? selectThreadTerminalUiState(
@@ -140,6 +137,7 @@ export function installCommandPaletteCommands(
               "preview"
             : false,
           usagePageOpen: router.state.location.pathname === "/usage",
+          draftThreadRoute: target?.kind === "draft",
         };
       },
     },

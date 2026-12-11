@@ -46,6 +46,7 @@ describe("workspace connection status", () => {
     expect(workspaceConnectionStatusPresentation(state)).toEqual({
       label: connectionError,
       showsProgress: false,
+      syncing: false,
     });
   });
 });

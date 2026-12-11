@@ -6,12 +6,15 @@ import {
   ProjectId,
   ServerSettings,
   ServerSettingsPatch,
-  type ThreadGroup,
+  type CustomThreadGroup,
 } from "@t3tools/contracts";
 import { resolveProjectSettings } from "./projectSettings.ts";
 import { applyServerSettingsPatch } from "./serverSettings.ts";
 import {
   canSyncThreadGroups,
+  customThreadGroupsActive,
+  customThreadGroupsAvailable,
+  customThreadGroupsMode,
   defaultThreadGroupId,
   mergeThreadGroups,
   retryThreadGroupSync,
@@ -24,7 +27,7 @@ import {
 const decodeSettings = Schema.decodeSync(ServerSettings);
 const decodePatch = Schema.decodeSync(ServerSettingsPatch);
 
-const group = (id: string, revision = "0000000000000001:a"): ThreadGroup => ({
+const group = (id: string, revision = "0000000000000001:a"): CustomThreadGroup => ({
   id,
   name: id,
   orderKey: id,
@@ -196,5 +199,31 @@ describe("defaultThreadGroupId", () => {
       defaultThreadGroupId(resolveProjectSettings(settings, ProjectId.make(projectId)).settings);
     expect(resolve("project-inherits")).toBe("work");
     expect(resolve("project-active")).toBeNull();
+  });
+});
+
+it("switches Thread groups (BD) off while Labs Thread groups is on", () => {
+  const config = (threadCustomGroups: boolean, threadGroupsEnabled: boolean) => ({
+    environment: { capabilities: threadCustomGroups ? { threadCustomGroups } : {} },
+    settings: { threadGroupsEnabled },
+  });
+  expect(customThreadGroupsActive(undefined)).toBe(true);
+  expect(customThreadGroupsActive(DEFAULT_SERVER_SETTINGS)).toBe(true);
+  expect(customThreadGroupsActive({ threadGroupsEnabled: true })).toBe(false);
+  expect(customThreadGroupsAvailable(config(true, false))).toBe(true);
+  expect(customThreadGroupsAvailable(config(true, true))).toBe(false);
+  expect(customThreadGroupsAvailable(config(false, false))).toBe(false);
+  expect(customThreadGroupsAvailable(undefined)).toBe(false);
+  expect(customThreadGroupsMode([config(true, true), config(true, false)])).toEqual({
+    active: true,
+    switchedOff: false,
+  });
+  expect(customThreadGroupsMode([config(true, true), undefined])).toEqual({
+    active: false,
+    switchedOff: true,
+  });
+  expect(customThreadGroupsMode([config(false, false), undefined])).toEqual({
+    active: false,
+    switchedOff: false,
   });
 });

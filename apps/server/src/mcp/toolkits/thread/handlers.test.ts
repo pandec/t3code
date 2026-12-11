@@ -3,8 +3,11 @@ import { expect, it } from "@effect/vitest";
 import {
   CommandId,
   EnvironmentId,
+  MessageId,
   type OrchestrationV2Command,
+  type OrchestrationV2ThreadProjection,
   ProviderInstanceId,
+  RunId,
   type RuntimeMode,
   ThreadId,
 } from "@t3tools/contracts";
@@ -20,6 +23,7 @@ import * as ScheduledTaskService from "../../../scheduledTasks/ScheduledTaskServ
 import * as McpHttpServer from "../../McpHttpServer.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import { idleThreadProjection, liveThreadShell } from "../../McpToolAccess.testkit.ts";
+import { queueEntry } from "./handlers.ts";
 
 const callerId = ThreadId.make("thread:organize-caller");
 const targetId = ThreadId.make("thread:organize-target");
@@ -133,4 +137,21 @@ it.effect("refuses to archive a thread above the caller's modes", () => {
     ).toMatchObject({ code: "runtime_mode_escalation_denied" });
     expect(calls.scheduled).toEqual([]);
   }).pipe(Effect.provide(makeLayer({ caller: "auto-accept-edits", target: "full-access" }, calls)));
+});
+
+it("queueEntry cuts queued text at a whole grapheme", () => {
+  const runId = RunId.make("run-1");
+  const entry = (text: string) =>
+    queueEntry(
+      {
+        runs: [{ id: runId, status: "queued", userMessageId: MessageId.make("message-1") }],
+        messages: [{ id: MessageId.make("message-1"), text }],
+      } as unknown as Pick<OrchestrationV2ThreadProjection, "runs" | "messages">,
+      runId,
+      1000,
+    );
+
+  expect(entry(`${"a".repeat(999)}🇺🇸`)).toMatchObject({ text: "a".repeat(999), truncated: true });
+  expect(entry(`${"a".repeat(999)}ကါ`)).toMatchObject({ text: "a".repeat(999), truncated: true });
+  expect(entry("a".repeat(1000))).toMatchObject({ text: "a".repeat(1000), truncated: false });
 });

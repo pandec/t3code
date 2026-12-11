@@ -49,6 +49,7 @@ When Claude enters or leaves a worktree during a session, the thread follows it:
   - **When you return** (default): Shows a **Compact** chip next to Send once Claude's prompt cache expires (~1 hour on subscriptions, 5 min on API/Bedrock/Vertex). Click it to switch to **Keep** if you want full history; the choice holds for that thread until the message is sent. `Cmd+Enter` (`Ctrl+Enter`) sends once with the chip's other choice. To start every old thread on **Keep**, set **Settings → Chat → Old thread send** to **Full history**.
   - **Before the cache expires (beta)**: Automatically sends `/compact` shortly before the cache expires while history is still cached (falls back to **When you return** if missed).
   - **Never**: Disables idle compaction prompts.
+  - **Scheduled tasks**: A task that continues the same thread sends `/compact` right after its run when its next run comes after the cache expires. **Never** turns this off.
 
 ## Steering, usage limits, and tasks
 

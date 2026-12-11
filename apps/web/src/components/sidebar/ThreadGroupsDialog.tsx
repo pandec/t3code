@@ -3,7 +3,7 @@ import { threadGroupSections } from "@t3tools/shared/threadGroups";
 import { randomUUID } from "~/lib/utils";
 import { cn } from "~/lib/utils";
 import { useEffect, useRef, useState } from "react";
-import type { ThreadGroup } from "@t3tools/contracts";
+import type { CustomThreadGroup } from "@t3tools/contracts";
 import {
   DndContext,
   PointerSensor,
@@ -30,7 +30,7 @@ import {
   DialogPanel,
 } from "../ui/dialog";
 
-type GroupEdit = Omit<ThreadGroup, "revision">;
+type GroupEdit = Omit<CustomThreadGroup, "revision">;
 
 const ACTIVE_DIVIDER_ID = "active-divider";
 
@@ -45,7 +45,7 @@ const DRAG_ACCESSIBILITY = {
 /** Attached to each group row's sortable so a drop is applied by the row
  * that owns the name input, letting it fold an unsaved rename into the move. */
 interface GroupRowDragData {
-  readonly reorder: (planned: ThreadGroup) => void;
+  readonly reorder: (planned: CustomThreadGroup) => void;
 }
 
 /** Mounted once at the app root; opened through `openThreadGroupsDialog`. */
@@ -53,7 +53,7 @@ export function ThreadGroupsDialogHost() {
   const request = useThreadGroupsDialog((state) => state.request);
   const close = useThreadGroupsDialog((state) => state.close);
   const customGroups = useThreadGroups();
-  if (!request) return null;
+  if (!request || !customGroups.active) return null;
   return (
     <ThreadGroupsDialog
       open
@@ -72,7 +72,7 @@ function ThreadGroupsDialog(props: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   initialFocus: "new-group" | "none";
-  groups: readonly ThreadGroup[];
+  groups: readonly CustomThreadGroup[];
   disabled: boolean;
   update: (entries: readonly GroupEdit[]) => Promise<boolean>;
 }) {
@@ -115,7 +115,7 @@ function ThreadGroupsDialog(props: {
         initialFocus={props.initialFocus === "new-group" ? newGroupInputRef : popupRef}
       >
         <DialogHeader>
-          <DialogTitle>Thread groups</DialogTitle>
+          <DialogTitle>Thread groups (BD)</DialogTitle>
           <DialogDescription>
             Organize threads across projects and connected environments. Groups above the divider
             show before Active in the sidebar. Removing a group keeps its threads.
@@ -212,11 +212,11 @@ function rowDragData(active: Active): GroupRowDragData | undefined {
 }
 
 function GroupRow(props: {
-  group: ThreadGroup;
+  group: CustomThreadGroup;
   disabled: boolean;
   canMoveUp: boolean;
   canMoveDown: boolean;
-  planMove: (delta: number) => ThreadGroup | null;
+  planMove: (delta: number) => CustomThreadGroup | null;
   save: (entries: readonly GroupEdit[]) => Promise<boolean>;
 }) {
   const { group, disabled } = props;
@@ -229,7 +229,7 @@ function GroupRow(props: {
   useEffect(() => {
     if (submittedName.current === group.name) submittedName.current = null;
   }, [group.name]);
-  const reorder = (planned: ThreadGroup) => {
+  const reorder = (planned: CustomThreadGroup) => {
     const next = inputRef.current?.value.trim() ?? "";
     const name = next && next !== group.name ? next : null;
     submittedName.current = name;

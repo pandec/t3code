@@ -10,6 +10,7 @@ import {
 import type { EnvironmentId } from "@t3tools/contracts";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
+import { customThreadGroupsActive } from "@t3tools/shared/threadGroups";
 import { useMemo } from "react";
 
 import { connectionAtomRuntime } from "../../connection/runtime";
@@ -96,9 +97,12 @@ export function useThreadLifecyclePresentation(
   const hiddenKeys = useAtomValue(environmentThreadShells.hiddenThreadKeysAtom);
   const hidingAnywhere = useAtomValue(environmentThreadShells.anyEnvironmentHidingAtom);
   const liveRefs = useAtomValue(environmentThreadShells.threadRefsAtom);
+  const configs = useAtomValue(environmentServerConfigsAtom);
   return useMemo(() => {
+    const threadGroupsEnabled = (environmentId: EnvironmentId) =>
+      !customThreadGroupsActive(configs.get(environmentId)?.settings);
     if (!hidingAnywhere && hiddenKeys.size === 0)
-      return deriveThreadLifecyclePresentation(canonicalThreads, intents);
+      return deriveThreadLifecyclePresentation(canonicalThreads, intents, threadGroupsEnabled);
     const loadedKeys = new Set(liveRefs.map(threadKey));
     const visibleIntents = Object.fromEntries(
       Object.entries(intents).filter(([, intent]) => {
@@ -106,6 +110,6 @@ export function useThreadLifecyclePresentation(
         return !hiddenKeys.has(key) && (!hidingAnywhere || loadedKeys.has(key));
       }),
     );
-    return deriveThreadLifecyclePresentation(canonicalThreads, visibleIntents);
-  }, [canonicalThreads, intents, hiddenKeys, hidingAnywhere, liveRefs]);
+    return deriveThreadLifecyclePresentation(canonicalThreads, visibleIntents, threadGroupsEnabled);
+  }, [canonicalThreads, intents, hiddenKeys, hidingAnywhere, liveRefs, configs]);
 }

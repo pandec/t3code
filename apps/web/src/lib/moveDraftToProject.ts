@@ -5,6 +5,7 @@ import {
 } from "@t3tools/client-runtime/state/project-grouping";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 
+import { carryFanoutSelections } from "../components/chat/useDraftEnvironmentRouting";
 import {
   composerDraftHasUserContent,
   composerTargetKey,
@@ -39,6 +40,7 @@ export function moveDraftToProject(draftId: DraftId, project: EnvironmentProject
   const followsDefault =
     (session.customGroupId ?? null) ===
     readProjectDefaultThreadGroupId(scopeProjectRef(session.environmentId, session.projectId));
+  carryFanoutSelections(session, project.environmentId);
   store.setLogicalProjectDraftThreadId(
     deriveLogicalProjectKeyFromSettings(
       project,

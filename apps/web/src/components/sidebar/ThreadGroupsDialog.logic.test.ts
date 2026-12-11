@@ -1,5 +1,5 @@
 import { expect, it } from "vite-plus/test";
-import type { ThreadGroup } from "@t3tools/contracts";
+import type { CustomThreadGroup } from "@t3tools/contracts";
 import {
   mergeThreadGroups,
   threadGroupSections,
@@ -7,7 +7,7 @@ import {
 } from "@t3tools/shared/threadGroups";
 import { newThreadGroupOrderKey, planThreadGroupMove } from "./ThreadGroupsDialog.logic";
 
-const groups: ThreadGroup[] = ["b", "m", "z"].map((orderKey, index) => ({
+const groups: CustomThreadGroup[] = ["b", "m", "z"].map((orderKey, index) => ({
   id: String(index),
   name: String(index),
   orderKey,
@@ -17,7 +17,7 @@ const groups: ThreadGroup[] = ["b", "m", "z"].map((orderKey, index) => ({
 
 /** Dialog row ids after applying `moved` as a newer revision, with null
  * standing for the Active divider. */
-const rowsAfter = (moved: ThreadGroup | null, base = groups) =>
+const rowsAfter = (moved: CustomThreadGroup | null, base = groups) =>
   threadGroupSections(
     visibleThreadGroups(mergeThreadGroups(base, moved ? [{ ...moved, revision: "9" }] : [])),
   ).map((group) => group?.id ?? null);

@@ -1,12 +1,9 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import { SidebarProjectAccentColor } from "@t3tools/contracts/settings";
-import { resolveThreadReferenceCopyTarget } from "@t3tools/client-runtime/thread-reference";
 import type { Thread } from "../types";
 import { makeThreadFixture } from "../test-fixtures";
 import {
-  buildPullRequestCopyActionItems,
   buildProjectActionItems,
   buildThreadActionItems,
   buildMoveToGroupItems,
@@ -24,61 +21,6 @@ import {
   type CommandPaletteProject,
   type CommandPaletteUiState,
 } from "./CommandPalette.logic";
-
-describe("buildPullRequestCopyActionItems", () => {
-  const threadRef = scopeThreadRef(
-    EnvironmentId.make("environment-local"),
-    ThreadId.make("thread-current"),
-  );
-  const prUrl = "https://github.com/example/repo/pull/42";
-
-  it.each([
-    { name: "no PR", linkedPullRequestUrl: null, openPanelPullRequestUrl: undefined, hasPr: false },
-    {
-      name: "linked PR",
-      linkedPullRequestUrl: prUrl,
-      openPanelPullRequestUrl: undefined,
-      hasPr: true,
-    },
-    {
-      name: "loading PR panel",
-      linkedPullRequestUrl: prUrl,
-      openPanelPullRequestUrl: null,
-      hasPr: false,
-    },
-    {
-      name: "open PR panel",
-      linkedPullRequestUrl: null,
-      openPanelPullRequestUrl: prUrl,
-      hasPr: true,
-    },
-  ])(
-    "offers Copy PR link only for a PR reference with $name",
-    async ({ linkedPullRequestUrl, openPanelPullRequestUrl, hasPr }) => {
-      const copy = vi.fn(async () => undefined);
-      const reference = resolveThreadReferenceCopyTarget({
-        threadRef,
-        title: "Current thread",
-        linkedPullRequestUrl,
-        openPanelPullRequestUrl,
-      });
-      const items = buildPullRequestCopyActionItems({ reference, icon: null, copy });
-      expect(items.map((item) => item.title)).toEqual(hasPr ? ["Copy PR link"] : []);
-      if (hasPr) {
-        await items[0]!.run();
-        expect(copy).toHaveBeenLastCalledWith(
-          expect.objectContaining({ kind: "pull-request", value: prUrl }),
-        );
-      }
-    },
-  );
-
-  it("offers nothing without a reference", () => {
-    expect(buildPullRequestCopyActionItems({ reference: null, icon: null, copy: vi.fn() })).toEqual(
-      [],
-    );
-  });
-});
 
 describe("resolveThreadUtilityOpenTarget", () => {
   const rename: CommandPaletteSubmenuItem = {

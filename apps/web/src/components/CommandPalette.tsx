@@ -35,10 +35,7 @@ import {
 } from "@t3tools/client-runtime/operations/projects";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { connectionStatusText } from "@t3tools/client-runtime/connection";
-import {
-  resolveThreadReferenceCopyTarget,
-  threadIdCopyTarget,
-} from "@t3tools/client-runtime/thread-reference";
+import { threadIdCopyTarget } from "@t3tools/client-runtime/thread-reference";
 import {
   canPreloadBrowsePath,
   createBrowseNavigationCoordinator,
@@ -71,8 +68,10 @@ import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import {
   AlarmClockIcon,
   AlarmClockOffIcon,
+  AppWindowIcon,
   ArrowLeftIcon,
   ArrowLeftRightIcon,
+  BotIcon,
   BugIcon,
   ChartNoAxesColumnIcon,
   Columns2Icon,
@@ -105,6 +104,7 @@ import {
   WorkflowIcon,
 } from "lucide-react";
 import { openThreadFind } from "./chat/threadFindStore";
+import { preloadThreadPullRequestsPanel } from "./chat/rightPanelSurfacePreload";
 import { dispatchPreviewAction } from "./preview/previewActionBus";
 import { previewBridge } from "./preview/previewBridge";
 import {
@@ -135,12 +135,12 @@ import {
   canSnoozeUntilDone,
   effectiveSnoozed,
 } from "@t3tools/client-runtime/state/thread-settled";
-import { requestCustomSnooze } from "./CustomSnoozeDialog";
+import { requestCustomSnooze } from "./customSnoozeDialogStore";
 import { pickSnoozePreset, resolveSnoozePresets } from "./Sidebar.snooze";
 import { useProjectAccentColorByKey } from "../hooks/useProjectAccentColors";
 import { useAccentTintSettings, useClientSettings } from "../hooks/useSettings";
-import { useOpenPanelPullRequestUrl } from "../hooks/useOpenPanelPullRequestUrl";
-import { copyThreadReference } from "../lib/copyThreadReference";
+import { useActiveCopyReferenceTarget } from "../hooks/useActiveCopyReferenceTarget";
+import { copyActiveReference, copyThreadReference } from "../lib/copyThreadReference";
 import { moveDraftToProject } from "../lib/moveDraftToProject";
 import {
   queueWorkspaceFocusFromPalette,
@@ -154,7 +154,6 @@ import {
 import { useNowMinute } from "../hooks/useNowMinute";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { readLocalApi } from "../localApi";
-import { configuredHostedAppUrl } from "../hostedPairing";
 import { desktopLocalBackendId } from "../connection/desktopLocal";
 import { filesystemEnvironment, useFilesystemReadAccess } from "../state/filesystem";
 import { projectEnvironment } from "../state/projects";
@@ -185,14 +184,17 @@ import {
   useServerConfigs,
   useThreadShell,
   useAnyEnvironmentHiding,
+  useDescendantSubagentShells,
   useHiddenThreadKeys,
   useEnvironmentThreadRefs,
+  useQuietThreadProjection,
   useVisibleThreadShells,
   waitForProject,
 } from "../state/entities";
 import { useIsLabsPanelProject } from "../state/labs";
 import { openLabsPanel } from "./labs/labsPanelStore";
 import { visibleLinkedThreads } from "@t3tools/client-runtime/state/threads";
+import { hasAnyThreadSubagents } from "@t3tools/client-runtime/state/thread-subagents";
 import { filterSearchableThreads } from "@t3tools/client-runtime/state/thread-search";
 import {
   PROJECT_DEFAULT_THREAD_GROUP,
@@ -221,6 +223,7 @@ import {
   useCommandPaletteStore,
 } from "../commandPaletteStore";
 import {
+  ISSUES_PANEL_REF,
   PULL_REQUESTS_PANEL_REF,
   selectActiveRightPanel,
   useRightPanelStore,
@@ -248,7 +251,6 @@ import {
   SAVED_PROMPTS_GROUP_VALUE,
   savedPromptItemValue,
   buildMoveToGroupItems,
-  buildPullRequestCopyActionItems,
   buildBrowseGroups,
   buildRootGroups,
   buildLinkedThreadActionItems,
@@ -290,7 +292,11 @@ import { useThreadGroupCatalog } from "../hooks/useThreadGroups";
 import { groupMovableThreads, moveThreadsToGroup } from "../lib/threadGroupMove";
 import { useThreadSelectionStore } from "../threadSelectionStore";
 import { openThreadGroupsDialog } from "./sidebar/threadGroupsDialogStore";
-import { threadGroupId } from "@t3tools/shared/threadGroups";
+import {
+  customThreadGroupsActive,
+  customThreadGroupsAvailable,
+  threadGroupId,
+} from "@t3tools/shared/threadGroups";
 import { resolveEnvironmentOptionLabel } from "./BranchToolbar.logic";
 import { CommandPaletteContent, type PendingInputSelection } from "./CommandPaletteContent";
 import {
@@ -332,7 +338,7 @@ import { ProjectFilePicker } from "./files/ProjectFilePicker";
 import { openLinkPullRequestDialog } from "./pullRequest/LinkPullRequestDialog";
 import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
 import { openGuestShareDialog } from "./chat/guestShareDialogState";
-import { openUseInAnotherApp } from "./mcp/UseInAnotherAppDialog";
+import { openUseInAnotherApp } from "./mcp/useInAnotherAppDialogStore";
 import { ProjectContentSearchDialog } from "./search/ProjectContentSearchDialog";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import { resolveShortcutCommand, threadJumpIndexFromCommand } from "../keybindings";
@@ -428,6 +434,13 @@ async function reportThreadActionFailure(
     );
   }
   return result._tag === "Success";
+}
+
+// A sync IPC read, so it runs once: switching frontends always reloads the window.
+let runningCustomFrontend: boolean | undefined;
+function isRunningCustomFrontend(): boolean {
+  runningCustomFrontend ??= window.desktopBridge?.isCustomFrontend?.() === true;
+  return runningCustomFrontend;
 }
 
 export function CommandPalette({ children }: { children: ReactNode }) {
@@ -701,15 +714,32 @@ function OpenCommandPaletteDialog(props: {
     currentThread?.environmentId ?? null,
     currentThread?.projectId ?? null,
   );
-  const referenceThreadRef =
+  const issuesPanelEnvironmentId =
+    environments.find((environment) => environment.serverConfig?.environment.capabilities.issues)
+      ?.environmentId ?? null;
+  const referencePanelRef =
     pathname === "/pull-requests"
       ? environments.some((environment) => environment.serverConfig !== null)
         ? PULL_REQUESTS_PANEL_REF
         : null
-      : currentThread
-        ? scopeThreadRef(currentThread.environmentId, currentThread.id)
-        : null;
-  const openPanelPullRequestUrl = useOpenPanelPullRequestUrl(referenceThreadRef);
+      : pathname === "/issues"
+        ? issuesPanelEnvironmentId !== null
+          ? ISSUES_PANEL_REF
+          : null
+        : currentThread
+          ? scopeThreadRef(currentThread.environmentId, currentThread.id)
+          : paletteRouteTarget?.kind === "draft" && paneActiveDraftThread?.threadId
+            ? scopeThreadRef(paneActiveDraftThread.environmentId, paneActiveDraftThread.threadId)
+            : null;
+  const activeCopyThreadOrDraft =
+    currentThread ?? (paletteRouteTarget?.kind === "draft" ? paneActiveDraftThread : null);
+  const activeCopyProject = activeCopyThreadOrDraft
+    ? projects.find(
+        (project) =>
+          project.environmentId === activeCopyThreadOrDraft.environmentId &&
+          project.id === activeCopyThreadOrDraft.projectId,
+      )
+    : undefined;
   const workflowsReachable = useWorkflowEnvironmentIds().length > 0;
   const activeThreadServerConfig = useServerConfigs().get(
     currentThread?.environmentId ?? ("" as EnvironmentId),
@@ -717,32 +747,34 @@ function OpenCommandPaletteDialog(props: {
   const canShareActiveThreadWithGuest = useAtomValue(
     canShareWithGuestAtom(currentThreadRef?.environmentId ?? ("" as EnvironmentId)),
   );
-  const activeThreadReferenceCopyTarget =
-    referenceThreadRef === null || (pathname === "/pull-requests" && !openPanelPullRequestUrl)
-      ? null
-      : resolveThreadReferenceCopyTarget(
-          {
-            threadRef: referenceThreadRef,
-            title: currentThread?.title ?? "",
-            openPanelPullRequestUrl,
-            pullRequests: currentThread?.pullRequests,
+  const activeThreadReferenceCopyTarget = useActiveCopyReferenceTarget({
+    panelRef: referencePanelRef,
+    fallbackEnvironmentId: pathname === "/issues" ? issuesPanelEnvironmentId : null,
+    workspaceRoot:
+      activeCopyThreadOrDraft?.worktreePath ?? activeCopyProject?.workspaceRoot ?? null,
+    thread:
+      pathname === "/pull-requests" || pathname === "/issues" || !currentThread
+        ? null
+        : {
+            threadRef: scopeThreadRef(currentThread.environmentId, currentThread.id),
+            title: currentThread.title,
+            pullRequests: currentThread.pullRequests,
             linkedPullRequestUrl:
-              currentThread?.linkedPullRequest?.url ??
-              currentThread?.branchPullRequest?.url ??
-              null,
-            hostedAppUrl: configuredHostedAppUrl(),
+              currentThread.linkedPullRequest?.url ?? currentThread.branchPullRequest?.url ?? null,
           },
-          messages,
-        );
-  const copyActiveThreadReference = async (target = activeThreadReferenceCopyTarget) => {
-    if (target === null) return;
-    await copyThreadReference(target);
+  });
+  const copyActiveThreadReference = async () => {
+    if (activeThreadReferenceCopyTarget === null) return;
+    await copyActiveReference(activeThreadReferenceCopyTarget, { notifySuccess: true });
   };
   // Exclude subagents, delegated tasks, side chats, workflow steps, and departed copies so opening a project lands on a top-level thread.
   const threads = filterSearchableThreads(useVisibleThreadShells());
   const serverConfigs = useServerConfigs();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const providersByEnvironment = useEnvironmentProviders();
+  // Fork: Show subagents reads the palette pane's thread.
+  const activeThreadProjection = useQuietThreadProjection(currentThreadRef)?.projection ?? null;
+  const activeDescendantSubagentShells = useDescendantSubagentShells(currentThreadRef);
   const { changeThemeItem, changeAppearanceItem, themeEditorItem } = useCommandPaletteThemeItems();
   const portForwardItem = useCommandPalettePortForwardItem({
     activeThread: paneActiveThread ?? null,
@@ -824,6 +856,13 @@ function OpenCommandPaletteDialog(props: {
     }
     return true;
   };
+  const openProjectNewThread = (projectRef: ScopedProjectRef) => {
+    const group =
+      addProjectDraftId === null
+        ? undefined
+        : useComposerDraftStore.getState().getDraftSession(addProjectDraftId)?.group;
+    return group ? handleNewThread(projectRef, { group }) : handleNewThread(projectRef);
+  };
   const openSyncedProject = async (
     projectRef: ScopedProjectRef,
     project: EnvironmentProject | null,
@@ -832,7 +871,7 @@ function OpenCommandPaletteDialog(props: {
     if (!projectOpen.isCurrent()) return;
     if (project !== null && (await moveDraftToAddedProject(project, projectOpen.pathname))) return;
     if (router.latestLocation.pathname === projectOpen.pathname) {
-      await handleNewThread(projectRef);
+      await openProjectNewThread(projectRef);
     }
   };
   const openAddedProject = async (
@@ -1245,11 +1284,14 @@ function OpenCommandPaletteDialog(props: {
       ...(customGroupId === null
         ? { pin: projectPin }
         : {
-            disabledReason: (project: CommandPaletteProject) =>
-              serverConfigs.get(resolveNewThreadTargetRef(project).environmentId)?.environment
-                .capabilities.threadCustomGroupCreation === true
+            disabledReason: (project: CommandPaletteProject) => {
+              const config = serverConfigs.get(resolveNewThreadTargetRef(project).environmentId);
+              if (!customThreadGroupsActive(config?.settings))
+                return "Thread groups (BD) are off while Labs → Thread groups is on";
+              return config?.environment.capabilities.threadCustomGroupCreation === true
                 ? null
-                : "Environment cannot create grouped threads",
+                : "Environment cannot create grouped threads";
+            },
           }),
     });
     // Starting a thread without a project does not take a group.
@@ -1784,7 +1826,7 @@ function OpenCommandPaletteDialog(props: {
         kind: "submenu",
         value: "action:new-thread-in-group",
         searchTerms: ["new thread", "group", "thread group", "new thread in group"],
-        title: "New thread in group...",
+        title: "New thread in group (BD)...",
         icon: <GroupIcon className={ITEM_ICON_CLASS} />,
         addonIcon: <GroupIcon className={ADDON_ICON_CLASS} />,
         groups: [
@@ -1827,6 +1869,44 @@ function OpenCommandPaletteDialog(props: {
       description: gt`An agent investigates a T3 Code problem and helps file an issue`,
       icon: <BugIcon className={ITEM_ICON_CLASS} />,
       run: () => startTriage(triageEnvironmentId),
+    });
+  }
+
+  const desktopBridge = window.desktopBridge;
+  if (desktopBridge?.chooseCustomFrontend && desktopBridge.restoreBundledFrontend) {
+    const { chooseCustomFrontend, restoreBundledFrontend } = desktopBridge;
+    actionItems.push({
+      kind: "submenu",
+      value: "action:custom-frontend",
+      searchTerms: ["custom frontend", "development server", "build folder", "fork", "bundled"],
+      title: gt`Custom frontend`,
+      icon: <AppWindowIcon className={ITEM_ICON_CLASS} />,
+      addonIcon: <AppWindowIcon className={ADDON_ICON_CLASS} />,
+      groups: [
+        {
+          value: "custom-frontend",
+          label: gt`Custom frontend`,
+          items: [
+            {
+              kind: "action",
+              value: "action:use-custom-frontend",
+              searchTerms: ["configure", "use", "choose", "development server", "build folder"],
+              title: gt`Configure…`,
+              icon: <AppWindowIcon className={ITEM_ICON_CLASS} />,
+              run: () => chooseCustomFrontend(),
+            },
+            {
+              kind: "action",
+              value: "action:restore-bundled-frontend",
+              searchTerms: ["restore", "bundled", "default", "reset"],
+              title: gt`Restore bundled frontend`,
+              disabled: !isRunningCustomFrontend(),
+              icon: <RotateCcwIcon className={ITEM_ICON_CLASS} />,
+              run: () => restoreBundledFrontend(),
+            },
+          ],
+        },
+      ],
     });
   }
 
@@ -2000,10 +2080,8 @@ function OpenCommandPaletteDialog(props: {
   const groupMovableSelectedThreads =
     customGroupCatalog.groups.length === 0
       ? []
-      : groupMovableThreads(
-          selectedThreads,
-          (environmentId) =>
-            serverConfigs.get(environmentId)?.environment.capabilities.threadCustomGroups === true,
+      : groupMovableThreads(selectedThreads, (environmentId) =>
+          customThreadGroupsAvailable(serverConfigs.get(environmentId)),
         );
   if (groupMovableSelectedThreads.length > 0) {
     const selectionCount = groupMovableSelectedThreads.length;
@@ -2014,7 +2092,7 @@ function OpenCommandPaletteDialog(props: {
       kind: "submenu",
       value: "action:move-selected-to-group",
       searchTerms: ["move", "group", "move to group", "thread group", "selected threads"],
-      title: `Move ${selectionCount} selected thread${selectionCount === 1 ? "" : "s"} to group...`,
+      title: `Move ${selectionCount} selected thread${selectionCount === 1 ? "" : "s"} to group (BD)...`,
       icon: <GroupIcon className={ITEM_ICON_CLASS} />,
       addonIcon: <GroupIcon className={ADDON_ICON_CLASS} />,
       groups: [
@@ -2052,15 +2130,15 @@ function OpenCommandPaletteDialog(props: {
   } else if (
     selectedThreadKeys.size === 0 &&
     customGroupCatalog.groups.length > 0 &&
-    openThreadCapabilities?.threadCustomGroups === true &&
-    openUnarchivedThreadRef !== null
+    openUnarchivedThreadRef !== null &&
+    customThreadGroupsAvailable(serverConfigs.get(openUnarchivedThreadRef.environmentId))
   ) {
     const threadRef = openUnarchivedThreadRef;
     actionItems.push({
       kind: "submenu",
       value: "action:move-to-group",
       searchTerms: ["move", "group", "move to group", "thread group", "current thread"],
-      title: "Move current thread to group...",
+      title: "Move current thread to group (BD)...",
       icon: <GroupIcon className={ITEM_ICON_CLASS} />,
       addonIcon: <GroupIcon className={ADDON_ICON_CLASS} />,
       groups: [
@@ -2089,7 +2167,7 @@ function OpenCommandPaletteDialog(props: {
         kind: "action",
         value: "action:new-thread-group",
         searchTerms: ["new group", "create group", "thread group", "add group"],
-        title: "New thread group",
+        title: "New thread group (BD)",
         icon: <GroupIcon className={ITEM_ICON_CLASS} />,
         run: async () => {
           openThreadGroupsDialog("new-group");
@@ -2099,7 +2177,7 @@ function OpenCommandPaletteDialog(props: {
         kind: "action",
         value: "action:manage-thread-groups",
         searchTerms: ["manage groups", "thread groups", "rename group", "reorder", "delete group"],
-        title: "Manage thread groups",
+        title: "Manage Thread groups (BD)",
         icon: <GroupIcon className={ITEM_ICON_CLASS} />,
         run: async () => {
           openThreadGroupsDialog();
@@ -2173,13 +2251,22 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
-  actionItems.push(
-    ...buildPullRequestCopyActionItems({
-      reference: activeThreadReferenceCopyTarget,
+  // Fork: Copy thread comes from the current-thread rows; this item copies the other surfaces.
+  if (
+    activeThreadReferenceCopyTarget !== null &&
+    activeThreadReferenceCopyTarget.kind !== "thread"
+  ) {
+    actionItems.push({
+      kind: "action",
+      value: "action:copy-thread-reference",
+      searchTerms: [...activeThreadReferenceCopyTarget.paletteSearchTerms],
+      title: activeThreadReferenceCopyTarget.paletteTitle,
+      description: activeThreadReferenceCopyTarget.description,
       icon: <LinkIcon className={ITEM_ICON_CLASS} />,
-      copy: copyActiveThreadReference,
-    }),
-  );
+      shortcutCommand: "thread.copyReference",
+      run: copyActiveThreadReference,
+    });
+  }
 
   if (
     currentThread !== null &&
@@ -2207,6 +2294,29 @@ function OpenCommandPaletteDialog(props: {
       icon: <PullRequestGlyph.link className={ITEM_ICON_CLASS} />,
       run: async () => {
         useRightPanelStore.getState().open(threadRef, "pull-requests");
+      },
+    });
+  }
+
+  if (currentThread !== null) {
+    const threadRef = scopeThreadRef(currentThread.environmentId, currentThread.id);
+    const hasSubagents =
+      currentThread.pendingBackgroundTasks.some((task) => task.kind === "subagent") ||
+      (currentThread.runningSubagentCount ?? 0) > 0 ||
+      hasAnyThreadSubagents({
+        currentThreadId: currentThread.id,
+        projection: activeThreadProjection,
+        shells: activeDescendantSubagentShells,
+      });
+    actionItems.push({
+      kind: "action",
+      value: "action:open-thread-subagents",
+      searchTerms: ["subagents", "agents", "lineage", "delegated", "children", "panel"],
+      title: gt`Show subagents`,
+      disabled: !hasSubagents,
+      icon: <BotIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        useRightPanelStore.getState().open(threadRef, "subagents");
       },
     });
   }
@@ -2936,7 +3046,7 @@ function OpenCommandPaletteDialog(props: {
         await openThreadFromPaletteRow(scopeThreadRef(latestThread.environmentId, latestThread.id));
       } else {
         const navigationResult = await settlePromise(() =>
-          handleNewThread(scopeProjectRef(existing.environmentId, existing.id)),
+          openProjectNewThread(scopeProjectRef(existing.environmentId, existing.id)),
         );
         if (navigationResult._tag === "Failure") {
           const error = squashAtomCommandFailure(navigationResult);
@@ -3735,7 +3845,7 @@ function OpenCommandPaletteDialog(props: {
       event.stopPropagation();
       if (copyThreadIdTarget === null || event.repeat) return;
       setOpen(false);
-      void copyActiveThreadReference(threadIdCopyTarget(copyThreadIdTarget));
+      void copyThreadReference(threadIdCopyTarget(copyThreadIdTarget));
       return;
     }
 
@@ -3806,6 +3916,12 @@ function OpenCommandPaletteDialog(props: {
       } else {
         void submitBrowseFolder(resolvedAddProjectPath);
       }
+      return;
+    }
+
+    if (event.shiftKey && (event.key === "Home" || event.key === "End")) {
+      // Base UI's list navigation would cancel these; they extend the text selection.
+      (event as typeof event & { preventBaseUIHandler?: () => void }).preventBaseUIHandler?.();
       return;
     }
 
@@ -4196,6 +4312,7 @@ function OpenCommandPaletteDialog(props: {
         if (eventDetails.reason === "none" && highlightClearedRef.current) return;
         highlightClearedRef.current = false;
         setHighlightedItemValue(typeof value === "string" ? value : null);
+        if (value === "action:open-thread-pull-requests") preloadThreadPullRequestsPanel();
         if (
           (eventDetails.reason === "keyboard" || eventDetails.reason === "pointer") &&
           threadSearchQuery.length > 0

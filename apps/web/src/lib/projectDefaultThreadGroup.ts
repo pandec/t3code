@@ -1,6 +1,10 @@
 import type { ScopedProjectRef } from "@t3tools/contracts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
-import { defaultThreadGroupId, mergeThreadGroups } from "@t3tools/shared/threadGroups";
+import {
+  customThreadGroupsActive,
+  defaultThreadGroupId,
+  mergeThreadGroups,
+} from "@t3tools/shared/threadGroups";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentServerConfigsAtom } from "../state/server";
@@ -9,7 +13,7 @@ import { environmentServerConfigsAtom } from "../state/server";
 export function readProjectDefaultThreadGroupId(projectRef: ScopedProjectRef): string | null {
   const configs = appAtomRegistry.get(environmentServerConfigsAtom);
   const settings = configs.get(projectRef.environmentId)?.settings;
-  if (settings === undefined) return null;
+  if (settings === undefined || !customThreadGroupsActive(settings)) return null;
   return defaultThreadGroupId(
     resolveProjectSettings(settings, projectRef.projectId).settings,
     mergeThreadGroups(...[...configs.values()].map((config) => config.settings.threadGroups)),

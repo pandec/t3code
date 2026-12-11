@@ -11,6 +11,7 @@ import { T, useGT, useMessages } from "gt-react";
 
 import { useClientSettings } from "../../hooks/useSettings";
 import { useThreadGroupCatalog } from "../../hooks/useThreadGroups";
+import { customThreadGroupsActive } from "@t3tools/shared/threadGroups";
 import {
   defaultModelSelectionsAreMixed,
   getCustomModelOptionsByInstance,
@@ -38,7 +39,9 @@ import {
   SettingsSection,
 } from "./settingsLayout";
 import { useScopedModelDisabledReason } from "./useScopedModelAvailability";
+import { scopedSettingsAreMixed } from "./scopedSettings";
 import {
+  useClearScopedSettings,
   useScopedSettings,
   useScopedSettingsMixed,
   useScopedSettingSource,
@@ -109,8 +112,16 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
   const mixedPermissions = useScopedSettingsMixed(["defaultRuntimeMode"]);
   const PermissionIcon = runtimeModeConfig[settings.defaultRuntimeMode].icon;
   const mixedWorkspace = useScopedSettingsMixed(["defaultThreadEnvMode"]);
-  const mixedThreadGroup = useScopedSettingsMixed(["defaultThreadGroupId"]);
   const threadGroups = useThreadGroupCatalog().groups;
+  // Fork: Labs → Thread groups switches Thread groups (BD) off on its machine, which keeps its
+  // saved default. The row reads and writes only the machines where they are on.
+  const threadGroupTargets = targets.filter((candidate) =>
+    customThreadGroupsActive(candidate.settings),
+  );
+  const customGroupsOff = targets.length > 0 && threadGroupTargets.length === 0;
+  const mixedThreadGroup = scopedSettingsAreMixed(threadGroupTargets, ["defaultThreadGroupId"]);
+  const defaultThreadGroupId = threadGroupTargets[0]?.settings.defaultThreadGroupId ?? null;
+  const clearScopedSettings = useClearScopedSettings();
   const mixedAutoPull = useScopedSettingsMixed(["defaultAutoPull"]);
   const mixedAgentCredits = useScopedSettingsMixed(["removeAgentCreditsOnMerge"]);
   const mixedMergeMethod = useScopedSettingsMixed(["pullRequestMergeMethod"]);
@@ -271,20 +282,33 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
   );
 
   const activeGroupLabel = gt({ context: "sidebar section" })`Active`;
-  const threadGroupRow = (
+  const threadGroupRow = customGroupsOff ? (
+    <SettingsRow
+      serverScoped
+      settingKeys={["defaultThreadGroupId"]}
+      id="default-thread-group"
+      title="Thread group (BD)"
+      description="Off while Labs → Thread groups is on. The saved group applies again when it is off."
+    />
+  ) : (
     <SettingsRow
       serverScoped
       settingKeys={["defaultThreadGroupId"]}
       mixed={mixedThreadGroup}
       id="default-thread-group"
-      title={gt`Thread group`}
-      description={gt`Sidebar group new threads in this project start in.`}
+      title="Thread group (BD)"
+      description="Sidebar group new threads in this project start in."
+      onResetOverride={() =>
+        clearScopedSettings(["defaultThreadGroupId"], undefined, customThreadGroupsActive)
+      }
       resetAction={
-        settings.defaultThreadGroupId !== null ? (
+        defaultThreadGroupId !== null ? (
           <SettingResetButton
-            ariaLabel={gt`Reset default thread group to default`}
+            ariaLabel="Reset default thread group to default"
             tooltip={gt`Reset to Active`}
-            onClick={() => updateSettings({ defaultThreadGroupId: null })}
+            onClick={() =>
+              updateSettings({ defaultThreadGroupId: null }, { where: customThreadGroupsActive })
+            }
           />
         ) : null
       }
@@ -293,13 +317,17 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
           value={
             mixedThreadGroup
               ? null
-              : (threadGroups.find((group) => group.id === settings.defaultThreadGroupId)?.id ?? "")
+              : (threadGroups.find((group) => group.id === defaultThreadGroupId)?.id ?? "")
           }
           onValueChange={(value) => {
-            if (value !== null) updateSettings({ defaultThreadGroupId: value || null });
+            if (value !== null)
+              updateSettings(
+                { defaultThreadGroupId: value || null },
+                { where: customThreadGroupsActive },
+              );
           }}
         >
-          <SelectTrigger size="sm" aria-label={gt`Default thread group`}>
+          <SelectTrigger size="sm" aria-label="Default thread group (BD)">
             <SelectValue>
               {(value: string | null) =>
                 value === null

@@ -228,7 +228,8 @@ export function computeTimelineMinimapState(
       continue;
     }
 
-    currentTurnLastAssistantRow = row;
+    // A later wake that answers blank keeps the turn's last real reply as the preview.
+    if (/\S/.test(row.message.text)) currentTurnLastAssistantRow = row;
     if (row.isFinalAssistantResponse) {
       assistantItems.push(
         reuseMinimapItem(previousAssistantById, {

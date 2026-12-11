@@ -117,7 +117,7 @@ describe("searchSettings", () => {
     expect(searchSettings("thread groups button")[0]?.id).toBe("sidebar-thread-groups-button");
     expect(searchSettings("sidebar toolbar")[0]?.id).toBe("sidebar-thread-groups-button");
     expect(getSettingsSearchTargetScope("sidebar-thread-groups-button")?.title).toBe(
-      "Thread groups button",
+      "Thread groups (BD) button",
     );
   });
 

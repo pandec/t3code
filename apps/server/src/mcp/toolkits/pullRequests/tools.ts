@@ -283,6 +283,11 @@ export const WatchPullRequestResult = Schema.Struct({
     }),
   ),
   checksState: Schema.optional(PullRequestChecksState),
+  snoozedUntil: Schema.optional(
+    Schema.String.annotate({
+      description: "The thread stays snoozed until this time, so it is not back in the inbox yet.",
+    }),
+  ),
   next: Schema.optional(Schema.String),
 });
 export type WatchPullRequestResult = typeof WatchPullRequestResult.Type;
@@ -293,6 +298,9 @@ export const alreadyEndedWatchNext = (state: "merged" | "closed") =>
 // The rollup can miss checks GitHub holds for approval, so the agent checks before it acts.
 export const checksAtStartWatchNext = (checks: "passing" | "failing") =>
   `The checks rollup already showed ${checks} when this watch started, and no wake will report that. Check the PR's readiness now and act on it. The watch still wakes you on later changes.`;
+
+export const snoozedUnwatchNext = (snoozedUntil: string) =>
+  `This thread stays snoozed until ${snoozedUntil}, so it is not back in the user's inbox. If you hand the work back, say the thread is snoozed rather than in their inbox.`;
 
 export const ThreadPullRequestEntry = Schema.Struct({
   ...PullRequestIdentity,

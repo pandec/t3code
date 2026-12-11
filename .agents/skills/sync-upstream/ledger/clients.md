@@ -13,6 +13,7 @@ No watchpoint covers this area; the sync owner applies it while resolving confli
 ## Thread lists and sidebar
 
 - The Working section uses client-runtime's `isThreadWorking`, which carries the fork's Monitoring rule.
+- One group system runs per environment: `threadGroupsEnabled` on selects upstream groups, off selects Thread groups (BD). `environmentThreadsAtom` strips the inactive system's membership (`group` or `customGroupId`); fork group UI and defaults gate through `customThreadGroups{Active,Available,Mode}` (`@t3tools/shared/threadGroups`), never raw capability or setting reads.
 - The fork keeps the context meter that upstream removed: `contextWindowMeterEnabled` and its Labs `LegacyFeaturesSection` row.
 - Fork lists and counts (groups, archives, prewarm, offline overlay, Ctrl+Tab) filter with `isListedThreadLineage`. Upstream tag hiding also covers fork lists and open split panes; adopt its off-shell archive blocking only while it is enabled.
 - Web keeps the fork's project allowlist, hidden projects and environment filter; upstream's last-used new-thread project applies only when they show it (`readSidebarProjectFilter`). Upstream's multi-project select stays dropped: delete upstream files only it uses, such as `ProjectComboboxRow.tsx`.

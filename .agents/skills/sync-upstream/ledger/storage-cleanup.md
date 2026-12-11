@@ -11,7 +11,7 @@
 
 ## Thread moves
 
-- Upstream's linked handoff (`ThreadHandoff`) checks `forkWorkBlockingMove` (archive-when-done, PR-watch hold, deferred worktree switch) at propose, at start, and under the lock on entering `pending`/`departing`. Cleanup treats those states as pending work, packing holds the checkout's `withWorkspaceLease`, and the restart sweep in `start_` reads archived threads too.
+- Upstream's linked handoff (`ThreadHandoff`) checks `forkWorkBlockingMove` (archive-when-done, PR-watch hold, deferred worktree switch) at propose, at start, and under the lock on entering `pending`/`departing`; `settle` fails an accepted move it refuses, including a refused locked transition, through upstream's `failMove` so the waiting agent wakes. Cleanup treats those states as pending work for the thread's checkout and its direct subagents' own, packing holds the checkout's `withWorkspaceLease`, and the restart sweep in `start_` reads archived threads too.
 - Threads with inherited fork history (`forkedFrom.type === "run"`, not side chats) never move; clients say why (`threadHandoffInheritsForkHistory`).
 - Upstream's same-machine move (`thread.workspace.move`) checks `forkWorkspaceMoveRefusal` at preflight and under the lock, only when it relocates; project-folder repair (same-place detach, `adopt-folder`) skips it.
 - Moves carry only off `toolOverrides` (`offThreadToolOverrides`) through the optional `t3_thread_import` field, sent only to peers with `threadImportToolOverrides`.

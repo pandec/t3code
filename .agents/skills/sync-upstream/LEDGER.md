@@ -32,7 +32,7 @@ Run the suite and per-package typecheck with `node scripts/sync-test.ts`; known 
 
 - A TS2589 (or patched-package test failure) seen in only one checkout is stale install state: delete every `node_modules` and run `vp install --frozen-lockfile` before restructuring (`--force` adds other platforms' optional packages, which break mobile license checks).
 - A cold first browser run can fail on Vite's dependency re-optimization, so rerun before debugging.
-- The desktop smoke test's Electron can ignore its 8s SIGTERM on macOS: kill the spawned Electron child by PID; the result line still prints.
+- The desktop smoke test's Electron can ignore its 8s SIGTERM on macOS: kill the spawned Electron child by PID; the result line still prints. It needs `--executable <App>.app/Contents/MacOS/<binary>`, and it exits 130 before DevTools while an installed Dev app runs (shared macOS profile): report it blocked rather than stopping the user's app.
 
 ## Watchpoints
 

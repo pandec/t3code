@@ -16,6 +16,9 @@ import {
 } from "../../state/use-thread-outbox";
 import { withThreadDismissal } from "./thread-dismissal";
 
+// A repeated Delete tap would read the first confirmation's hold as an editor's and drop it.
+const deletingMessageIds = new Set<string>();
+
 export function usePendingTaskListActions(
   selectThreadRoute: (params: ReactNavigation.RootParamList["Thread"]) => void,
 ): {
@@ -68,55 +71,49 @@ export function usePendingTaskListActions(
       );
       return;
     }
-    // The drain must not deliver the task while the confirmation is open. An
-    // open editor may already hold it; then that editor keeps owning the hold.
+    // Hold delivery while the confirmation is open so a reconnect cannot send the task the
+    // user is deleting. Keep an editor's hold unless removal succeeds.
     const messageId = pendingTask.message.messageId;
-    const heldForConfirmation = !appAtomRegistry.get(editingQueuedMessageIdsAtom)[messageId];
-    if (heldForConfirmation) holdEditingQueuedMessage(messageId);
-    let deleting = false;
-    const releaseConfirmationHold = () => {
-      if (heldForConfirmation && !deleting) releaseEditingQueuedMessage(messageId);
+    if (deletingMessageIds.has(messageId)) return;
+    deletingMessageIds.add(messageId);
+    const heldByEditor = appAtomRegistry.get(editingQueuedMessageIdsAtom)[messageId];
+    holdEditingQueuedMessage(messageId);
+    const releaseUnlessEditing = () => {
+      deletingMessageIds.delete(messageId);
+      if (!heldByEditor) releaseEditingQueuedMessage(messageId);
     };
-    Dialog.alert(
-      m(msg("Delete pending task?")),
-      m(
+    Dialog.confirm({
+      title: m(msg("Delete pending task?")),
+      message: m(
         msg`“${{ title: pendingTask.title }}” has not been sent yet and will be removed from the outbox.`,
       ),
-      [
-        { text: m(msg("Cancel")), style: "cancel", onPress: releaseConfirmationHold },
-        {
-          text: m(msg({ context: "verb, deletes a pending task" })`Delete`),
-          style: "destructive",
-          onPress: () => {
-            deleting = true;
-            // The row animates out before removal runs; the confirmation hold keeps a reconnect from
-            // sending the task meanwhile. The editor can release the shared hold mid-animation, so an
-            // edited task is removed at once and keeps its hold unless removal succeeds.
-            const remove = () => removeThreadOutboxMessage(pendingTask.message);
-            const restoreHold = () => {
-              deleting = false;
-              releaseConfirmationHold();
-            };
-            void (
-              heldForConfirmation
-                ? withThreadDismissal(pendingTask.key, remove, (removed) => removed)
-                : remove()
-            )
-              .then((removed) => (removed ? releaseEditingQueuedMessage(messageId) : restoreHold()))
-              .catch((error) => {
-                restoreHold();
-                Dialog.alert(
-                  m(msg("Could not delete pending task")),
-                  error instanceof Error
-                    ? (errorDisplayMessage(error, m) ?? error.message)
-                    : m(msg("The pending task could not be removed.")),
-                );
-              });
-          },
-        },
-      ],
-      { cancelable: true, onDismiss: releaseConfirmationHold },
-    );
+      confirmText: m(msg({ context: "verb, deletes a pending task" })`Delete`),
+      destructive: true,
+      onCancel: releaseUnlessEditing,
+      onConfirm: () => {
+        // The editor can release the shared hold mid-animation; remove edited tasks at once.
+        const remove = () => removeThreadOutboxMessage(pendingTask.message);
+        void (
+          heldByEditor
+            ? remove()
+            : withThreadDismissal(pendingTask.key, remove, (removed) => removed)
+        )
+          .then((removed) => {
+            if (!removed) return releaseUnlessEditing();
+            deletingMessageIds.delete(messageId);
+            releaseEditingQueuedMessage(messageId);
+          })
+          .catch((error) => {
+            releaseUnlessEditing();
+            Dialog.alert(
+              m(msg("Could not delete pending task")),
+              error instanceof Error
+                ? (errorDisplayMessage(error, m) ?? error.message)
+                : m(msg("The pending task could not be removed.")),
+            );
+          });
+      },
+    });
   }, []);
 
   return { openPendingTask, confirmDeletePendingTask };

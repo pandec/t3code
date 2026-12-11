@@ -26,6 +26,8 @@ import {
   OrchestratorMcpTaskCancelInput,
   OrchestratorMcpTaskCancelResult,
   OrchestratorMcpTaskStatusInput,
+  OrchestrationV2ForceStopThreadResult,
+  OrchestratorMcpThreadForceStopInput,
   OrchestratorMcpThreadInterruptInput,
   OrchestratorMcpThreadInterruptResult,
   OrchestratorMcpThreadListInput,
@@ -161,17 +163,19 @@ const BackgroundTaskIds = Schema.Array(TrimmedNonEmptyString).check(
 const BackgroundWaitInput = Schema.Struct({
   taskIds: BackgroundTaskIds,
   waiting: Schema.optional(Schema.Boolean),
+  needsUserAction: Schema.optional(Schema.Boolean),
 });
 // Agents often pass a single `taskId`, the shape of Claude Code's own task tools.
 const backgroundWaitParameters = Schema.Struct({
   taskIds: Schema.optional(BackgroundTaskIds),
   taskId: Schema.optional(TrimmedNonEmptyString),
   waiting: Schema.optional(Schema.Boolean),
+  needsUserAction: Schema.optional(Schema.Boolean),
 }).pipe(
   Schema.decodeTo(
     BackgroundWaitInput,
     SchemaTransformation.transformEffect({
-      decode: ({ taskIds = [], taskId, waiting }) => {
+      decode: ({ taskIds = [], taskId, waiting, needsUserAction }) => {
         const ids = taskId === undefined ? taskIds : [...taskIds, taskId];
         return ids.length === 0
           ? Effect.fail(
@@ -179,7 +183,11 @@ const backgroundWaitParameters = Schema.Struct({
                 message: 'Pass `taskIds`, e.g. `{"taskIds":["<id>"]}`.',
               }),
             )
-          : Effect.succeed<typeof BackgroundWaitInput.Type>({ taskIds: ids, waiting });
+          : Effect.succeed<typeof BackgroundWaitInput.Type>({
+              taskIds: ids,
+              waiting,
+              needsUserAction,
+            });
       },
       encode: (value) => Effect.succeed(value),
     }),
@@ -190,7 +198,7 @@ const backgroundWaitExample = {
 } satisfies typeof backgroundWaitParameters.Encoded;
 
 const BackgroundWaitTool = Tool.make("t3_background_wait", {
-  description: `Keep thread Working for a background shell/Monitor: pass \`taskIds\` once started (not subagents, delegates, dev servers). \`waiting=false\` clears without stopping tasks. Example: \`${Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))(backgroundWaitExample)}\`.`,
+  description: `Keep thread Working for background shells/Monitors (not subagents, dev servers). \`waiting=false\` clears without stopping tasks. Example: \`${Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))(backgroundWaitExample)}\`.`,
   parameters: backgroundWaitParameters,
   success: Schema.Struct({
     matched: Schema.Array(Schema.String),
@@ -264,7 +272,7 @@ const RequestSecretTool = Tool.make("request_secret", {
 
 const CreateThreadsTool = Tool.make("create_threads", {
   description:
-    "Create new top-level threads in this checkout. Not delegation. One thread or its own worktree: `t3_thread_launch`. Project, branch, and worktree inherit. `groupId` starts every thread in one sidebar group.",
+    "Create new top-level threads in this checkout. Not delegation. One thread or its own worktree: `t3_thread_launch`. Project, branch, and worktree inherit. `groupId` starts every thread in one sidebar group while `t3_thread_groups` is available.",
   parameters: OrchestratorMcpCreateThreadsInput,
   success: OrchestratorMcpCreateThreadsResult,
   failure: OrchestratorMcpFailure,
@@ -324,7 +332,7 @@ const ThreadUpdateTool = Tool.make("t3_thread_update", {
 
 const ThreadSendTool = Tool.make("t3_thread_send", {
   description:
-    "Send a message to any thread. The target cannot run with broader modes than yours. `mode:'auto'` (default, right for corrections and new information) starts an idle thread or steers a running turn, queuing only until it can steer. `queue` waits for the current turn to fully finish. `steer`: mid-turn update. `restart`: interrupt and restart. A send to a finished child thread starts a fresh task and returns its `taskId`. In your reply, name it as its `link` verbatim.",
+    "Message a thread whose modes are within yours; if `readOnly`, message its parent. `mode:'auto'` (default, right for corrections and new information) starts an idle thread or steers a running turn, queuing only until it can steer. `queue` waits for the current turn to fully finish. `steer`: mid-turn update. `restart`: interrupt and restart. A send to a finished child thread starts a fresh task and returns its `taskId`. In your reply, name it as its `link` verbatim.",
   parameters: OrchestratorMcpThreadSendInput,
   success: OrchestratorMcpThreadSendResult,
   failure: OrchestratorMcpFailure,
@@ -360,6 +368,19 @@ const ThreadInterruptTool = Tool.make("t3_thread_interrupt", {
 })
   .annotate(Tool.Title, "Interrupt a T3 thread")
   .annotate(Tool.Destructive, true);
+
+const ThreadForceStopTool = Tool.make("t3_thread_force_stop", {
+  description:
+    "Force stop a thread's specified run after it ignores Stop. Can kill the thread's agent process. Use only when the user asks to force stop. For a delegate, use `task_cancel`.",
+  parameters: OrchestratorMcpThreadForceStopInput,
+  success: OrchestrationV2ForceStopThreadResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Force stop a T3 thread")
+  .annotate(Tool.Destructive, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromThreads);
 
 const ThreadHandoffTool = Tool.make("t3_thread_handoff", {
   description:
@@ -435,6 +456,7 @@ export const OrchestratorToolkit = Toolkit.make(
   ThreadSendTool,
   ThreadWaitTool,
   ThreadInterruptTool,
+  ThreadForceStopTool,
   EnvironmentLinksTool,
   EnvironmentLinkTool,
   EnvironmentUnlinkTool,

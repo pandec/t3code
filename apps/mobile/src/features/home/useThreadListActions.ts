@@ -13,7 +13,11 @@ import {
   planBulkArchive,
   resolveArchiveToggleAction,
 } from "@t3tools/client-runtime/state/thread-settled";
-import { mergeThreadGroups, threadGroupId } from "@t3tools/shared/threadGroups";
+import {
+  customThreadGroupsAvailable,
+  mergeThreadGroups,
+  threadGroupId,
+} from "@t3tools/shared/threadGroups";
 import { AuthOrchestrationOperateScope, CommandId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Haptics from "expo-haptics";
@@ -1186,10 +1190,7 @@ export function useThreadListActions(
         ? direction.customGroupId
         : threadGroupId(thread, groups);
     const changesGroup = section === "active" && customGroupId !== threadGroupId(thread, groups);
-    if (
-      changesGroup &&
-      configs.get(thread.environmentId)?.environment.capabilities.threadCustomGroups !== true
-    )
+    if (changesGroup && !customThreadGroupsAvailable(configs.get(thread.environmentId)))
       return false;
     const sectionOrdered = getThreadListV2OrderedSection({
       threads: shells,

@@ -10,6 +10,7 @@ import {
   type ModelSelection,
   type ScopedProjectRef,
   type T3ProjectFile,
+  type ThreadGroup,
   type ThreadId,
 } from "@t3tools/contracts";
 import { type AnyRouter, useRouter } from "@tanstack/react-router";
@@ -212,6 +213,11 @@ export function createNewThreadHandler(router: AnyRouter) {
       replace?: boolean;
       /** Composer text for the draft, set before it shows. A draft with user text keeps it. */
       prompt?: string;
+      /**
+       * Opens the project's draft for this thread group, which joins the group when sent. It is
+       * never the project's ordinary draft, and an ordinary call never opens or changes it.
+       */
+      group?: ThreadGroup;
     },
   ): Promise<{ draftId: DraftId; threadId: ThreadId } | null> => {
     const projects = readProjects();
@@ -405,7 +411,8 @@ export function createNewThreadHandler(router: AnyRouter) {
         : options?.customGroupId;
     const customGroupFields =
       requestedGroupId === undefined ? {} : { customGroupId: requestedGroupId };
-    const storedDraftThread = getDraftSessionByLogicalProjectKey(logicalProjectKey);
+    const group = options?.group;
+    const storedDraftThread = getDraftSessionByLogicalProjectKey(logicalProjectKey, group?.id);
     const storedDraftThreadRef = storedDraftThread
       ? scopeThreadRef(storedDraftThread.environmentId, storedDraftThread.threadId)
       : null;
@@ -500,6 +507,8 @@ export function createNewThreadHandler(router: AnyRouter) {
             ...(!isDraftAlreadyOpen ? { runtimeMode: defaultRuntimeMode } : {}),
             ...(carryInteractionMode ? { interactionMode: carryInteractionMode } : {}),
             ...customGroupFields,
+            // Also takes the group's current name.
+            ...(group ? { group } : {}),
           },
         );
         const opened = {
@@ -528,6 +537,8 @@ export function createNewThreadHandler(router: AnyRouter) {
       latestActiveDraftThread &&
       currentRouteTarget?.kind === "draft" &&
       latestActiveDraftThread.logicalProjectKey === logicalProjectKey &&
+      // An open group draft stays that group's draft; an ordinary draft does not become one.
+      latestActiveDraftThread.group?.id === group?.id &&
       latestActiveDraftThread.promotedTo == null &&
       !composerDraftHasUserContent(getComposerDraft(currentRouteTarget.draftId))
     ) {
@@ -575,6 +586,7 @@ export function createNewThreadHandler(router: AnyRouter) {
         runtimeMode: defaultRuntimeMode,
         ...(carryInteractionMode ? { interactionMode: carryInteractionMode } : {}),
         customGroupId: requestedGroupId === undefined ? projectDefaultGroupId : requestedGroupId,
+        ...(group ? { group } : {}),
       });
       seedNewDraftModelState({
         draftId,
@@ -608,6 +620,24 @@ interface SidebarProjectFilterInput {
 export function createSidebarProjectFilter(
   input: SidebarProjectFilterInput,
 ): (projectRef: ScopedProjectRef) => boolean {
+  // Filters store logical project keys; resolve them once, on first use, through the sidebar's grouping.
+  const resolvePhysicalKeys = () => {
+    const groups = buildSidebarProjectSnapshots({
+      projects: input.projects,
+      groupScratchProjects: true,
+      settings: input.projectGroupingSettings,
+      primaryEnvironmentId: input.primaryEnvironmentId,
+      resolveEnvironmentLabel: () => null,
+    });
+    return {
+      scoped: resolveSidebarProjectScopePhysicalKeys(
+        groups,
+        input.scopeKeys === null ? null : new Set(input.scopeKeys),
+      ),
+      hidden: resolveSidebarProjectScopePhysicalKeys(groups, new Set(input.hiddenProjectKeys)),
+    };
+  };
+  let physicalKeys: ReturnType<typeof resolvePhysicalKeys> | undefined;
   return (projectRef) => {
     if (
       input.environmentScopeIds !== null &&
@@ -616,21 +646,12 @@ export function createSidebarProjectFilter(
       return false;
     }
     if (input.scopeKeys === null && input.hiddenProjectKeys.length === 0) return true;
-    // Filters store logical project keys; resolve them through the sidebar's grouping.
-    const groups = buildSidebarProjectSnapshots({
-      projects: input.projects,
-      groupScratchProjects: true,
-      settings: input.projectGroupingSettings,
-      primaryEnvironmentId: input.primaryEnvironmentId,
-      resolveEnvironmentLabel: () => null,
-    });
+    physicalKeys ??= resolvePhysicalKeys();
     const projectKey = scopedProjectKey(projectRef);
-    const scoped = resolveSidebarProjectScopePhysicalKeys(
-      groups,
-      input.scopeKeys === null ? null : new Set(input.scopeKeys),
+    return (
+      (physicalKeys.scoped === null || physicalKeys.scoped.has(projectKey)) &&
+      physicalKeys.hidden?.has(projectKey) !== true
     );
-    const hidden = resolveSidebarProjectScopePhysicalKeys(groups, new Set(input.hiddenProjectKeys));
-    return (scoped === null || scoped.has(projectKey)) && hidden?.has(projectKey) !== true;
   };
 }
 

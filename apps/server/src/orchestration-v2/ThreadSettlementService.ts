@@ -1,5 +1,6 @@
 import {
   backgroundWorkHoldsCompletion,
+  backgroundWorkNeedsUserAction,
   isPullRequestWatchTask,
   snoozeUntilDoneWorkContinues,
   turnItemUpdateCanEndBackgroundWork,
@@ -243,13 +244,24 @@ export function isSnoozed(
   // Same as the client: a waiting guest message wakes the thread, and the snooze stays stored.
   if ((thread.pendingGuestMessageCount ?? 0) > 0) return false;
   const snoozedAtMs = toMillis(thread.snoozedAt);
-  if (
-    thread.pendingRuntimeRequest !== null &&
-    (thread.pendingRuntimeRequest.kind !== "user_input" ||
-      snoozedAtMs === null ||
-      DateTime.toEpochMillis(thread.pendingRuntimeRequest.createdAt) > snoozedAtMs)
-  ) {
+  if (thread.pendingRuntimeRequest !== null && thread.pendingRuntimeRequest.kind !== "user_input") {
     return false;
+  }
+  // Same as the client: only a question newer than the snooze wakes it, including a wait the
+  // agent marked as needing the user, which has no card.
+  const tasks = thread.pendingBackgroundTasks ?? [];
+  if (thread.pendingRuntimeRequest !== null || backgroundWorkNeedsUserAction(tasks)) {
+    const questionAtMs = latestMillis([
+      thread.pendingRuntimeRequest === null
+        ? null
+        : DateTime.toEpochMillis(thread.pendingRuntimeRequest.createdAt),
+      ...tasks.map((task) =>
+        task.needsUserAction === true && task.needsUserActionAt !== undefined
+          ? Date.parse(task.needsUserActionAt)
+          : null,
+      ),
+    ]);
+    if (snoozedAtMs === null || questionAtMs === null || questionAtMs > snoozedAtMs) return false;
   }
   const completedAtMs = toMillis(thread.latestRunCompletedAt);
   const wokeOnError =
@@ -275,6 +287,7 @@ function untilDoneSnoozeHolds(
   >,
 ): boolean {
   if (thread.pendingRuntimeRequest !== null) return false;
+  if (backgroundWorkNeedsUserAction(thread.pendingBackgroundTasks ?? [])) return false;
   if ((thread.pendingGuestMessageCount ?? 0) > 0) return false;
   return snoozeUntilDoneWorkContinues({
     snoozedUntilRunId: thread.snoozedUntilRunId,

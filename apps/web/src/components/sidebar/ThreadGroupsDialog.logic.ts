@@ -1,4 +1,4 @@
-import type { ThreadGroup } from "@t3tools/contracts";
+import type { CustomThreadGroup } from "@t3tools/contracts";
 import { pinOrderKeyBetween } from "@t3tools/client-runtime/state/thread-sort";
 import { threadGroupSections } from "@t3tools/shared/threadGroups";
 
@@ -7,10 +7,10 @@ import { threadGroupSections } from "@t3tools/shared/threadGroups";
  * sits between the neighbors on that side. Only the moved entry is written,
  * preserving unrelated offline edits. */
 export function planThreadGroupMove(
-  groups: readonly ThreadGroup[],
+  groups: readonly CustomThreadGroup[],
   index: number,
   delta: number,
-): ThreadGroup | null {
+): CustomThreadGroup | null {
   const sections = threadGroupSections(groups);
   const group = sections[index];
   if (!group || index + delta < 0 || index + delta >= sections.length) return null;
@@ -35,7 +35,7 @@ export function planThreadGroupMove(
 }
 
 /** New groups always start at the bottom of the below-Active side. */
-export function newThreadGroupOrderKey(groups: readonly ThreadGroup[]): string {
+export function newThreadGroupOrderKey(groups: readonly CustomThreadGroup[]): string {
   const last = groups.filter((group) => group.aboveActive !== true).at(-1);
   return pinOrderKeyBetween(last?.orderKey ?? null, null) ?? "n";
 }
