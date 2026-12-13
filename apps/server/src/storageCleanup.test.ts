@@ -2526,6 +2526,31 @@ describe("deleted thread worktrees", () => {
       }).pipe(Effect.provide(cleanupTestLayer)),
   );
 
+  it.effect("confirms a task folder whose approved teardown removed every checkout", () =>
+    Effect.gen(function* () {
+      const fixture = yield* cleanupFixture();
+      const input = prepareConfirmedRemoval(fixture);
+      fixture.setTaskFolders({
+        find: () =>
+          Effect.succeed({
+            root: fixture.worktree,
+            projectId: ProjectId.make("project-1"),
+            projectRoot: fixture.repo,
+            anchor: fixture.repo,
+            projectPath: fixture.worktree,
+            projectIsWorktree: true,
+            repositories: [],
+          }),
+        remove: () =>
+          fixture.fs
+            .remove(fixture.worktree, { recursive: true })
+            .pipe(Effect.as({ removed: [], kept: [] }), Effect.orDie),
+      });
+      yield* fixture.service.removeDeletedThreadWorktree(input);
+      expect(yield* fixture.fs.exists(fixture.worktree)).toBe(false);
+    }).pipe(Effect.provide(cleanupTestLayer)),
+  );
+
   it.effect(
     "refuses a confirmed deletion while a queue, session or workspace claim protects it",
     () =>

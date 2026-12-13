@@ -2317,6 +2317,19 @@ const make = Effect.gen(function* () {
                 if (adminDir !== undefined)
                   yield* noteLeftover(adminDir, { ...entry, path: keptCheckout.path });
               }
+              // An approved teardown can remove every checkout itself, leaving nothing to report.
+              if (
+                result.removed.length === 0 &&
+                result.kept.length === 0 &&
+                !(yield* fs.exists(taskFolder.root).pipe(Effect.orElseSucceed(() => true)))
+              )
+                entries.push({
+                  ...entry,
+                  path: worktreePath,
+                  outcome: "removed",
+                  reason: sentence(removalReason),
+                  bytes: null,
+                });
               if (result.kept.length > 0 && deleted && settings.worktreeOnDelete)
                 kept.push(worktreePath);
               yield* gitManager.invalidateStatus(project.workspaceRoot);
