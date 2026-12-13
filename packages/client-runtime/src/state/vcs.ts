@@ -566,6 +566,13 @@ export function createVcsEnvironmentAtoms<R, E>(
       concurrency: vcsCommandConcurrency,
       onSettled: invalidateRefs,
     }),
+    removeDeletedThreadWorktree: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:vcs:remove-deleted-thread-worktree",
+      tag: WS_METHODS.vcsRemoveDeletedThreadWorktree,
+      scheduler: vcsCommandScheduler,
+      concurrency: vcsCommandConcurrency,
+      onSettled: invalidateRefs,
+    }),
     createRef: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:vcs:create-ref",
       tag: WS_METHODS.vcsCreateRef,

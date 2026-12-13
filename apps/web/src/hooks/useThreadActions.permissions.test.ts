@@ -1,6 +1,7 @@
 import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
+  DeletedThreadWorktreeError,
   EnvironmentId,
   ProjectId,
   ThreadId,
@@ -56,6 +57,8 @@ const state = vi.hoisted(() => ({
   localEffects: [] as string[],
   confirm: vi.fn<(message: string) => Promise<boolean>>(),
   toasts: [] as string[],
+  toastDescriptions: [] as string[],
+  removalRefusal: null as string | null,
   afterRequest: undefined as ((action: string) => void) | undefined,
   onArchivedSnapshotRead: undefined as (() => void) | undefined,
   archivedSnapshotFails: false,
@@ -84,14 +87,21 @@ vi.mock("../state/session", () => ({
 }));
 vi.mock("../state/use-atom-command", () => ({
   useAtomCommand:
-    (action: string) =>
+    (command: string | { action: string }) =>
     async (request: { environmentId: string; input: { threadId?: string } }) => {
+      const action = typeof command === "string" ? command : command.action;
       state.requests.push({ action, ...request });
       const scope =
-        action === "removeWorktree" ? AuthSourceControlWriteScope : AuthOrchestrationOperateScope;
+        action === "removeDeletedThreadWorktree"
+          ? AuthSourceControlWriteScope
+          : AuthOrchestrationOperateScope;
       if (!state.scopes.get(request.environmentId)?.has(scope)) {
         return AsyncResult.failure(Cause.fail(new Error("Server denied the request")));
       }
+      if (action === "removeDeletedThreadWorktree" && state.removalRefusal)
+        return AsyncResult.failure(
+          Cause.fail(new DeletedThreadWorktreeError({ reason: state.removalRefusal })),
+        );
       state.afterRequest?.(action);
       return AsyncResult.success(undefined);
     },
@@ -154,9 +164,19 @@ vi.mock("../state/threads", () => ({
     ].map((action) => [action, action]),
   ),
 }));
-vi.mock("../state/vcs", () => ({
-  vcsEnvironment: { removeWorktree: "removeWorktree", refreshStatus: "refreshStatus" },
-}));
+vi.mock("../state/vcs", async () => {
+  const { Atom } = await import("effect/reactivity");
+  return {
+    vcsEnvironment: {
+      removeDeletedThreadWorktree: {
+        action: "removeDeletedThreadWorktree",
+        permissionAtom: (id: string) =>
+          Atom.make(state.scopes.get(id)?.has(AuthSourceControlWriteScope) === true),
+      },
+      refreshStatus: "refreshStatus",
+    },
+  };
+});
 vi.mock("../state/entities", () => ({
   readEnvironmentServerConfigLoaded: () => true,
   readThreadShell: (ref: ScopedThreadRef) =>
@@ -223,7 +243,8 @@ vi.mock("../threadRoutes", () => ({
 vi.mock("../components/ui/toast", () => ({
   stackedThreadToast: (toast: unknown) => toast,
   toastManager: {
-    add: (toast: { title?: string }) => {
+    add: (toast: { title?: string; description?: string }) => {
+      if (toast.description) state.toastDescriptions.push(toast.description);
       if (toast.title) state.toasts.push(toast.title);
     },
   },
@@ -361,6 +382,8 @@ beforeEach(() => {
   state.localEffects = [];
   state.confirm.mockReset().mockResolvedValue(true);
   state.toasts = [];
+  state.toastDescriptions = [];
+  state.removalRefusal = null;
   state.afterRequest = undefined;
   state.onArchivedSnapshotRead = undefined;
   state.archivedSnapshotFails = false;
@@ -509,7 +532,7 @@ describe("thread action permissions", () => {
     expect(state.requests.map((request) => request.action)).toEqual([
       ...(source === "live" ? ["stopSession"] : []),
       "delete",
-      ...(expected === "removed" ? ["removeWorktree", "refreshStatus"] : []),
+      ...(expected === "removed" ? ["removeDeletedThreadWorktree", "refreshStatus"] : []),
     ]);
   }
 
@@ -560,6 +583,25 @@ describe("thread action permissions", () => {
     await expectWorktreeDelete("kept");
   });
 
+  it("reports the server refusal without failing the thread deletion or retrying with force", async () => {
+    seedWorktreeThread();
+    state.removalRefusal = "Worktree is busy";
+    using _log = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect((await useThreadActions().deleteThread(target))._tag).toBe("Success");
+    expect(state.requests.map(({ action }) => action)).toEqual([
+      "stopSession",
+      "delete",
+      "removeDeletedThreadWorktree",
+    ]);
+    expect(state.requests.at(-1)).toEqual({
+      action: "removeDeletedThreadWorktree",
+      environmentId: secondary,
+      input: { cwd: "/project", path: "/worktrees/thread", threadId: target.threadId },
+    });
+    expect(state.toasts).toContain("Failed to delete worktree");
+    expect(state.toastDescriptions).toContainEqual(expect.stringContaining(state.removalRefusal));
+  });
+
   it("offers to delete an exclusive worktree when deleting an archived thread", async () => {
     state.threads = [];
     state.scopes
@@ -579,7 +621,7 @@ describe("thread action permissions", () => {
     );
     expect(state.requests.map((request) => request.action)).toEqual([
       "delete",
-      "removeWorktree",
+      "removeDeletedThreadWorktree",
       "refreshStatus",
     ]);
   });
@@ -615,21 +657,13 @@ describe("thread action permissions", () => {
     await expectWorktreeDelete("kept", "archived");
     state.archivedSnapshotFails = false;
 
-    // Without shellThreadFamilies, a thread unarchived while the post-delete archived snapshot
-    // is in flight still keeps the worktree.
-    state.requests = [];
-    let archiveReads = 0;
+    // A thread unarchived during the preflight read suppresses the offer.
     state.onArchivedSnapshotRead = () => {
-      archiveReads += 1;
-      if (archiveReads === 2) {
-        state.threads = [
-          archivedShell(ThreadId.make("unarchived-occupant"), "/worktrees/archived-shared"),
-        ];
-      }
+      state.threads = [
+        archivedShell(ThreadId.make("unarchived-occupant"), "/worktrees/archived-shared"),
+      ];
     };
-    expect((await useThreadActions().deleteThread(target))._tag).toBe("Success");
-    expect(state.confirm).toHaveBeenCalledOnce();
-    expect(state.requests.map((request) => request.action)).toEqual(["delete"]);
+    await expectWorktreeDelete("kept", "archived");
     state.onArchivedSnapshotRead = undefined;
     state.threads = [];
 

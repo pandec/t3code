@@ -38,7 +38,7 @@ import * as ThreadManagement from "./orchestration-v2/ThreadManagementService.ts
 import * as TerminalManager from "./terminal/Manager.ts";
 import { CodexProviderCapabilitiesV2 } from "./orchestration-v2/Adapters/CodexAdapterV2.ts";
 import { ServerActivation } from "./serverActivation.ts";
-import { withTurnStartLease } from "./workspace/workspaceLease.ts";
+import { reserveWorkspace, withTurnStartLease } from "./workspace/workspaceLease.ts";
 import {
   CheckpointScopeId,
   CommandId,
@@ -596,7 +596,12 @@ const cleanupFixture = (
               : { threads, archivedThreads: [] };
           }),
         getThreadRecords: (threadId: ThreadId) =>
-          Effect.sync(() => ({ runs: runsByThread.get(threadId) ?? [] })),
+          Effect.sync(() => ({
+            thread: [...threads, ...archivedThreads, ...deletedThreads].find(
+              (entry) => entry.id === threadId,
+            ),
+            runs: runsByThread.get(threadId) ?? [],
+          })),
         getThreadWorktreePaths: (input?: { includeArchived?: boolean }) =>
           Effect.sync(() =>
             [...threads, ...(input?.includeArchived === true ? archivedThreads : [])].flatMap(
@@ -2472,6 +2477,138 @@ describe("deleted thread worktrees", () => {
       },
       ...overrides,
     });
+
+  const prepareConfirmedRemoval = (fixture: Effect.Success<ReturnType<typeof cleanupFixture>>) => {
+    fixture.disable();
+    fixture.setThreads([]);
+    const owner = parent(fixture.worktree);
+    fixture.setDeletedThreads([owner]);
+    return {
+      threadId: owner.id,
+      cwd: fixture.repo,
+      path: fixture.worktree,
+      projectCommands: "permitted" as const,
+    };
+  };
+
+  it.effect(
+    "removes only the confirmed deleted thread's worktree under the local file policy",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* cleanupFixture();
+        const input = prepareConfirmedRemoval(fixture);
+        const { fs, worktree, service, repo, command } = fixture;
+        const other = `${fixture.config.worktreesDir}/other`;
+        yield* command(repo, ["worktree", "add", "-b", "other", other]);
+        fixture.setDeletedThreads([
+          parent(worktree),
+          shell({
+            id: ThreadId.make("other"),
+            branch: "other",
+            worktreePath: other,
+            deletedAt: at(-DAY_MS),
+          }),
+        ]);
+        const refused = yield* Effect.flip(
+          service.removeDeletedThreadWorktree({ ...input, path: other }),
+        );
+        expect(refused.reason).toContain("confirmed worktree");
+        yield* fs.writeFileString(`${worktree}/untracked.txt`, "notes");
+        expect((yield* Effect.flip(service.removeDeletedThreadWorktree(input))).reason).toContain(
+          "uncommitted changes",
+        );
+        expect(yield* fs.exists(worktree)).toBe(true);
+        fixture.setPolicy("tracked-changes");
+        yield* service.removeDeletedThreadWorktree(input);
+        expect(yield* fs.exists(worktree)).toBe(false);
+        expect(yield* fs.exists(other)).toBe(true);
+        expect(yield* service.latestReport).toBeNull();
+      }).pipe(Effect.provide(cleanupTestLayer)),
+  );
+
+  it.effect("confirms a task folder whose approved teardown removed every checkout", () =>
+    Effect.gen(function* () {
+      const fixture = yield* cleanupFixture();
+      const input = prepareConfirmedRemoval(fixture);
+      fixture.setTaskFolders({
+        find: () =>
+          Effect.succeed({
+            root: fixture.worktree,
+            projectId: ProjectId.make("project-1"),
+            projectRoot: fixture.repo,
+            anchor: fixture.repo,
+            projectPath: fixture.worktree,
+            projectIsWorktree: true,
+            repositories: [],
+          }),
+        remove: () =>
+          fixture.fs
+            .remove(fixture.worktree, { recursive: true })
+            .pipe(Effect.as({ removed: [], kept: [] }), Effect.orDie),
+      });
+      yield* fixture.service.removeDeletedThreadWorktree(input);
+      expect(yield* fixture.fs.exists(fixture.worktree)).toBe(false);
+    }).pipe(Effect.provide(cleanupTestLayer)),
+  );
+
+  it.effect(
+    "refuses a confirmed deletion while a queue, session or workspace claim protects it",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* cleanupFixture();
+        const input = prepareConfirmedRemoval(fixture);
+        const refused = Effect.flip(fixture.service.removeDeletedThreadWorktree(input));
+        const owner = parent(fixture.worktree);
+        fixture.setDeletedThreads([
+          {
+            ...owner,
+            archiveRequest: {
+              requestId: CommandId.make("archive"),
+              runId: null,
+              worktreePath: fixture.worktree,
+              removeWorktree: true,
+              requestedAt: "2026-06-10T11:00:00.000Z",
+              status: "pending",
+            },
+          },
+        ]);
+        expect((yield* refused).reason).toContain("pending archive");
+        fixture.setDeletedThreads([owner]);
+        fixture.setRuns([{ status: "interrupted" }, { status: "queued" }]);
+        expect((yield* refused).reason).toContain("pending work");
+        fixture.setRuns([]);
+        fixture.setOutboxStatus("running");
+        expect((yield* refused).reason).toContain("deletion is still pending");
+        fixture.setOutboxStatus(null);
+        fixture.setOpenSessionCwd(fixture.worktree);
+        expect((yield* refused).reason).toContain("session");
+        fixture.setOpenSessionCwd(null);
+        expect(yield* reserveWorkspace(fixture.worktree, "claim")).toBe(true);
+        expect((yield* refused).reason).toBe("Worktree is busy");
+        expect(yield* fixture.fs.exists(fixture.worktree)).toBe(true);
+      }).pipe(Effect.provide(cleanupTestLayer)),
+  );
+
+  it.effect(
+    "keeps a confirmed worktree when an archived thread joins through an alias during measurement",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* pausedMeasurementFixture();
+        const input = prepareConfirmedRemoval(fixture);
+        const alias = `${yield* fixture.fs.makeTempDirectoryScoped()}/alias`;
+        yield* fixture.fs.symlink(fixture.worktree, alias);
+        const removal = yield* Effect.flip(fixture.service.removeDeletedThreadWorktree(input)).pipe(
+          Effect.forkChild,
+        );
+        yield* Deferred.await(fixture.measuring);
+        fixture.setArchivedThreads([
+          subagent(parent(fixture.worktree), { archivedAt: at(-DAY_MS), worktreePath: alias }),
+        ]);
+        yield* Deferred.succeed(fixture.resume, undefined);
+        expect((yield* Fiber.join(removal)).reason).toContain("came into use");
+        expect(yield* fixture.fs.exists(fixture.worktree)).toBe(true);
+      }).pipe(Effect.provide(cleanupTestLayer)),
+  );
 
   it.effect.each(["no subagents", "native subagent", "a live thread in a subdirectory"] as const)(
     "cleans up a deleted thread's worktree with %s",

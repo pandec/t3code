@@ -29,7 +29,6 @@ import {
   EnvironmentId,
   type ScopedThreadRef,
   ThreadId,
-  sessionGrantsScope,
 } from "@t3tools/contracts";
 import { resolveWorktreeCleanup } from "@t3tools/shared/projectSettings";
 import * as Cause from "effect/Cause";
@@ -501,7 +500,7 @@ export function useThreadActions() {
     reportFailure: false,
   });
   const stopThreadSession = useOrchestrationCommand(threadEnvironment.stopSession);
-  const removeWorktree = useAtomCommand(vcsEnvironment.removeWorktree, {
+  const removeDeletedThreadWorktree = useAtomCommand(vcsEnvironment.removeDeletedThreadWorktree, {
     reportFailure: false,
   });
   const loadSessionState = useAtomQueryRunner(environmentSession.sessionStateAtom, {
@@ -817,9 +816,7 @@ export function useThreadActions() {
           ? []
           : [shell];
       });
-    const findOrphanedWorktreePath = async (
-      candidates: ReadonlyArray<Pick<typeof thread, "id" | "worktreePath">>,
-    ) => {
+    const findOrphanedWorktreePath = async () => {
       const liveProjects = readProjects().filter(
         (project) => project.environmentId === threadRef.environmentId,
       );
@@ -827,7 +824,7 @@ export function useThreadActions() {
         archivedThread !== null ? readArchivedProjects(threadRef.environmentId) : [];
       const knownProjects = [...liveProjects, ...archivedProjects];
       const worktreePath = getOrphanedWorktreePathForThread(
-        candidates,
+        survivingThreads,
         threadRef.threadId,
         knownProjects,
       );
@@ -867,12 +864,12 @@ export function useThreadActions() {
         (project) => project.environmentId === threadRef.environmentId,
       );
       return getOrphanedWorktreePathForThread(
-        [...candidates, ...readSurvivingLiveThreads(), ...survivingFreshArchived],
+        [...survivingThreads, ...readSurvivingLiveThreads(), ...survivingFreshArchived],
         threadRef.threadId,
         [...knownProjects, ...currentLiveProjects, ...freshArchived.value.projects],
       );
     };
-    const orphanedWorktreePath = await findOrphanedWorktreePath(survivingThreads);
+    const orphanedWorktreePath = await findOrphanedWorktreePath();
     const displayWorktreePath = orphanedWorktreePath
       ? formatWorktreePathForDisplay(orphanedWorktreePath)
       : null;
@@ -889,7 +886,9 @@ export function useThreadActions() {
       if (permissionFailure) return permissionFailure;
       canDeleteWorktree =
         sessionResult._tag === "Success" &&
-        sessionGrantsScope(sessionResult.value, AuthSourceControlWriteScope);
+        appAtomRegistry.get(
+          vcsEnvironment.removeDeletedThreadWorktree.permissionAtom(threadRef.environmentId),
+        );
     }
     let shouldDeleteWorktree = false;
     const environmentSettings = environmentConfig?.settings;
@@ -997,30 +996,15 @@ export function useThreadActions() {
     if (!shouldDeleteWorktree || !orphanedWorktreePath || !threadProject) {
       return deleteResult;
     }
-    // Another thread may have joined the worktree while the confirmation was open.
-    const survivingLiveThreads = readSurvivingLiveThreads();
-    const survivingArchivedThreads =
-      archivedThread !== null
-        ? readArchivedThreadShells(threadRef.environmentId).filter(
-            (shell) => shell.id !== threadRef.threadId && !removedIds.has(shell.id),
-          )
-        : [];
-    const stillOrphaned = await findOrphanedWorktreePath([
-      { id: threadRef.threadId, worktreePath: orphanedWorktreePath },
-      ...survivingLiveThreads,
-      ...survivingArchivedThreads,
-    ]);
-    if (stillOrphaned === null) {
-      return deleteResult;
-    }
-
-    const removeResult = readEnvironmentScope(threadRef.environmentId, AuthSourceControlWriteScope)
-      ? await removeWorktree({
+    const removeResult = appAtomRegistry.get(
+      vcsEnvironment.removeDeletedThreadWorktree.permissionAtom(threadRef.environmentId),
+    )
+      ? await removeDeletedThreadWorktree({
           environmentId: threadRef.environmentId,
           input: {
             cwd: threadProject.workspaceRoot,
             path: orphanedWorktreePath,
-            force: true,
+            threadId: threadRef.threadId,
           },
         })
       : AsyncResult.failure(
