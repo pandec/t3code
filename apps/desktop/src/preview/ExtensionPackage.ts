@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- CRX3 proofs carry DER ECDSA signatures that WebCrypto cannot verify, and zip entries need raw inflate.
+// oxlint-disable effecttsgo/node-builtin-import -- CRX3 proofs carry DER ECDSA signatures that WebCrypto cannot verify, and zip entries need raw inflate.
 import * as NodeCrypto from "node:crypto";
 import * as NodeZlib from "node:zlib";
 

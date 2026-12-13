@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - verifies cleanup of real temporary log files.
+// oxlint-disable effecttsgo/node-builtin-import -- verifies cleanup of real temporary log files.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

@@ -4,7 +4,7 @@ No watchpoint covers this area; the sync owner applies it while resolving confli
 
 ## Panes, palette, links
 
-- Gate new pane-local keyboard handlers with `isThreadPaneActive`, and route thread navigation through `openThreadInActivePane`/`useThreadLinkClick`. Palette and thread actions, new upstream ones included, target the active pane's thread (`currentThreadRef`), not the routed one.
+- Desktop pop-outs are upstream's full single-thread workspace with their own router and key scope; the fork's split-pane gate (`isThreadPaneActive`) applies only in the main window, and pop-out listeners bind to the owner window. Gate new pane-local keyboard handlers with `isThreadPaneActive`, and route thread navigation through `openThreadInActivePane`/`useThreadLinkClick`. Palette and thread actions, new upstream ones included, target the active pane's thread (`currentThreadRef`), not the routed one.
 - Desktop app links (`t3code*://new|threads`) accept only the running build's scheme (`DesktopClerk.openAppLink`); `pair` links stay scheme-agnostic.
 - The fork keeps its palette submenus, accents, actions and row spacing over upstream's palette; current-thread rows come from upstream's `CommandPaletteThreadActions`.
 - Linear links in web messages (linear.app URLs, bare team keys) open the fork Linear panel; upstream's issue tracker owns every other issue link.
@@ -24,7 +24,7 @@ No watchpoint covers this area; the sync owner applies it while resolving confli
 
 ## Mobile
 
-- The mobile list runs on upstream's partition, shelves and search, plus the fork lineage filter, pinned shelf, until-done order and Monitoring. Upstream project folders own Active when on, custom groups otherwise.
+- The mobile list runs on upstream's partition, shelves and search, plus the fork lineage filter, pinned shelf, until-done order and Monitoring. Upstream project folders own Active when on. Otherwise the machine's group system groups Active (BD groups with `threadGroupsEnabled` off, upstream groups with it on, which also group the other shelves).
 - Fork row-menu items ride upstream's `layoutThreadListV2RowMenuActions`, with the archive toggle and Delete in every branch.
 - Existing-thread drafts carry no model (staged settings), so upstream's draft-model reconciliation stays inert: drop its tests that need a pick on an existing-thread draft.
 - Mobile Settings is a workspace tab: open pages with `openSettings(navigation, page)`; typecheck does not catch stale `SettingsSheet` routes.
@@ -34,7 +34,7 @@ No watchpoint covers this area; the sync owner applies it while resolving confli
 
 - Fork message listening owns the `messageSpeech` HttpApi group, so upstream owns `voice`.
 - Fork speech scripts and summaries go through `TextGeneration`'s `generate(...)` router.
-- `useEnvironmentSpeechInput` pauses listening while recording (`setListeningRecordingActive`), and split-mounted composers bind the chord with `targetRef`.
+- Voice input pauses listening while recording (`setListeningRecordingActive` in web `voiceInputSession.ts` and RN `VoiceInputProvider.tsx`), and split-mounted composers bind the chord with `targetRef`.
 - Upstream's Read aloud and fork Message listening coexist on assistant rows but share one speech setup: listening and voice replies synthesize through `CloudSpeech`/`LocalSpeechSynthesis` (`voice/RecordingSpeech.ts`) with the keys in `cloudSpeechCredentials`. Clients send their `readAloud` choice with each listening request (`readAloudRecordingVoice`); the server keeps the last one in `voice.speech` for voice replies.
 - Fork OpenRouter style instructions ride upstream's speech path: `instructions` on `ReadAloudSettings` and `SpeechSynthesisRequest`, applied in `CloudSpeech`'s OpenRouter request (`openRouterStyle`). Recordings also pass `CloudSpeech.stream` a longer `stallTimeout` than Read aloud's 30 seconds. `LocalSpeechSynthesis.installChanges` (published by `download`, `link`, `remove`) refreshes listening availability in `ws.ts`. Keep them when upstream edits that request or the Read aloud settings UI (web `ReadAloudSettingsSection`, mobile `ReadAloudSection`).
 

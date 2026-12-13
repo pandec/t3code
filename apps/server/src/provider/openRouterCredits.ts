@@ -62,12 +62,11 @@ export function resetOpenRouterCreditsCacheForTest(): void {
   creditsFailure = null;
 }
 
-class CreditsFetchError {
-  readonly reason: string;
-  constructor(reason: string) {
-    this.reason = reason;
-  }
-}
+class CreditsFetchError extends Schema.TaggedError<CreditsFetchError>()("CreditsFetchError", {
+  reason: Schema.String,
+  cause: Schema.optional(Schema.Defect()),
+}) {}
+const isCreditsFetchError = Schema.is(CreditsFetchError);
 
 const fetchSnapshot: (
   apiKey: string,
@@ -82,22 +81,25 @@ const fetchSnapshot: (
       ),
     );
     if (response.status === 401 || response.status === 403) {
-      return yield* Effect.fail(
-        new CreditsFetchError(
+      return yield* new CreditsFetchError({
+        reason:
           "OpenRouter rejected the key. The credits endpoint needs a management key " +
-            "(openrouter.ai/settings/management-keys), not a regular inference key.",
-        ),
-      );
+          "(openrouter.ai/settings/management-keys), not a regular inference key.",
+      });
     }
     if (response.status < 200 || response.status >= 300) {
-      return yield* Effect.fail(
-        new CreditsFetchError(`OpenRouter answered with status ${response.status}.`),
-      );
+      return yield* new CreditsFetchError({
+        reason: `OpenRouter answered with status ${response.status}.`,
+      });
     }
     const body = yield* response.text.pipe(
       Effect.flatMap(decodeCreditsBody),
       Effect.mapError(
-        () => new CreditsFetchError("OpenRouter answered with an unexpected payload."),
+        (cause) =>
+          new CreditsFetchError({
+            reason: "OpenRouter answered with an unexpected payload.",
+            cause,
+          }),
       ),
     );
     const observedAt = yield* Clock.currentTimeMillis;
@@ -110,15 +112,16 @@ const fetchSnapshot: (
   Effect.timeout(REQUEST_TIMEOUT),
   Effect.catchCause((cause) => {
     const squashed = Cause.squash(cause);
-    if (squashed instanceof CreditsFetchError) {
+    if (isCreditsFetchError(squashed)) {
       return Effect.fail(squashed);
     }
     return Effect.fail(
-      new CreditsFetchError(
-        Cause.isTimeoutError(squashed)
+      new CreditsFetchError({
+        reason: Cause.isTimeoutError(squashed)
           ? "The OpenRouter request timed out."
           : "Could not reach OpenRouter.",
-      ),
+        cause,
+      }),
     );
   }),
 );

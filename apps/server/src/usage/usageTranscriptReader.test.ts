@@ -1,5 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - reader fixtures use raw node:fs
-// so resume, append, truncation, and malformed-tail behavior stay byte-exact.
+// oxlint-disable effecttsgo/node-builtin-import -- Byte-exact fixtures for resume, append, truncation, and malformed tails.
 import { afterEach, assert, beforeEach, describe, expect, it } from "@effect/vitest";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";

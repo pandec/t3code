@@ -28,7 +28,6 @@ import {
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   type EnvironmentId,
 } from "@t3tools/contracts";
-import { buildTemporaryWorktreeBranchName } from "@t3tools/shared/git";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
   customThreadGroupsActive,
@@ -53,7 +52,6 @@ import { scopedThreadKey } from "../lib/scopedEntities";
 import { buildProjectThreadStartTurnInput } from "../lib/projectThreadStartTurn";
 import { serializeComposerMessageForServer, uploadedComposerContext } from "../lib/composerContext";
 import { prepareTurnAttachments } from "../lib/attachmentUpload";
-import { randomHex } from "../lib/uuid";
 import {
   describeUnavailableModelSelection,
   isModelSelectionUnavailable,
@@ -1317,7 +1315,6 @@ export function createThreadOutboxDelivery(): {
         ...(workspace.repositories === undefined
           ? {}
           : { worktreeRepositories: workspace.repositories }),
-        worktreeBranchName: buildTemporaryWorktreeBranchName(randomHex),
         customGroupId: customThreadGroupsActive(currentConfig.settings)
           ? defaultThreadGroupId(
               resolveProjectSettings(currentConfig.settings, creation.projectId).settings,

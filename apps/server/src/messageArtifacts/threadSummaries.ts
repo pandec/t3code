@@ -33,7 +33,7 @@ export const resolveSummaryProvenance = Effect.fn("resolveSummaryProvenance")(fu
     source.runModelSelection ?? storedModelSelectionJson ?? source.threadModelSelection;
   if (provenanceJson === null) return null;
   const modelSelection = yield* decodeModelSelection(provenanceJson);
-  // @effect-diagnostics-next-line preferSchemaOverJson:off globalJsonInEffect:off
+  // oxlint-disable-next-line effecttsgo/global-json-in-effect -- preserve the stored model selection serialization for hashing
   const modelSelectionJson = JSON.stringify(modelSelection);
   return {
     modelSelection,

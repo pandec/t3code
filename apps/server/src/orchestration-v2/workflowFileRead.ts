@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- the contained read needs an O_NONBLOCK file handle and lstat/realpath identity checks
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
@@ -47,8 +47,10 @@ export const readContainedWorkflowFile = Effect.fn("orchestration.readContainedW
       input.roots !== undefined && input.roots.length > 0
         ? input.roots
         : [workflowFilesRoot(home, input.configDir)];
-    const roots = yield* Effect.promise(() =>
-      Promise.all(rootCandidates.map((candidate) => NodeFSP.realpath(candidate).catch(() => null))),
+    const roots = yield* Effect.forEach(
+      rootCandidates,
+      (candidate) => Effect.promise(() => NodeFSP.realpath(candidate).catch(() => null)),
+      { concurrency: 4 },
     ).pipe(Effect.map((resolved) => resolved.filter((root): root is string => root !== null)));
     if (roots.length === 0) {
       return yield* new OrchestrationWorkflowFileError({

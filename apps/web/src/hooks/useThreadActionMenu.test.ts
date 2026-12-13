@@ -51,6 +51,10 @@ vi.mock("react", () => ({
 vi.mock("../components/thread-split/threadPaneContext", () => ({
   useThreadPaneId: () => "primary",
 }));
+vi.mock("../components/thread-split/threadSplitStore", () => ({
+  isThreadPaneActive: () => true,
+}));
+vi.mock("../threadPopoutActions", () => ({ popOutThread: vi.fn() }));
 vi.mock("@tanstack/react-router", () => ({
   useRouter: () => ({ navigate: async () => recordEffect("project-settings") }),
 }));

@@ -5,3 +5,4 @@
 - Custom Claude models expose the fork's gateway effort ladder, not declared effort descriptors (`isCustomClaudeCatalogModel`); adapt upstream tests that expect the declared ones. Upstream's explicit thinking pass-through also covers custom models.
 - The fork's `contextMeter` window outranks upstream's `claudeContextWindow` closure, whose reported-window lookup compiles against the instance `modelCatalog`. Upstream's result-time re-emit (`resultsReportingNewContextWindow`) stays dropped.
 - Turns compile from upstream's downloaded catalog (`input.modelCatalog`; the bundled `claudeModelCatalogForSettings` is only the fallback). Upstream's Ultracode toggle applies to native models only.
+- Upstream background compaction (Labs, off by default) and the fork's idle compaction coexist: idle `/compact` goes through upstream's compaction command, which applies a ready background copy instead of compacting twice.

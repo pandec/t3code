@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- the synchronous recipe hash uses SHA-256
 import * as NodeCrypto from "node:crypto";
 
 import {
@@ -20,7 +20,6 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
@@ -138,6 +137,7 @@ export class MessageSpeechError extends Schema.TaggedError<MessageSpeechError>()
   "MessageSpeechError",
   {
     reason: MessageSpeechFailureReason,
+    cause: Schema.optional(Schema.Defect()),
   },
 ) {}
 
@@ -310,7 +310,7 @@ export const make = Effect.gen(function* () {
     voice: RecordingVoice,
   ) {
     const settings = yield* serverSettings.getSettings.pipe(
-      Effect.mapError(() => new MessageSpeechError({ reason: "script_failed" })),
+      Effect.mapError((cause) => new MessageSpeechError({ reason: "script_failed", cause })),
     );
     if (!(yield* recordingSpeech.usable(voice))) {
       return yield* new MessageSpeechError({ reason: "unavailable" });
@@ -385,7 +385,7 @@ export const make = Effect.gen(function* () {
     yield* fileSystem.makeDirectory(serverConfig.attachmentsDir, { recursive: true }).pipe(
       Effect.andThen(fileSystem.writeFile(speechPath, synthesized.bytes)),
       Effect.mapError(storageError),
-      Effect.onExit((exit) => (Exit.isSuccess(exit) ? Effect.void : deleteSpeechFile(speechId))),
+      Effect.onError(() => deleteSpeechFile(speechId)),
     );
     const row: MessageSpeechRow = {
       messageId,

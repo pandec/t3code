@@ -153,7 +153,9 @@ function makeHarness(options: HarnessOptions = {}) {
             projections
               .getThreadRecords(threadId, fields)
               .pipe(
-                Effect.mapError(() => new Orchestrator.OrchestratorProjectionError({ threadId })),
+                Effect.mapError(
+                  (cause) => new Orchestrator.OrchestratorProjectionError({ threadId, cause }),
+                ),
               ),
         }),
         Layer.mock(ProjectService.ProjectService)({
@@ -169,9 +171,8 @@ function makeHarness(options: HarnessOptions = {}) {
           listInstances: Effect.sync(() => [current]),
         }),
         IdAllocator.layer,
-        NodeCrypto.layer,
         NodeServices.layer,
-      );
+      ).pipe(Layer.provideMerge(NodeCrypto.layer));
     }),
   );
 

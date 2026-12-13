@@ -3,7 +3,7 @@
  * Private fork: build this host's t3 server archive from the checkout into a local release folder
  * and switch the background service to it. Versions are `<version>-pandec.<YYYYMMDD>.<n>`.
  */
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off globalDate:off globalTimers:off
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console, effecttsgo/global-date, effecttsgo/global-timers -- The release CLI spawns builds and waits for the service switch with a deadline.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";

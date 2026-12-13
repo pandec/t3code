@@ -2,7 +2,7 @@
 
 ## Cleanup
 
-- Cleanup takes upstream's `branchChanged` unchanged, plus the fork's `pausedOperation` check on every branch. It keeps the fork's full rechecks (active+archived snapshot; every non-stopped stored session protects): restate upstream tests that count snapshot reads or use `isLive` in those terms instead of adopting upstream's lighter rechecks. Fork test projection mocks need `getThreadShell`.
+- Cleanup's single Git-state probe returns `paused` for upstream's rebase, merge/autostash and bisect states plus the fork's cherry-pick, revert and sequencer states, on every branch; keep the fork states when upstream edits that probe. It keeps the fork's full rechecks (active+archived snapshot; every non-stopped stored session protects): restate upstream tests that count snapshot reads or use `isLive` in those terms instead of adopting upstream's lighter rechecks. Fork test projection mocks need `getThreadShell`.
 - Parent→subagent families are removable through the canonical family recheck, including a deleted parent that owns its survivors' worktree. Unrelated sharers and `.sp-lab.json` worktrees always keep theirs.
 - Upstream's task-folder sharer count (`threadsElsewhereInFolder`, "shared by N threads" at check and recheck) runs before the fork's `storageCleanupWorktreeInUse` check, which still keeps the checkout for sessions, pending archives, moves and worktree switches.
 - Upstream's inherited parent settlement (`worktreeSettlementChain`) passes through `withoutHeldAncestors` at check and recheck.

@@ -22,7 +22,7 @@ Turn a verified fork-found bug into a merged upstream PR at `pingdotgg/t3code`. 
 2. **Dedupe.** Before implementing, delegate a search of upstream PRs and issues (open and closed, keywords plus file paths) to a luna agent. A match on the same fix ends the attempt; related items become links in the PR body. Note the result in the ledger.
 3. **Issue or PR.** File an issue (preview first) when it adds information upstream needs: a design decision, ambiguous expected behavior, a cross-client bug, or a fix likely over 100 LOC. A small self-evident bug goes straight to PR with the failure scenario in its body.
 4. **Implement** in a fresh worktree on `upstream/<slug>`. Smallest correct shape, following the worktree's own AGENTS.md (it is pure upstream). Include a focused regression test and prove it gates the fix: break the source once, watch it fail, restore.
-5. **Verify.** Focused tests for the changed behavior, targeted lint, then `vp check` and `vp run typecheck` in the worktree.
+5. **Verify.** Focused tests for the changed behavior, targeted lint, then `vp run check` in the worktree.
 6. **Preview PR.** Push the branch to origin, open a draft PR to `pandec:main` titled exactly as the upstream PR will be. Body: failure scenario, root cause, the fix, verification, related upstream links from step 2, screenshot placeholders, and the model/harness line upstream's AGENTS.md asks for. Then a review pass (opus plus sol-high), fixing findings.
 7. **Handoff.** The maintainer reviews each preview, pastes screenshots, and approves it for upstream, one at a time.
 8. **Upstream PR** from the maintainer's public fork of upstream, then close the preview. Record the open date in the ledger.

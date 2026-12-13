@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off globalDate:off globalTimers:off
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console, effecttsgo/global-date, effecttsgo/global-timers -- The update CLI timestamps runs, streams progress and manages child process deadlines.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
@@ -205,7 +205,7 @@ export interface TerminalOutput {
   readonly write: (value: string) => void;
 }
 
-// @effect-diagnostics-next-line extendsNativeError:off - CLI exit error carrying the process exit code.
+// oxlint-disable-next-line effecttsgo/extends-native-error -- CLI exit error carrying the process exit code.
 export class MachineUpdateError extends Error {
   readonly exitCode: 2 | 130;
 

@@ -2,6 +2,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useNavigate, useParams, type HistoryState } from "@tanstack/react-router";
 import type { MouseEvent } from "react";
 
+import { useOwnerWindow } from "../../lib/ownerWindow";
 import { buildThreadRouteParams, resolveThreadRouteRef } from "../../threadRoutes";
 import {
   openThreadInActivePane,
@@ -19,13 +20,14 @@ export interface ThreadOpenHash {
 /**
  * Open a thread from inside a pane (fork feature): it lands in the pane the
  * action came from, or focuses the pane already showing it, instead of always
- * replacing the primary route.
+ * replacing the primary route. A pop-out's router chooses the destination window first.
  */
 export function useOpenThreadInPane(): (
   targetRef: ScopedThreadRef,
   withHash?: ThreadOpenHash,
 ) => ThreadOpenResult {
   const navigate = useNavigate();
+  const view = useOwnerWindow();
   const paneId = useThreadPaneId();
   // The router's (primary) thread, not the pane's own.
   const { environmentId, threadId } = useParams({ strict: false });
@@ -43,6 +45,9 @@ export function useOpenThreadInPane(): (
             }
           : {}),
       });
+    if (view !== window) {
+      return { plan: { kind: "navigate-primary" }, completion: navigateWithHash(targetRef) };
+    }
     const result = openThreadInActivePane({
       targetRef,
       routeThreadRef,

@@ -14,7 +14,7 @@ import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import * as UsageLimitRecoveryWorker from "./UsageLimitRecoveryWorker.ts";
-import { limitRecoveryCommand } from "./UsageLimitRecoveryWorker.ts";
+import { limitRecoveryCommand } from "./usageLimitRecovery.ts";
 
 const failedAt = DateTime.makeUnsafe("2026-10-04T10:00:00.000Z");
 const resetAt = "2026-10-04T11:00:00.000Z";
@@ -46,13 +46,9 @@ const armed: ProjectionStore.ProjectionLimitRecoveryCandidate = {
 
 describe("limitRecoveryCommand (fork)", () => {
   it("resumes past a stored snooze marker without a wake time", () => {
-    expect(UsageLimitRecoveryWorker.limitRecoveryCommand(armed, true, resumeNowMs)?.type).toBe(
-      "message.dispatch",
-    );
+    expect(limitRecoveryCommand(armed, true, resumeNowMs)?.type).toBe("message.dispatch");
     const legacy = { ...armed, snoozedAt: DateTime.makeUnsafe("2026-10-04T10:30:00.000Z") };
-    expect(UsageLimitRecoveryWorker.limitRecoveryCommand(legacy, true, resumeNowMs)?.type).toBe(
-      "message.dispatch",
-    );
+    expect(limitRecoveryCommand(legacy, true, resumeNowMs)?.type).toBe("message.dispatch");
   });
 });
 

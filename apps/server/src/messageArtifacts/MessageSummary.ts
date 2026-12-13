@@ -65,6 +65,7 @@ export function withLowSummaryEffort(
 export class MessageSummaryError extends Schema.TaggedError<MessageSummaryError>()(
   "MessageSummaryError",
   {
+    cause: Schema.optional(Schema.Defect()),
     reason: Schema.Literals([
       "message_unavailable",
       "source_too_long",
@@ -160,7 +161,9 @@ export const make = Effect.gen(function* () {
           modelSelection: withLowSummaryEffort(modelSelection, instance.driverKind),
         });
       }),
-    ).pipe(Effect.mapError(() => new MessageSummaryError({ reason: "generation_failed" })));
+    ).pipe(
+      Effect.mapError((cause) => new MessageSummaryError({ reason: "generation_failed", cause })),
+    );
     const summary = generated.summary.trim();
     if (summary.length === 0 || summary.length > MESSAGE_SUMMARY_MAX_TEXT_CHARS) {
       return yield* new MessageSummaryError({ reason: "generation_failed" });

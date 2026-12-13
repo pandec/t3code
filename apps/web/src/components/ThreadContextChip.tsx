@@ -4,7 +4,9 @@ import { Link } from "@tanstack/react-router";
 import { MessagesSquareIcon } from "lucide-react";
 import { useGT } from "gt-react";
 
+import { useOwnerWindow } from "~/lib/ownerWindow";
 import { resolveThreadOpenRoute } from "~/lib/sideChatPane";
+import { textDirection } from "~/textDirection";
 import { useProject, useThreadShell } from "~/state/entities";
 import { orchestrationEnvironment } from "~/state/orchestration";
 import { useEnvironmentQuery } from "~/state/query";
@@ -38,6 +40,7 @@ export function ThreadContextChip(props: {
   const title = shell?.title?.trim() || metadata?.title.trim() || props.record.title;
   // Fork: in split view the thread opens in the pane the chip sits in.
   const openThreadInPane = useOpenThreadInPane();
+  const view = useOwnerWindow();
   return (
     <Tooltip>
       <TooltipTrigger
@@ -54,7 +57,9 @@ export function ThreadContextChip(props: {
                   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
                   event.preventDefault();
                   // A side chat opens as a tab beside its parent, not as its own page.
-                  void openThreadInPane(resolveThreadOpenRoute({ environmentId, threadId }, shell));
+                  void openThreadInPane(
+                    resolveThreadOpenRoute({ environmentId, threadId }, shell, view !== window),
+                  );
                 }}
                 draggable={false}
               />
@@ -68,7 +73,7 @@ export function ThreadContextChip(props: {
             ) : (
               <MessagesSquareIcon />
             )}
-            <ContextChipLabel>{title}</ContextChipLabel>
+            <ContextChipLabel dir={textDirection(title)}>{title}</ContextChipLabel>
           </ContextChip>
         }
       />

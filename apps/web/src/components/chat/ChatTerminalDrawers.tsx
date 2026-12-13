@@ -7,10 +7,12 @@ import {
 import { useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { useComposerDraftStore } from "../../composerDraftStore";
+import { useOwnerWindow } from "../../lib/ownerWindow";
 import type { TerminalContextSelection } from "../../lib/terminalContext";
 import { usePanelAnimationSettings, usePanelPresence } from "../../panelAnimations";
 import { useThreadRefs } from "../../state/entities";
 import { useTerminalUiStateStore } from "../../terminalUiStateStore";
+import { useThreadPopoutStore } from "../../threadPopoutStore";
 import {
   MAX_HIDDEN_MOUNTED_TERMINAL_THREADS,
   reconcileMountedTerminalThreadIds,
@@ -38,9 +40,9 @@ interface ChatTerminalDrawersProps {
 }
 
 /**
- * Keeps terminal drawers mounted for recently open threads, so switching back
- * to one finds its sessions as they were. Every thread's terminal and draft
- * state feeds the reconcile, so it subscribes here instead of in ChatView.
+ * Keeps terminal drawers mounted for recently open threads, so switching back to one finds its
+ * sessions as they were. A terminal has one view: a thread in its own window is mounted there
+ * only, so the main window drops its drawer and a pop-out keeps no drawer but its own.
  */
 export function ChatTerminalDrawers(props: ChatTerminalDrawersProps) {
   const { activeThreadKey, routeThreadKey } = props;
@@ -76,10 +78,17 @@ export function ChatTerminalDrawers(props: ChatTerminalDrawersProps) {
     panelAnimationDurationMs,
   );
   const [mountedTerminalThreadKeys, setMountedTerminalThreadKeys] = useState<string[]>([]);
+  const inMainWindow = useOwnerWindow() === window;
+  const poppedOutThreadKeys = useThreadPopoutStore(
+    useShallow((state) => state.popouts.map((popout) => popout.key)),
+  );
   const existingOpenTerminalThreadKeys = (() => {
+    if (!inMainWindow) return [];
     const existingThreadKeys = new Set<string>([...serverThreadKeys, ...draftThreadKeys]);
     return openTerminalThreadKeys.filter((nextThreadKey) => {
-      if (!existingThreadKeys.has(nextThreadKey)) return false;
+      if (!existingThreadKeys.has(nextThreadKey) || poppedOutThreadKeys.includes(nextThreadKey)) {
+        return false;
+      }
       // With the split open each terminal needs exactly one owner, or two
       // ChatViews would mount duplicate surfaces for every open terminal:
       // the secondary pane owns only its own thread's terminals and the

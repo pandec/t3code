@@ -1,12 +1,6 @@
 import { assert, it } from "@effect/vitest";
 
-import {
-  compareWithBaseline,
-  failureId,
-  parseBaseline,
-  parseTypecheckErrors,
-  parseVitestFailures,
-} from "./sync-test.ts";
+import { compareWithBaseline, failureId, parseBaseline, parseVitestFailures } from "./sync-test.ts";
 
 it("parses failing test IDs from vitest output, with project labels, colors and unhandled errors", () => {
   const output = [
@@ -67,16 +61,4 @@ it("splits failures into new, still-failing baselines and baselines to prune", (
     result.nowPassing.map((row) => row.id),
     ["apps/server/src/b.test.ts > gone"],
   );
-});
-
-it("collects every TypeScript error line", () => {
-  const output = [
-    "src/a.ts:3:7 - error TS2322: Type 'string' is not assignable to type 'number'.",
-    "  3 const x: number = 'a';",
-    "src/b.ts(1,1): error TS2589: Type instantiation is excessively deep.",
-  ].join("\n");
-  assert.deepStrictEqual(parseTypecheckErrors(output), [
-    "src/a.ts:3:7 - error TS2322: Type 'string' is not assignable to type 'number'.",
-    "src/b.ts(1,1): error TS2589: Type instantiation is excessively deep.",
-  ]);
 });

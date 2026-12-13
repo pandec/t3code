@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- The expected default home uses the host home directory and native path separators.
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 

@@ -239,14 +239,8 @@ export function isSnoozed(
   if (thread.snoozedUntil == null && thread.snoozedUntilRunId != null) {
     return untilDoneSnoozeHolds(thread);
   }
-  const snoozedUntilMs = toMillis(thread.snoozedUntil);
-  if (snoozedUntilMs === null || snoozedUntilMs <= nowMs) return false;
-  // Same as the client: a waiting guest message wakes the thread, and the snooze stays stored.
-  if ((thread.pendingGuestMessageCount ?? 0) > 0) return false;
+  if (!ProjectionStore.isSnoozed(thread, nowMs)) return false;
   const snoozedAtMs = toMillis(thread.snoozedAt);
-  if (thread.pendingRuntimeRequest !== null && thread.pendingRuntimeRequest.kind !== "user_input") {
-    return false;
-  }
   // Same as the client: only a question newer than the snooze wakes it, including a wait the
   // agent marked as needing the user, which has no card.
   const tasks = thread.pendingBackgroundTasks ?? [];
@@ -263,11 +257,7 @@ export function isSnoozed(
     ]);
     if (snoozedAtMs === null || questionAtMs === null || questionAtMs > snoozedAtMs) return false;
   }
-  const completedAtMs = toMillis(thread.latestRunCompletedAt);
-  const wokeOnError =
-    thread.status === "failed" &&
-    (snoozedAtMs === null || (completedAtMs !== null && completedAtMs > snoozedAtMs));
-  return !wokeOnError;
+  return true;
 }
 
 /**
@@ -447,9 +437,8 @@ export const make = Effect.gen(function* () {
     const automaticSettlementEnabled = autoSettlementConfigured(settings);
     const threads = yield* projections.getSettlementCandidates(threadId);
     if (threads.length === 0) return;
-    const projectShells = yield* projectStore.listShells();
+    let projectShells = threadId === undefined ? yield* projectStore.listShells() : [];
     const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
-    const projects = new Map(projectShells.map((project) => [project.id, project]));
     for (const [key, readAtMs] of quietOpenReadAt) {
       if (nowMs - readAtMs >= QUIET_SYNC_INTERVAL_MS) quietOpenReadAt.delete(key);
     }
@@ -555,6 +544,17 @@ export const make = Effect.gen(function* () {
           thread.linkedPullRequest != null ||
           thread.branchPullRequest != null,
       );
+    const [lookup] = lookupCandidates;
+    if (threadId !== undefined && lookup !== undefined) {
+      // The checkout belongs to the thread, but its pull request can belong to another project.
+      const reference = lookup.linkedPullRequest ?? lookup.branchPullRequest;
+      const projectIds = [lookup.projectId];
+      if (reference != null && reference.projectId !== lookup.projectId) {
+        projectIds.push(reference.projectId);
+      }
+      projectShells = yield* projectStore.listShells({ projectIds });
+    }
+    const projects = new Map(projectShells.map((project) => [project.id, project]));
     const lookupCwdByThreadId = new Map<string, string>();
     yield* Effect.forEach(
       lookupCandidates,

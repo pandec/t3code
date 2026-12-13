@@ -2,7 +2,7 @@
 // Private fork: preflight, gate and fixup helper for the sync-upstream skill. It never commits,
 // pushes or moves a branch. State lives in `<git common dir>/sync-upstream/`; watchpoint and gate
 // globs in `.agents/skills/sync-upstream/sync-paths.json`. Usage: node scripts/sync-upstream.ts --help
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off globalDate:off globalTimers:off globalFetch:off
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console, effecttsgo/global-date, effecttsgo/global-fetch -- The standalone sync CLI runs Git, checks registry dates and prints progress.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";

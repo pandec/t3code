@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off globalTimers:off -- Popup focus and toggle timing run in synchronous Electron window handlers.
+// oxlint-disable effecttsgo/global-date, effecttsgo/global-timers -- Popup focus and toggle timing run in synchronous Electron window handlers.
 import {
   DEFAULT_BROWSER_PROFILE_ID,
   browserExtensionRunsInProfile,

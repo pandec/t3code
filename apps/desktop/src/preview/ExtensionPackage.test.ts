@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- fixtures sign and deflate real CRX3 packages.
+// oxlint-disable effecttsgo/node-builtin-import -- fixtures sign and deflate real CRX3 packages.
 import * as NodeCrypto from "node:crypto";
 import * as NodeZlib from "node:zlib";
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import
 import * as NodeFS from "node:fs";
 
 import * as Effect from "effect/Effect";
@@ -1834,7 +1834,7 @@ const program = Effect.gen(function* () {
         if (permissionLogPath) {
           NodeFS.appendFileSync(
             permissionLogPath,
-            // @effect-diagnostics-next-line preferSchemaOverJson:off globalJsonInEffect:off
+            // oxlint-disable-next-line effecttsgo/global-json-in-effect -- write the ACP permission outcome as one JSON log line
             `${JSON.stringify(permission.outcome)}\n`,
             "utf8",
           );

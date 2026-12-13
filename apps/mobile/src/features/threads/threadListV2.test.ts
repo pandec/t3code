@@ -145,45 +145,88 @@ describe("layoutThreadListV2RowMenuActions", () => {
   const leafIds = (items: readonly MenuAction[]): string[] =>
     items.flatMap((item) => (item.subactions ? leafIds(item.subactions) : [item.id!]));
 
-  it("keeps every action once while nesting iOS secondary actions under More", () => {
+  it("keeps primary actions and Delete at root while grouping secondary actions inside More", () => {
     const full = {
-      direct: actions("new-thread-on-branch", "copy-thread", "copy-thread-id", "settle", "snooze"),
-      reorder: actions("arrange", "move-up", "move-down"),
-      pin: actions("unpin"),
-      secondary: actions("rename", "regenerate-title", "turn-into-project", "archive", "delete"),
+      direct: actions("settle", "snooze", "unpin", "select", "rename"),
+      secondary: actions("mark-unread", "regenerate-title"),
+      organize: actions(
+        "move-workspace",
+        "new-thread-on-branch",
+        "arrange",
+        "move-up",
+        "move-down",
+      ),
+      handOff: actions("continue-elsewhere", "share-guest"),
+      trailing: actions("copy-thread", "copy-thread-id", "auto-settle", "archive"),
+      destructive: actions("delete"),
     };
-    const flat = layoutThreadListV2RowMenuActions({ ...full, nested: false });
-    const nested = layoutThreadListV2RowMenuActions({ ...full, nested: true });
+    const laidOut = layoutThreadListV2RowMenuActions(full);
 
-    expect(flat.map((action) => action.id)).toEqual(
-      [...full.direct, ...full.reorder, ...full.pin, ...full.secondary].map((action) => action.id),
-    );
-    expect(nested.map((action) => action.id)).toEqual([
-      "new-thread-on-branch",
-      "copy-thread",
-      "copy-thread-id",
+    expect(laidOut.map((action) => action.id)).toEqual([
       "settle",
       "snooze",
       "unpin",
-      "more",
-    ]);
-    expect(nested.at(-1)?.subactions?.map((action) => action.id)).toEqual([
-      "arrange-menu",
+      "select",
       "rename",
-      "regenerate-title",
-      "turn-into-project",
-      "archive",
+      "more",
       "delete",
     ]);
-    expect(leafIds(nested).toSorted()).toEqual(leafIds(flat).toSorted());
+    const more = laidOut.find((action) => action.id === "more");
+    expect(more?.subactions?.map((action) => action.id)).toEqual([
+      "mark-unread",
+      "regenerate-title",
+      "organize-menu",
+      "hand-off-menu",
+      "copy-thread",
+      "copy-thread-id",
+      "auto-settle",
+      "archive",
+    ]);
+    expect(leafIds(laidOut).toSorted()).toEqual(
+      [
+        ...full.direct,
+        ...full.secondary,
+        ...full.organize,
+        ...full.handOff,
+        ...full.trailing,
+        ...full.destructive,
+      ]
+        .map((action) => action.id!)
+        .toSorted(),
+    );
 
-    // Slim rows only offer "Arrange threads…", which needs no submenu of its own.
-    const slim = layoutThreadListV2RowMenuActions({
+    // A group with one entry shows that entry directly instead of a one-item submenu.
+    const singleChild = layoutThreadListV2RowMenuActions({
       ...full,
-      reorder: actions("arrange"),
-      nested: true,
+      organize: actions("arrange"),
+      handOff: actions("continue-elsewhere"),
     });
-    expect(slim.at(-1)?.subactions?.[0]?.id).toBe("arrange");
+    expect(
+      singleChild.find((action) => action.id === "more")?.subactions?.map((a) => a.id),
+    ).toEqual([
+      "mark-unread",
+      "regenerate-title",
+      "arrange",
+      "continue-elsewhere",
+      "copy-thread",
+      "copy-thread-id",
+      "auto-settle",
+      "archive",
+    ]);
+
+    // More itself collapses when only one secondary entry exists, and omits when empty.
+    const singleMore = layoutThreadListV2RowMenuActions({
+      direct: actions("settle"),
+      trailing: actions("copy-thread"),
+      destructive: actions("delete"),
+    });
+    expect(singleMore.map((action) => action.id)).toEqual(["settle", "copy-thread", "delete"]);
+
+    const minimal = layoutThreadListV2RowMenuActions({
+      direct: actions("settle"),
+      destructive: actions("delete"),
+    });
+    expect(minimal.map((action) => action.id)).toEqual(["settle", "delete"]);
   });
 });
 
@@ -499,7 +542,7 @@ describe("resolveThreadListV2SwipeActions", () => {
     ]);
   });
 
-  it("drops pin where the row menu has none: unsupported servers and settled rows", () => {
+  it("omits the pin gesture on unsupported servers and settled rows", () => {
     const input = {
       settlementSupported: true,
       snoozeSupported: true,
@@ -663,6 +706,7 @@ describe("buildThreadListV2Items", () => {
       environmentId: null,
       searchQuery: "",
       now: NOW,
+      toggledGroupKeys: new Set(["snoozed:g"]),
       snoozedShelfExpanded: true,
     });
 
@@ -1000,6 +1044,7 @@ describe("buildThreadListV2Items settled paging", () => {
         settledLimit,
         now: NOW,
         ...(selected ? { selectedThreadKey: `${environmentId}:${selected}` } : {}),
+        toggledGroupKeys: new Set(["settled:g"]),
       });
       return { layout, ids: layout.items.map((item) => item.thread.id) };
     };
@@ -1008,7 +1053,7 @@ describe("buildThreadListV2Items settled paging", () => {
     const first = page(3);
     expect(first.ids).toEqual(["g-new", "a", "b"]);
     expect(first.layout.hiddenSettledCount).toBe(40);
-    expect(first.layout.items[0]?.outline?.heading).toBe("Group  ·  1+");
+    expect(first.layout.groupHeadings?.[0]?.heading).toMatchObject({ count: 1, partial: true });
     // Show more adds threads in settled order; members gather under the one heading.
     expect(page(5).ids).toEqual(["g-new", "g-39", "g-38", "a", "b"]);
     // The open thread stays listed with its group when it is below the page.
@@ -1374,6 +1419,7 @@ describe("buildThreadListV2ListItems", () => {
       });
       return buildThreadListV2ListItems({
         items: layout.items,
+        groupHeadings: layout.groupHeadings,
         pendingTasks: [],
         pinnedCount: layout.pinnedCount,
         pinnedShelfExpanded: expanded,
@@ -1382,6 +1428,7 @@ describe("buildThreadListV2ListItems", () => {
 
     expect(keys(true)).toEqual([
       "v2-pinned-shelf",
+      "v2-group:pinned:g",
       `v2-thread:${environmentId}:peer`,
       `v2-thread:${environmentId}:pinned`,
       "v2-pinned-divider",
@@ -1721,6 +1768,34 @@ describe("pending mobile thread moves", () => {
     expect(layout(saved, null)).toEqual(["A", "C", "B"]);
     const later = { ...member("D", 4), createdAt: "2026-06-02T01:00:00.000Z" };
     expect(layout([...saved, later], null)).toEqual(["A", "C", "B", "D"]);
+  });
+
+  it("lists a thread created after a move to the top of Active above the moved thread", () => {
+    const modelSelection = makeRawThreadShell({}).modelSelection;
+    const thread = (id: string, createdAt: string) =>
+      makeThread({ id: ThreadId.make(id), title: id, modelSelection, createdAt });
+    const rows = [thread("A", "2026-06-01T09:00:00.000Z"), thread("B", "2026-06-01T10:00:00.000Z")];
+    const ordered = getThreadListV2OrderedSection({ threads: rows, section: "active", now: NOW });
+    const movedAt = "2026-06-01T11:00:00.000Z";
+    vi.useFakeTimers();
+    vi.setSystemTime(movedAt);
+    try {
+      const assignments = createThreadMovePlanner({
+        ordered,
+        allThreads: rows,
+        section: "active",
+        reorderableEnvironmentIds: new Set([environmentId]),
+      })(`${environmentId}:A`, "up")!;
+      const saved = rows.map((row) => {
+        const moved = assignments.find((a) => a.id === `${row.environmentId}:${row.id}`);
+        return moved ? { ...row, activeOrderKey: moved.orderKey, activeOrderAt: movedAt } : row;
+      });
+      expect(layout(saved, null)).toEqual(["A", "B"]);
+      const later = thread("C", "2026-06-01T11:05:00.000Z");
+      expect(layout([...saved, later], null)).toEqual(["C", "A", "B"]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -2466,8 +2541,25 @@ describe("custom thread groups", () => {
     items.map((item) => (item.type === "v2-thread" ? item.item.thread.id : item.key));
 
   it("puts groups around Active in placement order, with empty groups shown", () => {
+    const mixed = buildThreadListV2Items({
+      threads: [
+        ...grouped,
+        makeThread({
+          environmentId: EnvironmentId.make("remote"),
+          id: ThreadId.make("remote-member"),
+          title: "remote",
+          modelSelection: makeRawThreadShell({}).modelSelection,
+          group: { id: "research", name: "Remote research" },
+        }),
+      ],
+      environmentId: null,
+      searchQuery: "",
+      now: NOW,
+      toggledGroupKeys: new Set(["research"]),
+    });
     const items = buildThreadListV2ListItems({
-      items: layout.items,
+      items: mixed.items,
+      groupHeadings: mixed.groupHeadings,
       pendingTasks: [makePendingTask("queued")],
       customGroups: groups,
     });
@@ -2477,9 +2569,11 @@ describe("custom thread groups", () => {
       "r1",
       "r2",
       "v2-active-header",
+      "v2-group:active:research",
       "plain",
       "v2-custom-group:later",
     ]);
+    expect(items.find((item) => item.key === "v2-active-header")).toMatchObject({ count: 2 });
     // Fork: the Active work filter hides the groups it leaves empty, Active included.
     const filtered = buildThreadListV2ListItems({
       items: layout.items.filter((item) => item.thread.customGroupId === "research"),
@@ -2685,18 +2779,18 @@ describe("Working section beta", () => {
     for (const phase of phases) {
       const layout = build({ threads: [older, { ...child, ...phase }, newer, remote, origin] });
       expect(layout.workingCount).toBe(0);
-      expect(ids(layout)).toEqual(["newer", "origin", "child", "remote", "older"]);
+      expect(ids(layout)).toEqual(["origin", "child", "remote", "newer", "older"]);
     }
     const listed = build({
       threads: [older, child, newer, remote, origin, member("latest", NOW)],
     });
-    expect(ids(listed)).toEqual(["newer", "origin", "child", "remote", "latest", "older"]);
-    expect(listed.items[1]?.outline?.differences).toMatchObject({ environment: true });
+    expect(ids(listed)).toEqual(["origin", "child", "remote", "latest", "newer", "older"]);
+    expect(listed.items[0]?.outline?.differences).toMatchObject({ environment: true });
     // A settled origin still holds the group's place.
     const settled = build({
       threads: [older, child, newer, remote, { ...origin, settledOverride: "settled" }],
     });
-    expect(ids(settled).slice(0, 4)).toEqual(["newer", "child", "remote", "older"]);
+    expect(ids(settled).slice(0, 4)).toEqual(["child", "remote", "newer", "older"]);
     // A pin keeps the whole group in Pinned.
     const pinnedGroup = build({ threads: [older, child, newer, { ...origin, pinnedAt: NOW }] });
     expect(pinnedGroup.items.map((item) => [item.thread.id, item.pinned])).toEqual([

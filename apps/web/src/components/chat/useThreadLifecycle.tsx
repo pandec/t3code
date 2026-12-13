@@ -61,6 +61,10 @@ import { newMessageId } from "~/lib/utils";
 import { useOpenThreadInPane } from "../thread-split/useOpenThreadInPane";
 import { Button } from "../ui/button";
 import type { ComposerBannerStackItem } from "./ComposerBannerStack";
+import { getClientSettings } from "../../hooks/useSettings";
+import { eventDocument, useOwnerWindow } from "../../lib/ownerWindow";
+import { popOutThread, useReturnToMainWindow } from "../../threadPopoutActions";
+import { threadPopoutsSupported } from "../../threadPopoutStore";
 import { composerDraftHasUserContent, useComposerDraftStore } from "../../composerDraftStore";
 import { useEnvironmentScope, useEnvironmentScopeDenied } from "~/state/session";
 import { threadEnvironment } from "../../state/threads";
@@ -218,6 +222,8 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
   const router = useRouter();
   const openThreadInPane = useOpenThreadInPane();
   const { settleThread, pinThread, confirmAndUnpinThread, unarchiveThread } = useThreadActions();
+  const view = useOwnerWindow();
+  const returnToMainWindow = useReturnToMainWindow();
   const canWriteSourceControl = useEnvironmentScope(environmentId, AuthSourceControlWriteScope);
   const canTriageThread = !useEnvironmentScopeDenied(environmentId, AuthOrchestrationOperateScope);
   const switchGitRef = useAtomCommand(vcsEnvironment.switchRef, { reportFailure: false });
@@ -448,7 +454,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
     gitStatusQuery.refresh();
     finishRestore();
     if (currentRouteThreadKeyRef.current === routeThreadKey) {
-      window.requestAnimationFrame(() => {
+      view.requestAnimationFrame(() => {
         if (currentRouteThreadKeyRef.current === routeThreadKey) composerRef.current?.focusAtEnd();
       });
     }
@@ -535,7 +541,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
       if (
         generation !== openRelatedThreadGenerationRef.current ||
         currentRouteThreadKeyRef.current !== routeThreadKey ||
-        router.latestLocation !== location
+        (view === window && router.latestLocation !== location)
       ) {
         return;
       }
@@ -561,7 +567,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
       });
       return;
     }
-    const routeRef = resolveThreadOpenRoute(threadRef, shell);
+    const routeRef = resolveThreadOpenRoute(threadRef, shell, view !== window);
     if (scopedThreadKey(routeRef) === routeThreadKey) return;
     void openThreadInPane(routeRef);
   };
@@ -802,7 +808,8 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
     };
   const shortcuts = {
     "thread.settle": ({ event }) => {
-      if (document.querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR) !== null) return false;
+      if (eventDocument(event).querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR) !== null)
+        return false;
       if (!threadTriagePermitted(environmentId)) return false;
       // A held key would toggle back on every repeat; act on the first press only.
       if (event.repeat || !activeThreadShell || !activeThreadRef || !serverConfigLoaded) return;
@@ -816,7 +823,8 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
       );
     },
     "thread.pin": ({ event }) => {
-      if (document.querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR) !== null) return false;
+      if (eventDocument(event).querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR) !== null)
+        return false;
       // An open project list pins its highlighted project with this key instead.
       if (
         event.target instanceof Element &&
@@ -834,8 +842,21 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
         ),
       );
     },
+    // In the main window it opens the thread's own window; in that window it is the way back.
+    "thread.popout": ({ event }) => {
+      if (eventDocument(event).querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR) !== null)
+        return false;
+      // An unsent draft has no thread to move.
+      if (!threadPopoutsSupported || !activeThreadShell || !activeThreadRef) return false;
+      if (returnToMainWindow === null && !getClientSettings().threadPopoutWindowsEnabled)
+        return false;
+      if (event.repeat) return;
+      if (returnToMainWindow) returnToMainWindow();
+      else popOutThread(activeThreadRef);
+    },
     "thread.regenerateTitle": ({ event }) => {
-      if (document.querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR) !== null) return false;
+      if (eventDocument(event).querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR) !== null)
+        return false;
       if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) return false;
       if (event.repeat || !activeThreadShell || !activeThreadRef || !serverConfigLoaded) return;
       if (activeThreadShell.titleRegeneration != null) return;

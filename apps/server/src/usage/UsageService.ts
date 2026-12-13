@@ -4,7 +4,7 @@
  * answer from cache while `refreshing` (`awaitRefresh` waits). Local scan sources' records stay in
  * the scan cache, so history survives a source losing rows or disappearing.
  */
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- A synchronous digest inside the pure usage summary builder.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- A synchronous digest inside the pure usage summary builder.
 import * as NodeCrypto from "node:crypto";
 import {
   defaultInstanceIdForDriver,
@@ -754,7 +754,7 @@ export const make = Effect.gen(function* () {
     );
   });
 
-  // Enabled instances nobody has answered for yet. Finding a transcript folder only resolves paths.
+  // Enabled instances nobody has answered for yet. Discovery can read provider settings to locate folders, but never transcripts.
   const accessRequests = Effect.fn("UsageService.accessRequests")(function* (
     settings: ServerSettingsValue,
   ) {

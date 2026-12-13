@@ -289,6 +289,9 @@ const graphql = <S extends Schema.Codec<unknown, unknown, never, never>>(
       }
       const envelope = yield* response.text.pipe(
         Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(schema))),
+        Effect.tapError((error) =>
+          Effect.logDebug("Linear response decoding failed", { errorTag: error._tag }),
+        ),
         Effect.mapError(
           () =>
             new LinearRpcError({
@@ -457,6 +460,9 @@ const readApiKey: Effect.Effect<
 > = Effect.gen(function* () {
   const secretStore = yield* ServerSecretStore.ServerSecretStore;
   const stored = yield* secretStore.get(LINEAR_API_KEY_SECRET_NAME).pipe(
+    Effect.tapError((error) =>
+      Effect.logDebug("Linear key lookup failed", { errorTag: error._tag }),
+    ),
     Effect.mapError(
       () =>
         new LinearRpcError({

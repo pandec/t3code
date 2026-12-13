@@ -20,6 +20,7 @@ import {
 } from "~/components/ui/menu";
 import { SidebarMenuButton } from "~/components/ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
+import { textDirection } from "~/textDirection";
 
 /**
  * Structurally identical to `SidebarEnvironmentScope` in `Sidebar.logic.ts`.
@@ -240,7 +241,10 @@ function SidebarEnvironmentFilterMenuImpl({
               data-testid={`sidebar-v2-environment-filter-option-${environment.environmentId}`}
             >
               <EnvironmentIcon className="size-4 shrink-0" aria-hidden />
-              <span className="min-w-0 flex-1 truncate text-sm">
+              <span
+                className="min-w-0 flex-1 truncate text-sm"
+                dir={textDirection(environment.label)}
+              >
                 {environment.label}
                 {environment.isPrimary ? (
                   <span className="ms-1.5 text-xs font-normal text-muted-foreground">

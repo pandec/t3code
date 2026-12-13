@@ -1,3 +1,4 @@
+import { createListedThreadGroupsCache } from "@t3tools/client-runtime/state/thread-groups";
 import { useGT, useMessages } from "gt-react-native";
 import { useActiveNewTask } from "../../state/active-new-task";
 import { ThreadUndoNotice } from "../home/ThreadUndoNotice";
@@ -42,12 +43,9 @@ import {
 } from "../../state/threads";
 import {
   useArchivedSectionVisibleCount,
-  useCollapsedThreadGroups,
-  useThreadListProjectFolderPreferences,
   useThreadShelfExpansion,
-  useWorkingShelfEnabled,
 } from "../../state/use-mobile-preferences";
-import { useThreadGroups } from "../../state/use-thread-groups";
+import { useThreadListV2ShelfPreferences } from "./use-thread-list-v2-shelf-preferences";
 import { ThreadCustomGroupHeader } from "./ThreadCustomGroupHeader";
 import { useThreadListNow } from "./use-thread-list-now";
 import { usePendingThreadOrder } from "../../state/thread-order";
@@ -99,6 +97,7 @@ import { WorkspaceSidebarColumn } from "../layout/workspace/WorkspaceSidebarColu
 import { useThreadRowLayout } from "./thread-row-layout";
 import {
   renderThreadListV2ProjectFolderRow,
+  ThreadListV2GroupHeader,
   ThreadListV2PendingRow,
   ThreadListV2PinnedDivider,
   ThreadListV2PinnedShelfHeader,
@@ -237,7 +236,11 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const { confirmDeletePendingTask } = usePendingTaskListActions((params) =>
     selectDetail({ name: "Thread", params }),
   );
-  const environments = homeListFilterEnvironments(workspaceEnvironments);
+  const listEnvironments = useAtomValue(threadListEnvironmentsAtom);
+  const environments = homeListFilterEnvironments(
+    workspaceEnvironments,
+    listEnvironments.machineByEnvironmentId,
+  );
   const availableEnvironmentIds = new Set(
     environments.map((environment) => environment.environmentId),
   );
@@ -400,24 +403,28 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const showMoreSettled = () =>
     setSettledVisibleCount((count) => count + THREAD_LIST_V2_SETTLED_PAGE_COUNT);
   const {
-    expanded: snoozedShelfExpanded,
     loaded: shelfPreferencesLoaded,
-    toggle: toggleSnoozedShelf,
-  } = useThreadShelfExpansion("snoozed");
-  const { expanded: settledShelfExpanded, toggle: toggleSettledShelf } =
-    useThreadShelfExpansion("settled");
-  const { expanded: pinnedShelfExpanded, toggle: togglePinnedShelf } =
-    useThreadShelfExpansion("pinned");
-  const workingShelfEnabled = useWorkingShelfEnabled();
-  const { expanded: workingShelfExpanded, toggle: toggleWorkingShelf } =
-    useThreadShelfExpansion("working");
-  // Fork: custom thread groups split Active into folding sections.
-  const { groups: customGroups } = useThreadGroups();
-  const collapsedThreadGroups = useCollapsedThreadGroups();
-  const { expanded: activeShelfExpanded, toggle: toggleActiveShelf } =
-    useThreadShelfExpansion("active");
-  const { boringSidebarEnabled, collapsedProjectFolderKeys, toggleProjectFolder } =
-    useThreadListProjectFolderPreferences();
+    pinnedShelfExpanded,
+    togglePinnedShelf,
+    activeShelfExpanded,
+    toggleActiveShelf,
+    customGroups,
+    collapsedThreadGroups,
+    settledShelfExpanded,
+    snoozedShelfExpanded,
+    workingShelfEnabled,
+    workingShelfExpanded,
+    boringSidebarEnabled,
+    collapsedProjectFolderKeys,
+    toggledGroupKeys,
+    toggleThreadGroup,
+    toggleSettledShelf,
+    toggleSnoozedShelf,
+    toggleWorkingShelf,
+    toggleProjectFolder,
+  } = useThreadListV2ShelfPreferences();
+  const [readListedThreadGroups] = useState(createListedThreadGroupsCache);
+  const listedThreadGroups = readListedThreadGroups(threads);
   const {
     projectFolders,
     scopeByKey: folderScopeByKey,
@@ -433,7 +440,6 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     selectedThreadKey,
   });
   const now = useThreadListNow(threads);
-  const listEnvironments = useAtomValue(threadListEnvironmentsAtom);
   const {
     providersByEnvironmentId,
     machineByEnvironmentId,
@@ -490,6 +496,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     activeShelfExpanded,
     selectedThreadKey,
     observesAttention: true,
+    toggledGroupKeys,
   });
   const visibleThreads = threadListV2Items.flatMap((item) =>
     item.type === "v2-thread" ? [item.item.thread] : [],
@@ -648,6 +655,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     rowPermissionsByEnvironmentId,
     threadSearchMatchByKey,
     rowLayout,
+    listedThreadGroups,
   };
   useThreadJumpShortcuts(threadListV2Items, handleSelectThread, props.onOpenPendingTask);
   const sidebarItemsAreEqual = (previous: SidebarListItem, item: SidebarListItem): boolean => {
@@ -730,6 +738,10 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             thread={thread}
             variant={item.item.variant}
             outline={item.item.outline}
+            groupEnd={item.item.groupEnd}
+            groupActive={item.item.groupActive}
+            canGroupThreads={rowPermissions.canGroupThreads}
+            threadGroups={listedThreadGroups}
             hasQueuedMessages={item.hasQueuedMessages}
             snoozed={item.item.snoozed}
             pinned={item.item.pinned}
@@ -837,6 +849,18 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
           />
         );
       }
+      case "v2-group":
+        return (
+          <ThreadListV2GroupHeader
+            heading={item.heading}
+            sharedWakeLabelText={item.sharedWakeLabelText}
+            canEdit={item.heading.environmentIds.every(
+              (id) => rowPermissionsByEnvironmentId.get(id)?.canGroupThreads === true,
+            )}
+            onToggle={toggleThreadGroup}
+            pane="sidebar"
+          />
+        );
       case "v2-project-folder":
       case "v2-project-folder-more":
         return renderThreadListV2ProjectFolderRow({

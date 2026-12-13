@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Expo evaluates this config in plain Node to stamp git build info.
+// oxlint-disable effecttsgo/node-builtin-import -- Expo evaluates this config in plain Node to stamp git build info.
 import * as NodeChildProcess from "node:child_process";
 
 import type { ExpoConfig } from "expo/config";

@@ -1,6 +1,9 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
 import type {
   EnvironmentId,
+  ProjectId,
   ScopedThreadRef,
   ThreadWorkspaceDestination,
 } from "@t3tools/contracts";
@@ -14,6 +17,7 @@ import {
 import { registerThreadOverlay } from "../components/chat/threadOverlayRetention";
 import { useThreadSplitStore } from "../components/thread-split/threadSplitStore";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { isThreadPoppedOut } from "../threadPopoutStore";
 import { projectEnvironment } from "./projects";
 import { serverEnvironment } from "./server";
 
@@ -27,8 +31,11 @@ export const canMoveThreadWorkspaceAtom = Atom.family((environmentId: Environmen
 );
 
 export interface ThreadWorkspaceDialogRequest {
+  readonly id: number;
   readonly thread: ScopedThreadRef;
   readonly mode: "project" | "scratch";
+  /** Preselected destination, set when the thread was dropped on a project folder. */
+  readonly projectId?: ProjectId;
 }
 
 export const threadWorkspaceDialogAtom = Atom.make<ThreadWorkspaceDialogRequest | null>(null).pipe(
@@ -50,7 +57,11 @@ function closeWorkspaceOverlaysWhere(drops: (threadKey: string) => boolean) {
   }
 }
 
-registerThreadOverlay((threadKey) => closeWorkspaceOverlaysWhere((key) => key !== threadKey));
+registerThreadOverlay((shown) => {
+  const { splitMounted, secondaryRef } = useThreadSplitStore.getState();
+  const secondaryKey = splitMounted && secondaryRef !== null ? scopedThreadKey(secondaryRef) : null;
+  closeWorkspaceOverlaysWhere((key) => key !== secondaryKey && !shown(key));
+});
 
 // Fork: sidebar traversal and split picks replace the secondary pane's thread without a route
 // change, so a dialog opened for that thread closes when the pane leaves it or closes.
@@ -59,13 +70,17 @@ useThreadSplitStore.subscribe((state, previous) => {
   const leftKey = scopedThreadKey(previous.secondaryRef);
   if (state.secondaryRef !== null && scopedThreadKey(state.secondaryRef) === leftKey) return;
   // A pane swap moves the thread into the primary pane, where it stays on screen.
-  if (state.pendingSwap?.expectedRouteKey === leftKey) return;
+  if (state.pendingSwap?.expectedRouteKey === leftKey || isThreadPoppedOut(previous.secondaryRef))
+    return;
   closeWorkspaceOverlaysWhere((key) => key === leftKey);
 });
+
+let nextRequestId = 0;
 
 export function openThreadWorkspaceDialog(
   thread: ScopedThreadRef,
   mode: ThreadWorkspaceDestination["type"],
+  projectId?: ProjectId,
 ) {
   if (mode === "directory" || mode === "project-directory") {
     if (isCommandPaletteMounted()) {
@@ -73,7 +88,12 @@ export function openThreadWorkspaceDialog(
     }
     return;
   }
-  appAtomRegistry.set(threadWorkspaceDialogAtom, { thread, mode });
+  appAtomRegistry.set(threadWorkspaceDialogAtom, {
+    id: ++nextRequestId,
+    thread,
+    mode,
+    ...(projectId !== undefined ? { projectId } : {}),
+  });
 }
 
 /** Closes the dialog only while it still shows `request`, so a late move result spares a newer one. */
@@ -85,4 +105,15 @@ export function closeThreadWorkspaceDialog(request: ThreadWorkspaceDialogRequest
 
 export function readCanMoveThreadWorkspace(environmentId: EnvironmentId) {
   return appAtomRegistry.get(canMoveThreadWorkspaceAtom(environmentId));
+}
+
+/** The limits "Move to project" in the thread menu and a drop on a project folder share. */
+export function canMoveThreadWorkspace(
+  thread: Pick<EnvironmentThreadShell, "environmentId" | "lineage" | "handoff">,
+) {
+  return (
+    thread.lineage.relationshipToParent !== "subagent" &&
+    threadCanStartHandoff(thread.handoff) &&
+    readCanMoveThreadWorkspace(thread.environmentId)
+  );
 }

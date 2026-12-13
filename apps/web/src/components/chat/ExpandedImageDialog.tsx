@@ -20,6 +20,7 @@ import { MediaActions, type MediaActionSource, useMediaActions } from "../media/
 import type { AttachPreviewFile } from "../media/mediaContent";
 import { MediaVideoPlayer } from "../media/MediaVideoPlayer";
 import { isContextMenuOpen } from "../../contextMenuFallback";
+import { isElementOfAnyWindow, useOwnerWindow } from "../../lib/ownerWindow";
 import { useThreadPaneId } from "../thread-split/threadPaneContext";
 import { isThreadPaneActive } from "../thread-split/threadSplitStore";
 import {
@@ -39,7 +40,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { expandedImageKey } from "./ExpandedImagePreview";
-import { registerThreadOverlay } from "./threadOverlayRetention";
+import { registerChatOverlay } from "./threadOverlayRetention";
 import { mediaReferenceFileName } from "@t3tools/client-runtime/media-reference";
 import { mediaMimeType, mediaMimeTypeFromExtension } from "@t3tools/shared/mediaPreview";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -135,6 +136,7 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
   onAttachFile,
 }: ExpandedImageDialogProps) {
   const threadPaneId = useThreadPaneId();
+  const ownerDocument = useOwnerWindow().document;
   const gt = useGT();
   const [imageOffset, setImageOffset] = useState(0);
   const [failedImageSrc, setFailedImageSrc] = useState<string | null>(null);
@@ -150,7 +152,8 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
   const [editedImages, setEditedImages] = useState<Readonly<Record<number, EditedImage>>>({});
   const editButtonRef = useRef<HTMLButtonElement>(null);
   const [returnFocus] = useState(() => {
-    const target = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const active = ownerDocument.activeElement;
+    const target = active instanceof HTMLElement ? active : null;
     return { target, focusVisible: target?.matches(":focus-visible") ?? false };
   });
   // The host unmounts the dialog outright, so Base UI never runs finalFocus. Without
@@ -225,7 +228,11 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.defaultPrevented || isContextMenuOpen() || event.target instanceof HTMLVideoElement)
+    if (
+      event.defaultPrevented ||
+      isContextMenuOpen() ||
+      (isElementOfAnyWindow(event.target) && event.target.localName === "video")
+    )
       return;
     if (!editing && zoomableImageRef.current?.pan(event.key)) {
       event.preventDefault();
@@ -248,6 +255,7 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
   if (!item) return null;
   const isVideo = item.type === "video";
   const editTarget = editing && !isVideo ? item.edit : undefined;
+  const imageUnavailable = item.src === null || failedImageSrc === item.src;
   const openOriginalLink =
     item.originalUrl && resolveExternalWebLinkHost(item.originalUrl) !== null ? (
       <OpenMediaLink originalUrl={item.originalUrl} />
@@ -275,8 +283,9 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
         // lone dialog covers the window, so it keeps Escape even from the inactive pane.
         if (
           eventDetails.reason === "escape-key" &&
+          ownerDocument === document &&
           !isThreadPaneActive(threadPaneId) &&
-          document.querySelectorAll("[data-expanded-image-dialog]").length > 1
+          ownerDocument.querySelectorAll("[data-expanded-image-dialog]").length > 1
         ) {
           eventDetails.cancel();
           return;
@@ -374,7 +383,11 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
                 src={item.src}
                 name={item.name}
                 mimeType={itemMimeType(item)}
-                onError={() => setFailedImageSrc(item.src)}
+                onError={() => {
+                  setFailedImageSrc(item.src);
+                  setEditing(false);
+                  setEditStatus({ dirty: false, saving: false });
+                }}
                 overlay={
                   editTarget ? (
                     <ImageAnnotationOverlay
@@ -427,7 +440,9 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
                       ref={editButtonRef}
                       aria-label={gt`Draw on image`}
                       aria-pressed={editing}
-                      disabled={showingAccessibilityDetails || editStatus.saving}
+                      disabled={
+                        showingAccessibilityDetails || imageUnavailable || editStatus.saving
+                      }
                       onClick={() => (editing ? cancelEdit() : setEditing(true))}
                       size="icon-micro"
                       variant={editing ? "default" : "overlay"}
@@ -512,9 +527,9 @@ function closeExpandedImagePreview(): void {
 }
 
 // Leaving the thread's route (or the chat view) drops its preview.
-registerThreadOverlay((threadKey) => {
+registerChatOverlay((shown) => {
   const current = appAtomRegistry.get(expandedImagePreviewAtom);
-  if (current !== null && current.threadKey !== threadKey) closeExpandedImagePreview();
+  if (current !== null && !shown(current.threadKey)) closeExpandedImagePreview();
 });
 
 export function ExpandedImageDialogHost({

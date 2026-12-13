@@ -213,9 +213,12 @@ export const make = Effect.gen(function* () {
         return yield* new AgentVoiceReplyError({ reason: "turn_unavailable" });
       }
 
-      yield* fileSystem
-        .makeDirectory(serverConfig.attachmentsDir, { recursive: true })
-        .pipe(Effect.mapError(() => new AgentVoiceReplyError({ reason: "storage_failed" })));
+      yield* fileSystem.makeDirectory(serverConfig.attachmentsDir, { recursive: true }).pipe(
+        Effect.tapError((error) =>
+          Effect.logDebug("Voice reply directory creation failed", { errorTag: error._tag }),
+        ),
+        Effect.mapError(() => new AgentVoiceReplyError({ reason: "storage_failed" })),
+      );
 
       const storeAudio = Effect.fn("AgentVoiceReply.storeAudio")(function* (bytes: Uint8Array) {
         const speechId = createAttachmentId(input.threadId);
@@ -223,9 +226,12 @@ export const make = Effect.gen(function* () {
         if (!speechId || !speechPath) {
           return yield* new AgentVoiceReplyError({ reason: "storage_failed" });
         }
-        yield* fileSystem
-          .writeFile(speechPath, bytes)
-          .pipe(Effect.mapError(() => new AgentVoiceReplyError({ reason: "storage_failed" })));
+        yield* fileSystem.writeFile(speechPath, bytes).pipe(
+          Effect.tapError((error) =>
+            Effect.logDebug("Voice reply write failed", { errorTag: error._tag }),
+          ),
+          Effect.mapError(() => new AgentVoiceReplyError({ reason: "storage_failed" })),
+        );
         return speechId;
       });
 

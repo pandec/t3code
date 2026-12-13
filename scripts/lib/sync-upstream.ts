@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off globalDate:off globalTimers:off
+// oxlint-disable effecttsgo/node-builtin-import -- The sync scripts run Git and inspect the checkout synchronously.
 // Private fork: shared helpers for the sync-upstream skill's scripts (sync-test.ts, sync-upstream.ts).
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
@@ -42,7 +42,7 @@ export function run(
   return { status: result.status ?? 1, stdout: result.stdout, stderr: result.stderr };
 }
 
-// @effect-diagnostics-next-line extendsNativeError:off - plain CLI error, printed once by main.
+// oxlint-disable-next-line effecttsgo/extends-native-error -- plain CLI error, printed once by main.
 export class SyncScriptError extends Error {}
 
 export function git(cwd: string, args: ReadonlyArray<string>): CommandResult {

@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import { ProviderDriverKind, type ProviderReplayEntry } from "@t3tools/contracts";
@@ -202,7 +203,11 @@ const runAfterStrandedTurn = (firstAfterRestart: string, firstPrompt: string) =>
       );
     }).pipe(
       provideDeterministicTestRuntime,
-      Effect.provide(Layer.merge(IdAllocator.layer, NodeServices.layer)),
+      Effect.provide(
+        IdAllocator.layer.pipe(
+          Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layerSecureRandom)),
+        ),
+      ),
     ),
   );
 

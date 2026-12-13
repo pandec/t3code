@@ -51,4 +51,4 @@ Open **Settings → Providers** and click **Update now** on individual providers
 - **Failed update**: Retry once; confirm you updated the host machine (not just the client) and that only one server owns the T3 home directory.
 - **Newer service launcher required**: Update the CLI on the server machine with the [installer](./install.md), then run `t3 service install` from that CLI. This replaces the legacy launcher and restarts the service with its data intact.
 - **macOS Alpha → Beta**: Open `/Applications/T3 Code (Beta).app` manually and re-pin it to the Dock.
-- **Desktop won't start**: Use the recovery window's **Update** button, install the linked last-working version, or **Copy details** for a bug report.
+- **Desktop won't start?** If the recovery window reports an incompatible migration history, use the build that last wrote to the database or install a compatible update. Select **Update** if available or **Copy details** for a bug report.

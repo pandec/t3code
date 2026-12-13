@@ -9,6 +9,7 @@ import {
   type SetStateAction,
 } from "react";
 
+import { isElementOfAnyWindow, useOwnerWindow } from "../../lib/ownerWindow";
 import { Command, CommandGroup, CommandGroupLabel, CommandList } from "../ui/command";
 import { useThreadPaneId } from "../thread-split/threadPaneContext";
 import { isThreadPaneActive } from "../thread-split/threadSplitStore";
@@ -43,6 +44,7 @@ export function useComposerPickerKeyboard<T extends { readonly id: string }>(inp
   readonly menuRef: RefObject<HTMLDivElement | null>;
 } {
   const { entries, onPick, onClose, setQuery } = input;
+  const view = useOwnerWindow();
   const threadPaneId = useThreadPaneId();
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -54,11 +56,11 @@ export function useComposerPickerKeyboard<T extends { readonly id: string }>(inp
   useEffect(() => {
     // Lexical re-asserts editor focus on the same tick the menu mounts, so a
     // synchronous focus loses the race; take it one frame later.
-    const frame = window.requestAnimationFrame(() => {
+    const frame = view.requestAnimationFrame(() => {
       inputRef.current?.focus();
     });
-    return () => window.cancelAnimationFrame(frame);
-  }, []);
+    return () => view.cancelAnimationFrame(frame);
+  }, [view]);
 
   // Adjusted during render so a filter change never paints a stale highlight.
   if (entries.length > 0 && !entries.some((entry) => entry.id === highlightedId)) {
@@ -70,18 +72,18 @@ export function useComposerPickerKeyboard<T extends { readonly id: string }>(inp
     // Interacting anywhere outside the menu hands control back — the picker
     // must never behave like a modal keyboard trap.
     const handler = (event: PointerEvent) => {
-      if (event.target instanceof Node && menuRef.current?.contains(event.target)) return;
+      if (isElementOfAnyWindow(event.target) && menuRef.current?.contains(event.target)) return;
       onClose();
     };
-    window.addEventListener("pointerdown", handler, true);
-    return () => window.removeEventListener("pointerdown", handler, true);
-  }, [onClose]);
+    view.addEventListener("pointerdown", handler, true);
+    return () => view.removeEventListener("pointerdown", handler, true);
+  }, [onClose, view]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window keyboard navigation for the picker
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
       // Split view: only the active pane's picker owns the window keys.
-      if (!isThreadPaneActive(threadPaneId)) return;
+      if (view === window && !isThreadPaneActive(threadPaneId)) return;
       // During IME composition the keys belong to the IME, not the picker.
       if (event.isComposing || event.keyCode === 229) return;
       if (event.key === "Escape") {
@@ -112,7 +114,7 @@ export function useComposerPickerKeyboard<T extends { readonly id: string }>(inp
       // the focus race. Typing aimed anywhere else in the app stays theirs.
       if (event.target === inputRef.current) return;
       const fromComposerEditor =
-        event.target instanceof HTMLElement &&
+        isElementOfAnyWindow(event.target) &&
         event.target.closest("[data-chat-composer-form]") !== null;
       if (!fromComposerEditor) return;
       if (event.key.length === 1 && !event.metaKey && !event.ctrlKey && !event.altKey) {
@@ -129,9 +131,9 @@ export function useComposerPickerKeyboard<T extends { readonly id: string }>(inp
         setQuery((current) => current.slice(0, -1));
       }
     };
-    window.addEventListener("keydown", handler, true);
-    return () => window.removeEventListener("keydown", handler, true);
-  }, [entries, highlightedEntry, highlightedId, onClose, onPick, setQuery, threadPaneId]);
+    view.addEventListener("keydown", handler, true);
+    return () => view.removeEventListener("keydown", handler, true);
+  }, [entries, highlightedEntry, highlightedId, onClose, onPick, setQuery, threadPaneId, view]);
 
   return { highlightedEntry, highlightedId, setHighlightedId, inputRef, menuRef };
 }

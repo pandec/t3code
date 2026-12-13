@@ -5,20 +5,22 @@ import { Toggle } from "../ui/toggle";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { openCommandPalette } from "../../commandPaletteBus";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
+import { useOwnerWindow } from "../../lib/ownerWindow";
 import { useThreadPaneId } from "./threadPaneContext";
 import { THREAD_SPLIT_MEDIA_QUERY, useThreadSplitStore } from "./threadSplitStore";
 
 /**
- * Whether "Open split view" shows: never in the secondary pane, while a split
+ * Whether "Open split view" shows: never in a pop-out or secondary pane, while a split
  * is already open (its controls live on the divider — see SplitPaneControls),
  * or on viewports too narrow for a split. The chat header reads this to
  * reserve the control's slot in the titlebar cluster.
  */
 export function useOpenSplitViewControlVisible(): boolean {
+  const view = useOwnerWindow();
   const paneId = useThreadPaneId();
   const splitActive = useThreadSplitStore((state) => state.secondaryRef !== null);
   const isWideEnoughForSplit = useMediaQuery(THREAD_SPLIT_MEDIA_QUERY);
-  return paneId !== "secondary" && !splitActive && isWideEnoughForSplit;
+  return view === window && paneId !== "secondary" && !splitActive && isWideEnoughForSplit;
 }
 
 /**

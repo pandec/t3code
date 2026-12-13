@@ -1,3 +1,4 @@
+import { createListedThreadGroupsCache } from "@t3tools/client-runtime/state/thread-groups";
 import { useGT, useMessages } from "gt-react-native";
 
 import { useContentTopInset } from "../../components/ui/useBarInset";
@@ -53,7 +54,6 @@ import type { WorkspaceEnvironment, WorkspaceState } from "../../state/workspace
 import { useSavedEnvironmentLabels } from "../../state/use-remote-environment-registry";
 import { scopedProjectKey, scopedThreadKey } from "../../lib/scopedEntities";
 import { NativePrimaryColumnContext } from "../../native/v5-workspace-context";
-import { nativeHeaderScrollEdgeEffects } from "../../native/scrollEdgeEffects";
 import {
   useNativeColumnLayoutMetrics,
   useNativeLayoutMetrics,
@@ -75,12 +75,9 @@ import { useThreadJumpShortcuts } from "../keyboard/threadKeyboardShortcuts";
 import {
   useActiveWorkFilter,
   useArchivedSectionVisibleCount,
-  useCollapsedThreadGroups,
-  useThreadListProjectFolderPreferences,
   useThreadShelfExpansion,
-  useWorkingShelfEnabled,
 } from "../../state/use-mobile-preferences";
-import { useThreadGroups } from "../../state/use-thread-groups";
+import { useThreadListV2ShelfPreferences } from "../threads/use-thread-list-v2-shelf-preferences";
 import { ThreadCustomGroupHeader } from "../threads/ThreadCustomGroupHeader";
 import { selectRecentArchivedThreads } from "@t3tools/client-runtime/state/threads";
 import { useRecentArchivedThreadSnapshots } from "../archive/useArchivedThreadSnapshots";
@@ -98,6 +95,7 @@ import { showMoreOlderSettled } from "../../state/olderSettledShelf";
 import { useThreadRowLayout } from "../threads/thread-row-layout";
 import {
   renderThreadListV2ProjectFolderRow,
+  ThreadListV2GroupHeader,
   ThreadListV2PendingRow,
   ThreadListV2PinnedDivider,
   ThreadListV2PinnedShelfHeader,
@@ -265,13 +263,7 @@ function HomeScrollView(props: ComponentProps<typeof ScrollView>) {
 
   // Register the scroll view explicitly; layout and header siblings hide it from UIKit.
   return (
-    <ScrollViewMarker
-      style={{ flex: 1 }}
-      scrollEdgeEffects={{
-        ...nativeHeaderScrollEdgeEffects(Platform.OS, Platform.Version),
-        top: Number.parseInt(String(Platform.Version), 10) >= 27 ? "automatic" : "soft",
-      }}
-    >
+    <ScrollViewMarker style={{ flex: 1 }}>
       <ScrollView
         {...props}
         // UIKit's scroll-edge material needs the scroll view's own surface color.
@@ -536,24 +528,28 @@ export function HomeScreen(props: HomeScreenProps) {
   const showMoreSettled = () =>
     setSettledVisibleCount((count) => count + THREAD_LIST_V2_SETTLED_PAGE_COUNT);
   const {
-    expanded: snoozedShelfExpanded,
     loaded: shelfPreferencesLoaded,
-    toggle: toggleSnoozedShelf,
-  } = useThreadShelfExpansion("snoozed");
-  const { expanded: settledShelfExpanded, toggle: toggleSettledShelf } =
-    useThreadShelfExpansion("settled");
-  const { expanded: pinnedShelfExpanded, toggle: togglePinnedShelf } =
-    useThreadShelfExpansion("pinned");
-  const workingShelfEnabled = useWorkingShelfEnabled();
-  const { expanded: workingShelfExpanded, toggle: toggleWorkingShelf } =
-    useThreadShelfExpansion("working");
-  // Fork: custom thread groups split Active into folding sections.
-  const { groups: customGroups } = useThreadGroups();
-  const collapsedThreadGroups = useCollapsedThreadGroups();
-  const { expanded: activeShelfExpanded, toggle: toggleActiveShelf } =
-    useThreadShelfExpansion("active");
-  const { boringSidebarEnabled, collapsedProjectFolderKeys, toggleProjectFolder } =
-    useThreadListProjectFolderPreferences();
+    pinnedShelfExpanded,
+    togglePinnedShelf,
+    activeShelfExpanded,
+    toggleActiveShelf,
+    customGroups,
+    collapsedThreadGroups,
+    settledShelfExpanded,
+    snoozedShelfExpanded,
+    workingShelfEnabled,
+    workingShelfExpanded,
+    boringSidebarEnabled,
+    collapsedProjectFolderKeys,
+    toggledGroupKeys,
+    toggleThreadGroup,
+    toggleSettledShelf,
+    toggleSnoozedShelf,
+    toggleWorkingShelf,
+    toggleProjectFolder,
+  } = useThreadListV2ShelfPreferences();
+  const [readListedThreadGroups] = useState(createListedThreadGroupsCache);
+  const listedThreadGroups = readListedThreadGroups(props.threads);
   const {
     projectFolders,
     scopeByKey: folderScopeByKey,
@@ -628,6 +624,7 @@ export function HomeScreen(props: HomeScreenProps) {
     selectedThreadKey,
     // Hidden Home holds a frozen snapshot of the shells.
     observesAttention: useHomeRouteVisible(),
+    toggledGroupKeys,
   });
   // Called as `props.onSelectThread(...)`, the compiler would cache this handler on the whole
   // props object, which is new on every render of Home's parent.
@@ -851,6 +848,19 @@ export function HomeScreen(props: HomeScreenProps) {
         />
       );
     }
+    if (item.type === "v2-group") {
+      return (
+        <ThreadListV2GroupHeader
+          heading={item.heading}
+          sharedWakeLabelText={item.sharedWakeLabelText}
+          canEdit={item.heading.environmentIds.every(
+            (id) => rowPermissionsByEnvironmentId.get(id)?.canGroupThreads === true,
+          )}
+          onToggle={toggleThreadGroup}
+          pane={sidebarSurface ? "sidebar" : "screen"}
+        />
+      );
+    }
     if (item.type === "v2-project-folder" || item.type === "v2-project-folder-more") {
       return renderThreadListV2ProjectFolderRow({
         item,
@@ -917,6 +927,10 @@ export function HomeScreen(props: HomeScreenProps) {
         thread={thread}
         variant={item.item.variant}
         outline={item.item.outline}
+        groupEnd={item.item.groupEnd}
+        groupActive={item.item.groupActive}
+        canGroupThreads={rowPermissions.canGroupThreads}
+        threadGroups={listedThreadGroups}
         hasQueuedMessages={item.hasQueuedMessages}
         snoozed={item.item.snoozed}
         pinned={item.item.pinned}
@@ -1003,6 +1017,7 @@ export function HomeScreen(props: HomeScreenProps) {
 
   // extraData changes invalidate every visible row; put reorder support and the minute clock on items to limit updates.
   const v2ExtraData = {
+    listedThreadGroups,
     snoozeMenuLocale,
     activeNewTask,
     projectByKey,

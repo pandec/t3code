@@ -532,7 +532,7 @@ describe("EnvironmentProviderSettings routing", () => {
     await using _screen = await render(panel({ targetInstanceId: codexId }));
 
     await userEvent.click(button("Edit gpt-custom"));
-    await userEvent.fill(page.getByLabelText("Display name"), "New");
+    await userEvent.fill(page.getByPlaceholder("gpt-custom"), "New");
     await userEvent.click(button("Save"));
     expect(lastUpsertedInstance()).toMatchObject({
       config: { customModels: [{ slug: "gpt-custom", name: "New" }] },

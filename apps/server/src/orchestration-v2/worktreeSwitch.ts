@@ -6,7 +6,7 @@ import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 
 export class WorktreeSwitchError extends Schema.TaggedError<WorktreeSwitchError>()(
   "WorktreeSwitchError",
-  { message: Schema.String },
+  { message: Schema.String, cause: Schema.optional(Schema.Defect()) },
 ) {}
 
 /** Accept an existing checkout of this repository, including a return to its root. */
@@ -27,8 +27,11 @@ export const resolveWorktreeSwitchTarget = Effect.fn("resolveWorktreeSwitchTarge
     fs.realPath(targetPath),
   ]).pipe(
     Effect.mapError(
-      () =>
-        new WorktreeSwitchError({ message: "The project or target directory no longer exists." }),
+      (cause) =>
+        new WorktreeSwitchError({
+          message: "The project or target directory no longer exists.",
+          cause,
+        }),
     ),
   );
   // Git ends each answer with one LF; anything before it, newlines included, is the path.

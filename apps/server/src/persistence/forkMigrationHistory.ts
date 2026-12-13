@@ -56,14 +56,6 @@ const readForkHistory = Effect.fn("readForkMigrationHistory")(function* (
   return isForkHistory ? history : undefined;
 });
 
-/** Read-only: whether `repairForkMigrationHistory` would rewrite this ledger. */
-export const needsForkMigrationHistoryRepair = Effect.fn("needsForkMigrationHistoryRepair")(
-  function* (manifest: ReadonlyArray<readonly [number, string]>) {
-    const history = yield* readForkHistory(new Map(manifest.map(([id, name]) => [name, id])));
-    return history !== undefined;
-  },
-);
-
 /**
  * Old fork builds interleaved migrations, so relocated upstream ids mask newer
  * ones. Upstream rows are remapped by name, fork-only rows move out, and every

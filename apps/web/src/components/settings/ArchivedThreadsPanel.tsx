@@ -4,7 +4,15 @@ import { contextMenuSourceOf } from "../../contextMenuSource";
 import { m as resolveMessage } from "~/i18n/messages";
 import { settingsScopeEnvironmentLabels } from "./settingsScopeAxis";
 import { Spinner } from "~/components/ui/spinner";
-import { ArchiveIcon, ArchiveX, BotIcon, SearchIcon, Trash2Icon, XIcon } from "lucide-react";
+import {
+  ArchiveIcon,
+  ArchiveX,
+  BotIcon,
+  CheckCheckIcon,
+  SearchIcon,
+  Trash2Icon,
+  XIcon,
+} from "lucide-react";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { type EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
@@ -22,6 +30,7 @@ import { Button } from "../ui/button";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
+import { PageEmptyState, PageEmptyTile, PageEmptyTiles } from "../PageEmptyState";
 import { ProjectFavicon } from "../ProjectFavicon";
 import {
   archivedThreadGroupMatchesScope,
@@ -46,6 +55,7 @@ import { useEnvironments, usePrimaryEnvironment } from "../../state/environments
 import { useProjectAccentColors } from "../../hooks/useProjectAccentColors";
 
 import { msg, T, useGT, useMessages, Var } from "gt-react";
+import { textDirection } from "~/textDirection";
 
 function ArchivedThreadModelIcon({ thread }: { readonly thread: EnvironmentThreadShell }) {
   const serverConfig = useAtomValue(serverEnvironment.configValueAtom(thread.environmentId));
@@ -338,7 +348,9 @@ export function ArchivedThreadsPanel() {
         title={
           <span className="inline-flex min-w-0 items-center gap-2">
             <ArchivedThreadModelIcon thread={thread} />
-            <span className="truncate">{thread.title}</span>
+            <span className="truncate" dir={textDirection(thread.title)}>
+              {thread.title}
+            </span>
           </span>
         }
         description={
@@ -391,8 +403,9 @@ export function ArchivedThreadsPanel() {
     rowsBefore += group.threads.length;
   }
 
+  const empty = archivedGroups.length === 0 && !isLoadingArchiveSources && !archiveError;
   return (
-    <SettingsPageContainer>
+    <SettingsPageContainer className={empty ? "min-h-full" : ""}>
       <div className="space-y-1.5">
         <div className="relative">
           <SearchIcon
@@ -402,6 +415,7 @@ export function ArchivedThreadsPanel() {
           <input
             ref={searchInputRef}
             type="search"
+            dir={textDirection(searchQuery) ?? "auto"}
             value={searchQuery}
             onChange={(event) => setSearchQuery(event.currentTarget.value)}
             onKeyDown={(event) => {
@@ -458,9 +472,36 @@ export function ArchivedThreadsPanel() {
         </SettingsSection>
       ) : null}
 
-      {archivedGroups.length === 0 ? (
+      {empty ? (
         <SettingsSection
-          id={isLoadingArchive ? undefined : searchableSetting("archive").id}
+          id={searchableSetting("archive").id}
+          title={searchableSetting("archive").title}
+          hideTitle
+          variant="plain"
+          className="flex flex-1 flex-col justify-center pt-20"
+        >
+          <PageEmptyState
+            icon={<ArchiveIcon />}
+            title={gt`No archived threads`}
+            description={gt`Threads you archive stay here and can be restored at any time.`}
+          >
+            <PageEmptyTiles>
+              <PageEmptyTile
+                icon={<ArchiveIcon />}
+                title={gt`Archive a thread`}
+                description={gt`From its menu in the sidebar.`}
+              />
+              <PageEmptyTile
+                icon={<CheckCheckIcon />}
+                title={gt`Settled threads`}
+                description={gt`Cleared from Settled.`}
+              />
+            </PageEmptyTiles>
+          </PageEmptyState>
+        </SettingsSection>
+      ) : archivedGroups.length === 0 ? (
+        <SettingsSection
+          id={isLoadingArchiveSources ? undefined : searchableSetting("archive").id}
           title={searchableSetting("archive").title}
           role={archiveError ? "alert" : "status"}
         >
@@ -474,15 +515,11 @@ export function ArchivedThreadsPanel() {
                 )}
                 {isLoadingArchiveSources
                   ? gt`Loading archived threads`
-                  : archiveError
-                    ? gt`Could not load archived threads`
-                    : gt`No archived threads`}
+                  : gt`Could not load archived threads`}
               </span>
             }
             description={
-              isLoadingArchiveSources
-                ? gt`Checking connected environments.`
-                : (archiveError ?? gt`Archived threads will appear here.`)
+              isLoadingArchiveSources ? gt`Checking connected environments.` : archiveError
             }
           />
         </SettingsSection>

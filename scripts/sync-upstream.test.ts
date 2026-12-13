@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - reads the committed sync-paths.json.
+// oxlint-disable effecttsgo/node-builtin-import -- reads the committed sync-paths.json.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 

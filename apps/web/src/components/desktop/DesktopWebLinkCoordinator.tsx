@@ -193,7 +193,8 @@ export function DesktopWebLinkCoordinator() {
   const openAppPath = async (appPath: string) => {
     const threadPath = THREAD_APP_PATH.exec(appPath);
     if (!threadPath) {
-      void router.navigate({ href: appPath });
+      // router.navigate would reserialize the prompt query before history keeps it.
+      router.history.push(appPath);
       return;
     }
     const linkEnvironmentId = decodeURIComponent(threadPath[1]!);
@@ -210,7 +211,7 @@ export function DesktopWebLinkCoordinator() {
     const opened = openThreadInActivePane({
       targetRef,
       routeThreadRef: resolveThreadRouteRef(router.state.matches.at(-1)?.params ?? {}),
-      navigateToPrimary: () => router.navigate({ href }),
+      navigateToPrimary: () => router.history.push(href),
     });
     if (opened.plan.kind === "navigate-primary") return;
     const parsed = parseThreadLinkPrompt(threadPath[3] ?? "");

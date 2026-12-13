@@ -69,7 +69,13 @@ vi.mock("../lib/composerDraftUploads", () => ({ releaseComposerDraftUploads: vi.
 vi.mock("../terminalUiStateStore", () => ({ useTerminalUiStateStore: () => vi.fn() }));
 vi.mock("../uiStateStore", () => ({ useUiStateStore: () => vi.fn() }));
 vi.mock("../lib/announce", () => ({ announce: vi.fn(), cancelAnnouncement: vi.fn() }));
-vi.mock("../lib/archivedThreadsState", () => ({ refreshArchivedThreadsForEnvironment: vi.fn() }));
+vi.mock("../lib/archivedThreadsState", () => ({
+  refreshArchivedThreadsForEnvironment: vi.fn(),
+  readArchivedThreadShell: () => null,
+  readArchivedThreadShells: () => [],
+  readArchivedProject: () => null,
+  readArchivedProjects: () => [],
+}));
 // The draft the reader is looking at when Undo runs; null means the route
 // holds a draft they already typed into or sent, or no draft at all.
 const emptyDraft = vi.hoisted(() => ({ ids: [] as (string | null)[] }));

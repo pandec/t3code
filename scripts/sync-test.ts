@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// Private fork: the sync-upstream skill's test runner. Runs each package's test or typecheck task
+// Private fork: the sync-upstream skill's test runner. Runs each package's test task
 // alone, continues past failures, and compares failures with the skill's baseline-failures.tsv.
 // Usage: node scripts/sync-test.ts --help
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off globalDate:off globalTimers:off
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console, effecttsgo/global-date, effecttsgo/global-timers -- The standalone test runner times child processes and prints their results.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
@@ -122,13 +122,6 @@ export function compareWithBaseline(
     if (owner !== undefined && completedPackages.has(owner)) nowPassing.push(row);
   }
   return { newFailures: failures.filter((id) => !matched.has(id)), nowPassing, stillFailing };
-}
-
-export function parseTypecheckErrors(output: string): string[] {
-  return stripAnsi(output)
-    .split(/\r?\n/)
-    .filter((line) => /\berror TS\d+\b/.test(line))
-    .map((line) => line.trim());
 }
 
 interface WorkspaceTask {
@@ -283,16 +276,12 @@ function selectTasks(all: WorkspaceTask[], filters: ReadonlyArray<string>): Work
 async function runAll(
   root: string,
   tasks: ReadonlyArray<WorkspaceTask>,
-  taskName: "test" | "typecheck",
   options: { concurrency: number; timeoutMs: number; stallMs: number; logDir: string },
 ): Promise<PackageRun[]> {
   const env = cleanTestEnv(process.env);
   return runPool(tasks, options.concurrency, async (task) => {
     const logPath = NodePath.join(options.logDir, `${task.dir.replaceAll("/", "__")}.log`);
-    const args =
-      taskName === "typecheck"
-        ? ["run", "--cache", `${task.name}#typecheck`]
-        : ["run", `${task.name}#test`];
+    const args = ["run", `${task.name}#test`];
     const result = await runTask({ cwd: root, args, env, logPath, ...options });
     const label = (result.outcome === "pass" ? "pass" : result.outcome.toUpperCase()).padEnd(7);
     console.log(`  ${label} ${task.dir.padEnd(44)} ${formatDuration(result.durationMs)}`);
@@ -431,7 +420,7 @@ async function testCommand(root: string, options: CliOptions): Promise<number> {
   console.log(
     `Testing ${tasks.length} package(s), concurrency ${options.concurrency}, logs in ${logDir}`,
   );
-  const runs = await runAll(root, tasks, "test", { ...options, logDir });
+  const runs = await runAll(root, tasks, { ...options, logDir });
   const failures = collectFailures(root, runs);
   const rows = parseBaseline(NodeFS.readFileSync(NodePath.join(root, BASELINE_FILE), "utf8"));
   const completed = new Set(
@@ -485,29 +474,6 @@ async function testCommand(root: string, options: CliOptions): Promise<number> {
   return comparison.newFailures.length > 0 ? 1 : 0;
 }
 
-async function typecheckCommand(root: string, options: CliOptions): Promise<number> {
-  const tasks = selectTasks(listWorkspaceTasks(root, "typecheck"), options.packages);
-  const logDir = makeLogDir(root, "typecheck");
-  console.log(`Typechecking ${tasks.length} package(s), logs in ${logDir}`);
-  const runs = await runAll(root, tasks, "typecheck", {
-    ...options,
-    // A typecheck prints nothing until it ends, so only the overall timeout applies.
-    stallMs: options.timeoutMs,
-    logDir,
-  });
-  let failed = 0;
-  for (const r of runs.filter((candidate) => candidate.outcome !== "pass")) {
-    failed++;
-    const errors = parseTypecheckErrors(r.output);
-    console.log(`\n${r.task.dir}: ${r.outcome}, ${errors.length} error(s)  (${r.logPath})`);
-    const shown = errors.length > 0 ? errors : stripAnsi(r.output).trim().split("\n").slice(-15);
-    for (const line of shown.slice(0, 40)) console.log(`  ${line}`);
-    if (shown.length > 40) console.log(`  … ${shown.length - 40} more in the log`);
-  }
-  console.log(failed === 0 ? "\nEvery package typechecks." : `\n${failed} package(s) failed.`);
-  return failed === 0 ? 0 : 1;
-}
-
 interface CliOptions {
   readonly packages: ReadonlyArray<string>;
   readonly concurrency: number;
@@ -537,17 +503,15 @@ async function main(argv: ReadonlyArray<string>): Promise<number> {
     },
   });
   const mode = positionals[0] ?? "test";
-  if (values.help || (mode !== "test" && mode !== "typecheck")) {
+  if (values.help || mode !== "test") {
     console.log(
       [
         "Usage: node scripts/sync-test.ts [test] [--package <dir|name>]... [--concurrency <n>]",
         "                                 [--timeout <min>] [--stall <min>] [--compare <ref>]",
-        "       node scripts/sync-test.ts typecheck [--package <dir|name>]... [--concurrency <n>] [--timeout <min>]",
         "",
         "test: runs each package's test task with agent variables unset, compares failures with",
         `      ${BASELINE_FILE}, and with --compare reruns new failures at <ref>.`,
-        "typecheck: runs each package's typecheck task to the end and lists every error.",
-        "Defaults: concurrency 3 (typecheck 4), timeout 30 min per package, stall 10 min without output.",
+        "Defaults: concurrency 3, timeout 30 min per package, stall 10 min without output.",
       ].join("\n"),
     );
     return values.help ? 0 : 2;
@@ -555,12 +519,12 @@ async function main(argv: ReadonlyArray<string>): Promise<number> {
   const root = repoRoot();
   const options: CliOptions = {
     packages: values.package ?? [],
-    concurrency: positiveNumber(values.concurrency, mode === "typecheck" ? 4 : 3, "--concurrency"),
+    concurrency: positiveNumber(values.concurrency, 3, "--concurrency"),
     timeoutMs: positiveNumber(values.timeout, 30, "--timeout") * 60_000,
     stallMs: positiveNumber(values.stall, 10, "--stall") * 60_000,
     compare: values.compare,
   };
-  return mode === "typecheck" ? typecheckCommand(root, options) : testCommand(root, options);
+  return testCommand(root, options);
 }
 
 if (import.meta.main) {

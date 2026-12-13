@@ -2,9 +2,12 @@ import { randomUUID } from "../lib/utils";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { threadGroups } from "@t3tools/client-runtime/state/thread-groups";
-import { filterVisibleThreadListThreads } from "@t3tools/client-runtime/state/thread-list";
-import type { ThreadGroup } from "@t3tools/contracts";
+import {
+  listedThreadGroups,
+  threadGroupEditTargets,
+} from "@t3tools/client-runtime/state/thread-groups";
+import { useAtomValue } from "@effect/atom-react";
+import { AuthOrchestrationOperateScope, type ThreadGroup } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
 import { ListTreeIcon } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -14,12 +17,14 @@ import {
   readEnvironmentThreadGroupsEnabled,
   readThreadShells,
   useServerConfigs,
-  useThreadShells,
-  useDelegatedUnderParent,
 } from "../state/entities";
-import { threadEnvironment } from "../state/threads";
+import { appAtomRegistry } from "../rpc/atomRegistry";
+import { readEnvironmentScope } from "../state/session";
+import { environmentThreadShells, threadEnvironment } from "../state/threads";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
+import { textDirection } from "../textDirection";
 import { Button } from "./ui/button";
+import { DialogWindow } from "./DialogWindow";
 import {
   Dialog,
   DialogPopup,
@@ -37,13 +42,11 @@ type Request =
   | { kind: "add"; threads: readonly Thread[] }
   | { kind: "rename" | "dissolve"; threads: readonly Thread[]; group: ThreadGroup };
 
-const useRequest = create<{ request: Request | null }>(() => ({ request: null }));
+const useRequest = create<{ request: (Request & { key: string }) | null }>(() => ({
+  request: null,
+}));
 export function openThreadGroupDialog(request: Request) {
-  useRequest.setState({ request });
-}
-
-function close() {
-  useRequest.setState({ request: null });
+  useRequest.setState({ request: { ...request, key: randomUUID() } });
 }
 
 export function ThreadGroupDialogHost() {
@@ -55,11 +58,19 @@ export function ThreadGroupDialogHost() {
     request.threads.every(
       (thread) => serverConfigs.get(thread.environmentId)?.settings.threadGroupsEnabled === true,
     );
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- drops a request whose machine turned Thread groups off, so turning them back on does not reopen it
+  const close = () => {
+    if (useRequest.getState().request === request) useRequest.setState({ request: null });
+  };
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- discard requests for a machine that has switched group systems
   useEffect(() => {
     if (request !== null && !enabled) close();
-  }, [enabled, request]);
-  return request && enabled ? <ThreadGroupDialog request={request} /> : null;
+  }, [enabled, request, close]);
+  if (!request || !enabled) return null;
+  return (
+    <DialogWindow key={request.key} onWindowClosed={close}>
+      <ThreadGroupDialog request={request} close={close} />
+    </DialogWindow>
+  );
 }
 
 type GroupChange = { readonly thread: Thread; readonly group: ThreadGroup | null };
@@ -70,16 +81,17 @@ export function ungrouped(threads: readonly Thread[]): GroupChange[] {
 }
 
 /**
- * The groups a menu offers for `threads`, by name: each group that does not hold all of them.
+ * The groups a menu offers for `threads`, by name: each unsettled group that does not hold all
+ * of them.
  * Null when a thread's machine has Thread groups off, so the menu has no group items.
  */
 export function joinableGroups(threads: readonly Thread[]): ThreadGroup[] | null {
   if (!threads.every((thread) => readEnvironmentThreadGroupsEnabled(thread.environmentId)))
     return null;
-  return [...threadGroups(filterVisibleThreadListThreads(readThreadShells())).values()]
-    .map((members) => members[0]!.group!)
-    .filter((group) => threads.some((thread) => thread.group?.id !== group.id))
-    .toSorted((a, b) => a.name.localeCompare(b.name));
+  const listed = appAtomRegistry.get(environmentThreadShells.liveNavigationThreadShellsAtom);
+  return listedThreadGroups(listed).filter((group) =>
+    threads.some((thread) => thread.group?.id !== group.id),
+  );
 }
 
 /**
@@ -112,30 +124,38 @@ export function useSetThreadGroups() {
   };
 }
 
-function ThreadGroupDialog({ request }: { request: Request }) {
+function ThreadGroupDialog({ request, close }: { request: Request; close: () => void }) {
   const gt = useGT();
-  const shells = useThreadShells();
-  const all = filterVisibleThreadListThreads(shells, {
-    delegatedUnderParent: useDelegatedUnderParent(),
-  });
-  const groups = [...threadGroups(all).values()].map((members) => members[0]!.group!);
+  const listed = useAtomValue(environmentThreadShells.liveNavigationThreadShellsAtom);
+  const groups = listedThreadGroups(listed);
   const [name, setName] = useState(request.kind === "rename" ? request.group.name : "");
   const [busy, setBusy] = useState(false);
   const setGroups = useSetThreadGroups();
   const removing = request.kind === "dissolve";
-  // Typing an existing name joins that group. Two groups with one name are hard to tell apart.
+  // Match only offered groups so typing a name cannot silently reopen a settled group.
   const namedGroup =
     request.kind === "add"
       ? groups.find((g) => g.name.toLowerCase() === name.trim().toLowerCase())
       : undefined;
 
   const apply = async (target: ThreadGroup | null) => {
-    setBusy(true);
-    // A rename or ungroup covers every member, including threads a filter or the archive hides.
+    // Rename and ungroup include members hidden by filters, even if they joined after opening.
     const targets =
       request.kind === "add"
         ? request.threads
-        : shells.filter((thread) => thread.group?.id === request.group.id);
+        : threadGroupEditTargets(readThreadShells(), request.group.id);
+    if (
+      !targets.every((thread) =>
+        readEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope),
+      )
+    ) {
+      toastManager.add({
+        type: "error",
+        title: gt`This connection cannot change one or more selected threads.`,
+      });
+      return;
+    }
+    setBusy(true);
     await setGroups(targets.map((thread) => ({ thread, group: target })));
     close();
   };
@@ -188,6 +208,7 @@ function ThreadGroupDialog({ request }: { request: Request }) {
             {removing ? null : (
               <Input
                 aria-label={gt`Group name`}
+                dir="auto"
                 autoFocus
                 placeholder={gt`Group name`}
                 value={name}
@@ -212,7 +233,9 @@ function ThreadGroupDialog({ request }: { request: Request }) {
                       className="flex h-9 cursor-pointer items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-accent"
                     >
                       <ListTreeIcon className="size-4 shrink-0 text-muted-foreground" />
-                      <span className="truncate">{g.name}</span>
+                      <span className="truncate" dir={textDirection(g.name)}>
+                        {g.name}
+                      </span>
                     </button>
                   ))}
               </div>

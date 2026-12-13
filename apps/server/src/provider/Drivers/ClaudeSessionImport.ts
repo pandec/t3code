@@ -17,6 +17,7 @@ export class ClaudeTranscriptParseError extends Schema.TaggedError<ClaudeTranscr
     sessionId: Schema.String,
     line: Schema.Number,
     detail: Schema.String,
+    cause: Schema.optional(Schema.Defect()),
   },
 ) {}
 
@@ -199,8 +200,9 @@ export const parseClaudeTranscript = Effect.fn("parseClaudeTranscript")(function
     const lineNumber = index + 1;
     const record: unknown = yield* decodeJsonLine(raw).pipe(
       Effect.mapError(
-        () =>
+        (cause) =>
           new ClaudeTranscriptParseError({
+            cause,
             sessionId: input.sessionId,
             line: lineNumber,
             detail: "Line is not valid JSON.",

@@ -14,6 +14,7 @@ const decodeHistoryOptions = Schema.decodeSync(
       upToMessageId: Schema.optionalKey(Schema.String),
       agentId: Schema.optionalKey(Schema.String),
       limit: Schema.optionalKey(Schema.Number),
+      title: Schema.optionalKey(Schema.String),
     }),
   ),
 );

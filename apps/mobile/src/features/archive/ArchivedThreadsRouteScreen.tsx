@@ -1,4 +1,3 @@
-import { useAtomValue } from "@effect/atom-react";
 import { orderPinnedEnvironmentsFirst } from "@t3tools/client-runtime/state/presentation";
 import type { EnvironmentId } from "@t3tools/contracts";
 import * as Arr from "effect/Array";
@@ -7,8 +6,7 @@ import { useFocusEffect } from "@react-navigation/native";
 import { useCallback, useMemo, useState } from "react";
 
 import { useThreadLifecycleIntents } from "../../state/thread-lifecycle-outbox.ts";
-import { environmentCatalog } from "../../connection/catalog";
-import { useSavedRemoteConnections } from "../../state/use-remote-environment-registry";
+import { useEnvironments } from "../../state/environments";
 import { useArchivedThreadListActions } from "../home/useThreadListActions";
 import {
   ArchivedThreadsScreen,
@@ -21,8 +19,7 @@ import {
 } from "./useArchivedThreadSnapshots";
 
 export function ArchivedThreadsRouteScreen() {
-  const { savedConnectionsById } = useSavedRemoteConnections();
-  const catalogEntries = useAtomValue(environmentCatalog.catalogValueAtom).entries;
+  const { environments: allEnvironments } = useEnvironments();
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedEnvironmentId, setSelectedEnvironmentId] = useState<EnvironmentId | null>(null);
   const [sortOrder, setSortOrder] = useState<ArchivedThreadSortOrder>("newest");
@@ -30,19 +27,29 @@ export function ArchivedThreadsRouteScreen() {
     () =>
       orderPinnedEnvironmentsFirst(
         Arr.sort(
-          Object.values(savedConnectionsById).map((connection) => ({
-            environmentId: connection.environmentId,
-            label: connection.environmentLabel,
-            isPinned: catalogEntries.get(connection.environmentId)?.pinned === true,
-          })),
+          allEnvironments
+            .filter(
+              (environment) =>
+                environment.entry.enabled && environment.connection.phase === "connected",
+            )
+            .map((environment) => ({
+              environmentId: environment.environmentId,
+              label: environment.label,
+              isPinned: environment.pinned,
+            })),
           Order.mapInput(Order.String, (environment: ArchivedThreadsHeaderEnvironment) =>
             environment.label.toLocaleLowerCase(),
           ),
         ),
         (environment) => environment.isPinned,
       ),
-    [catalogEntries, savedConnectionsById],
+    [allEnvironments],
   );
+  const activeSelectedEnvironmentId = environments.some(
+    (environment) => environment.environmentId === selectedEnvironmentId,
+  )
+    ? selectedEnvironmentId
+    : null;
   const environmentIds = useMemo(
     () => environments.map((environment) => environment.environmentId),
     [environments],
@@ -71,7 +78,7 @@ export function ArchivedThreadsRouteScreen() {
       buildArchivedThreadGroups({
         snapshots,
         environmentLabels,
-        environmentId: selectedEnvironmentId,
+        environmentId: activeSelectedEnvironmentId,
         searchQuery,
         sortOrder,
         pendingUnarchivedThreadKeys,
@@ -80,7 +87,7 @@ export function ArchivedThreadsRouteScreen() {
       environmentLabels,
       pendingUnarchivedThreadKeys,
       searchQuery,
-      selectedEnvironmentId,
+      activeSelectedEnvironmentId,
       snapshots,
       sortOrder,
     ],
@@ -110,7 +117,7 @@ export function ArchivedThreadsRouteScreen() {
       onSortOrderChange={setSortOrder}
       onUnarchiveThread={unarchiveThread}
       searchQuery={searchQuery}
-      selectedEnvironmentId={selectedEnvironmentId}
+      selectedEnvironmentId={activeSelectedEnvironmentId}
       sortOrder={sortOrder}
     />
   );

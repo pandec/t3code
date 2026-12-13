@@ -311,7 +311,7 @@ it.layer(TestLayer)("message listening", (it) => {
 
   it.effect("rewrites a message longer than one recording's script", () =>
     Effect.gen(function* () {
-      const message = yield* seed("speech-long-source", `${"Long answer. ".repeat(2_000)}`);
+      const message = yield* seed("speech-long-source", "Long answer. ".repeat(2_000));
 
       const result = yield* (yield* makeSpeech((text) =>
         Effect.succeed(new TextEncoder().encode(text)),

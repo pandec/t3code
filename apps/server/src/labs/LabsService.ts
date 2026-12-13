@@ -245,6 +245,9 @@ const decodeOutput = <S extends Schema.Top>(schema: S, command: string) => {
   const decode = Schema.decodeUnknownEffect(schema);
   return (output: unknown) =>
     decode(output).pipe(
+      Effect.tapError((error) =>
+        Effect.logDebug("Lab command output decoding failed", { errorTag: error._tag }),
+      ),
       Effect.mapError(
         () =>
           new LabsError({
@@ -676,6 +679,9 @@ const make = Effect.gen(function* () {
           once: true,
         })
         .pipe(
+          Effect.tapError((error) =>
+            Effect.logDebug("Lab readiness note write failed", { errorTag: error._tag }),
+          ),
           Effect.mapError(
             () =>
               new LabsError({
