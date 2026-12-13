@@ -89,7 +89,7 @@ export const recordingVoiceKey = (voice: RecordingVoice) =>
   ]);
 
 /** The voice a fork profile from before Settings → Voice resolved to. */
-export const legacyRecordingVoice = (voice: VoiceSettings): RecordingVoice | null => {
+const legacyRecordingVoice = (voice: VoiceSettings): RecordingVoice | null => {
   const profile = voice.agentReplyTts ?? voice.tts;
   if (profile === undefined || profile === null) return null;
   const provider = profile.provider === "elevenlabs" ? "elevenlabs" : "openrouter";
