@@ -39,64 +39,17 @@ Long term maintainability is a core priority. If you add new functionality, firs
 
 ## Private Fork Change Policy
 
-This checkout is a private development build that should remain easy to synchronize with the upstream
-repository. Prefer narrow, localized changes that reuse existing extension points and avoid unrelated
-refactors, broad formatting churn, generated-file edits, or architectural rewrites that would make future
-upstream merges harder. Add only the most important focused tests for private customizations; do not build
-out production-grade test matrices unless the change is unusually risky. The task completion checks above
-still apply.
-
-When this policy conflicts with the broader maintainability guidance above, prefer the narrower change that
-reduces future upstream merge cost, even when a wider refactor would be architecturally cleaner.
-
-Treat local verification as a prerequisite to pushing fork-development branches and opening or updating
-pull requests. Run the task completion checks above plus every additional locally runnable check relevant
-to the affected scope, and push the branch only after the applicable checks pass. This does not by itself
-require launching an integrated app environment; follow the guidance above for those checks. Use the pull
-request for review and integration, not as a substitute for pre-push verification.
-
-Use `dev` as the fork's primary integration and build branch. Commit private fork work to `dev`, base
-fork-specific feature branches and worktrees on `dev`, and merge completed work back into `dev`. Keep `main`
-as a clean mirror of `upstream/main` for synchronization only: do not develop, build fork releases, or commit
-private changes directly on `main`. To incorporate upstream changes, first fast-forward `main` from
-`upstream/main`, then merge or rebase that synchronized state into `dev` and resolve conflicts there. Before
-editing, committing, or producing a fork build, verify that the active branch is `dev` or a branch based on
-`dev`.
+- Prefer narrow changes over the broader guidance above. Reuse extension points and avoid unrelated refactors, formatting churn and generated edits to ease upstream merges. Expand focused tests only for unusual risk.
+- Pass the completion checks and all relevant locally runnable checks before pushing, opening or updating a PR. The integrated verification rules above apply.
+- Verify the branch before editing, committing or building. Use `dev` for private commits, integration and builds. Base fork branches and worktrees on `dev` and merge back there. Keep `main` a clean mirror of `upstream/main`. Fast-forward it first, then merge or rebase that state into `dev` and resolve conflicts there.
 
 ## Private Build Helpers
 
-Personal shell helpers from `~/.dotfiles` operate on this checkout at
-`~/SynologyDrive/AIMac/repos/t3code`. Run them from a shell with the dotfiles loaded; `qh` shows the current
-platform-specific list.
+Run from this checkout with dotfiles loaded. See `qh` for this host.
 
-- `t3-build`: build the packaged Dev desktop artifact (DMG on macOS, AppImage on Ubuntu).
-- `t3-install-desktop`: rebuild the Dev app while the installed one keeps running, then stop and
-  replace it while preserving its application data, then launch it. It skips the launch when the background service
-  owns the same T3 home, because the app's backend cannot start there.
-- `t3-dev` (macOS): run the Electron desktop app directly from source for development checks.
-- `t3-run` / `qt3`: launch or restart the installed packaged Dev desktop app.
-- `t3-install-ios` (macOS): build and install the self-contained iOS release on a connected iPhone
-  (set `T3CODE_IOS_DEVICE` to target another device, such as the iPad).
-- `t3-build-ios` (macOS): archive the production iOS app and upload it to internal TestFlight.
-- `t3-build-expo` (macOS): publish a JavaScript-only Expo (OTA) update to the installed production
-  build; only valid while the runtime fingerprint still matches that binary.
-
-The fleet updater is a repo script, not a shell helper: run `vp run update:machines` from this checkout
-(`scripts/machine-update.ts`; the maintainer's shell aliases it as `t3-update-machines`). It offers one
-arrow/Space selector to opt into remote desktops, the local desktop, and (on macOS) the local iPhone and iPad. Every selected
-checkout is inspected concurrently and dirty, uninspectable, or non-`dev` states are reported before mutation;
-dirty or uninspectable targets fail the run. Clean non-`dev` targets require a second unchecked batch approval
-to switch branches. When some targets are eligible and others are excluded, interactive runs ask (default No)
-before continuing with the eligible remainder, while non-TTY use skips non-`dev` targets. On any target, remote or local, with the background service installed (`t3code.service` on Linux, the
-`com.t3tools.t3code.service` LaunchAgent on macOS), the desktop stage also runs `vp run release:fork`
-(`scripts/fork-release.ts`), because that service runs its own pinned runtime rather than the desktop app. Local targets share
-checkout/dependency preparation; remote targets, the local desktop install, and the local iOS build all run
-concurrently; one iOS prebuild serves both devices, which then install in turn. Explicit `--host`, `--include-local-desktop`, `--include-local-ios` (iPhone), and `--include-local-ipad` flags define the
-complete non-interactive plan. Real subprocess output stays in compact progress rows and retained failure
-logs, except interactive local iOS temporarily owns the terminal and streams live so Expo can prompt to
-unlock the phone; the progress rows, including the concurrent desktop install, stay hidden until that build
-ends. Use `--show-failure-logs` to display captured failures or `--dry-run` for fully synthetic preflight,
-command, and failure verification without spawning update processes.
+- Desktop: `t3-build` packages Dev, `t3-install-desktop` replaces it and preserves app data, `t3-run` / `qt3` relaunches it. The installer skips relaunch when the service owns the same T3 home. On macOS, `t3-dev` runs Electron from source.
+- macOS: `t3-install-ios` installs on a device (`T3CODE_IOS_DEVICE`). `t3-build-ios` uploads to internal TestFlight. `t3-build-expo` publishes JS-only OTA updates for matching runtime fingerprints.
+- Fleet: see the README and `scripts/machine-update.ts`. Use `vp run update:machines` (`t3-update-machines`) with selected targets. Use `--dry-run` for preflight and `--show-failure-logs` for diagnostics. Respect checkout exclusions and separate approval for branch switches.
 
 ## Upstream project guidance
 
