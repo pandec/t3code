@@ -21,6 +21,10 @@ Two helpers carry the mechanical parts; run them from the repo root:
 
 Verify these from live Git state and stop if they no longer match; never rewrite configuration to make them true.
 
+## Models
+
+Never use Sol in this workflow. Read-only reviews (step 3 watchpoints and the step 5 integration audit) run on Opus at high effort through `delegate_task` on a `claudeAgent` provider. Editing work (conflict-resolution sets, check and test fixes) runs on Astra at high reasoning through `delegate_task` on `codex_cyproxy`. Report an unavailable model instead of substituting.
+
 ## Safety rules
 
 - `main` only ever fast-forwards to upstream; `dev` receives `main` through a merge commit (no rebase, no squash).
