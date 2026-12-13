@@ -17,8 +17,7 @@ export function getOrphanedWorktreePathForThread(
     return null;
   }
 
-  // Confirming deletion force-removes the folder, including any project or
-  // other thread's checkout inside it.
+  // Avoid offering removal for known sharers. The server rechecks ownership under the lease.
   const isShared =
     threads.some(
       (thread) =>

@@ -2,6 +2,7 @@
 import * as NodeFSP from "node:fs/promises";
 import {
   CheckpointScopeId,
+  DeletedThreadWorktreeError,
   GitCommandError,
   OrchestrationV2AppThreadJson,
   OrchestrationV2ProviderSessionJson,
@@ -17,6 +18,7 @@ import type {
   ProjectId,
   ServerSettings,
   ServerSettingsError,
+  VcsRemoveDeletedThreadWorktreeInput,
   WorktreeCleanupRules,
   StorageCleanupReport,
   TaskFolder,
@@ -202,6 +204,9 @@ type LimitRecoverySettings = Pick<
   "autoResumeLimitedThreads" | "snoozeLimitedThreads"
 >;
 
+const hasQueuedRun = (runs: ReadonlyArray<Pick<OrchestrationV2Run, "status">>) =>
+  runs.some((run) => run.status === "queued");
+
 /**
  * Live sessions keep their cwd even when no turn is currently running. Fork:
  * `runs` are the thread's run records, since the shell's presented status
@@ -213,11 +218,7 @@ export function storageCleanupThreadIdle(
   runs: ReadonlyArray<Pick<OrchestrationV2Run, "status">>,
   settings: LimitRecoverySettings,
 ): boolean {
-  return (
-    !runs.some((run) => run.status === "queued") &&
-    thread.worktreePath !== null &&
-    threadIdle(thread, now, settings)
-  );
+  return !hasQueuedRun(runs) && thread.worktreePath !== null && threadIdle(thread, now, settings);
 }
 
 function threadIdle(
@@ -321,11 +322,13 @@ function worktreeOwner<T extends Pick<OrchestrationV2ThreadShell, "id" | "lineag
 const handoffPacksCheckout = (thread: Pick<OrchestrationV2ThreadShell, "handoff">) =>
   thread.handoff?.state === "pending" || thread.handoff?.state === "departing";
 
+type WorktreeUser = Pick<
+  OrchestrationV2ThreadShell,
+  "id" | "lineage" | "worktreePath" | "archiveRequest" | "handoff" | "worktreeSwitch"
+>;
+
 /** Such a move also packs its direct subagents' own checkouts. */
-const movePacksCheckout = (
-  thread: OrchestrationV2ThreadShell,
-  threads: ReadonlyArray<OrchestrationV2ThreadShell>,
-) =>
+const movePacksCheckout = (thread: WorktreeUser, threads: ReadonlyArray<WorktreeUser>) =>
   handoffPacksCheckout(thread) ||
   (thread.lineage.relationshipToParent === "subagent" &&
     threads.some(
@@ -343,7 +346,7 @@ export const storageCleanupWorktreeInUse = Effect.fn("storageCleanupWorktreeInUs
     readonly worktreePath: string;
     readonly candidateId: OrchestrationV2ThreadShell["id"] | null;
     readonly familyIds?: ReadonlyArray<OrchestrationV2ThreadShell["id"]>;
-    readonly threads: ReadonlyArray<OrchestrationV2ThreadShell>;
+    readonly threads: ReadonlyArray<WorktreeUser>;
     readonly sessionCwds: ReadonlyArray<string>;
   }) {
     const path = yield* Path.Path;
@@ -477,10 +480,17 @@ export function storageCleanupPullRequestMerged(
   );
 }
 
+type ConfirmedRemoval = VcsRemoveDeletedThreadWorktreeInput & {
+  readonly projectCommands: TaskFolders.ProjectCommands;
+};
+
 export class StorageCleanup extends Context.Service<
   StorageCleanup,
   {
     readonly runNow: Effect.Effect<StorageCleanupReport, ServerSettingsError>;
+    readonly removeDeletedThreadWorktree: (
+      input: ConfirmedRemoval,
+    ) => Effect.Effect<void, DeletedThreadWorktreeError>;
     readonly latestReport: Effect.Effect<StorageCleanupReport | null>;
     readonly reports: Stream.Stream<StorageCleanupReport | null>;
     readonly drain: Effect.Effect<void>;
@@ -751,7 +761,7 @@ const make = Effect.gen(function* () {
   const withoutHeldAncestors = (chain: ReadonlyArray<OrchestrationV2ThreadShell>) =>
     Effect.forEach(chain.slice(1), (ancestor) =>
       projections.getThreadRecords(ancestor.id, ["runs"]).pipe(
-        Effect.map(({ runs }) => !runs.some((run) => run.status === "queued")),
+        Effect.map(({ runs }) => !hasQueuedRun(runs)),
         Effect.orElseSucceed(() => false),
       ),
     ).pipe(Effect.map((idle) => (idle.every(Boolean) ? chain : [])));
@@ -1566,9 +1576,10 @@ const make = Effect.gen(function* () {
     serverSettings: ServerSettings,
     now: number,
     entries: StorageCleanupReportEntry[],
-    trigger: StorageCleanupReport["trigger"],
+    trigger: StorageCleanupReport["trigger"] | ConfirmedRemoval,
   ) {
-    if (!anyWorktreePolicy(serverSettings, worktreeCleanupEnabled))
+    const confirmed = typeof trigger === "string" ? undefined : trigger;
+    if (!confirmed && !anyWorktreePolicy(serverSettings, worktreeCleanupEnabled))
       return { waiting: false, kept: [] };
     let waiting = false;
     const kept: string[] = [];
@@ -1750,6 +1761,7 @@ const make = Effect.gen(function* () {
           FROM orchestration_v2_projection_threads t
           JOIN projection_projects p ON p.project_id = t.project_id
           WHERE t.deleted_at IS NOT NULL
+          ${confirmed ? sql`AND t.thread_id = ${confirmed.threadId}` : sql``}
         `.pipe(NodeSqliteClient.readOnly);
     // A deleted thread without a branch owns only a scratch folder; any other path is not its own.
     const deletedThreads = yield* Effect.filter(
@@ -1776,13 +1788,24 @@ const make = Effect.gen(function* () {
     const refreshedDefaultRefs = new Map<string, Map<string, Exit.Exit<void, GitCommandError>>>();
     const defaultBranches = new Map<string, string | null>();
     const groups = new Map<string, OrchestrationV2ThreadShell[]>();
-    for (const thread of snapshot.threads) {
+    // Confirmation covers one tombstone only. Every surviving binding, even a family
+    // member, must pass the in-use check without a family exemption.
+    for (const thread of confirmed ? [] : snapshot.threads) {
       if (thread.worktreePath === null) continue;
       const key = yield* canonicalKey(thread.worktreePath);
       groups.set(key, [...(groups.get(key) ?? []), thread]);
     }
     const deletedByPath = new Map<string, typeof deletedThreads>();
     for (const thread of deletedThreads) {
+      if (
+        confirmed &&
+        (thread.id !== confirmed.threadId ||
+          thread.deletedAt === null ||
+          thread.branch === null ||
+          thread.worktreePath !== confirmed.path ||
+          thread.workspaceRoot !== confirmed.cwd)
+      )
+        continue;
       const key = yield* canonicalKey(thread.worktreePath!);
       deletedByPath.set(key, [...(deletedByPath.get(key) ?? []), thread]);
     }
@@ -1821,7 +1844,8 @@ const make = Effect.gen(function* () {
     );
     for (const { thread, group } of candidates) {
       const settings = resolveWorktreeCleanup(serverSettings, thread.projectId);
-      if (!worktreeCleanupEnabled(settings) || isWslSharePath(thread.worktreePath!)) continue;
+      if ((!confirmed && !worktreeCleanupEnabled(settings)) || isWslSharePath(thread.worktreePath!))
+        continue;
       // Validate the recorded path itself first: a symlinked parent (a linked
       // drive) is fine, a symlinked worktree directory is not. Every later
       // check (owners, terminals, sessions, roots, reservations, revalidation)
@@ -1891,6 +1915,13 @@ const make = Effect.gen(function* () {
         );
       yield* Effect.gen(function* () {
         const taskFolder = yield* taskFolders.find(worktreePath);
+        if (
+          confirmed &&
+          taskFolder !== null &&
+          !samePath(worktreePath, taskFolder.root) &&
+          !samePath(worktreePath, taskFolder.projectPath)
+        )
+          return keep("worktree belongs to another task folder");
         // Terminals, sessions, threads and project folders anywhere in a task folder protect all
         // of it: the canonical root, and each checkout recorded outside it.
         const guardedPaths: string[] = [];
@@ -1908,14 +1939,11 @@ const make = Effect.gen(function* () {
         const guardedPath = guardedPaths[0]!;
         const anyGuarded = <E, R>(check: (guarded: string) => Effect.Effect<boolean, E, R>) =>
           Effect.forEach(guardedPaths, check).pipe(Effect.map((hits) => hits.some(Boolean)));
-        const inUse = (
-          threads: ReadonlyArray<OrchestrationV2ThreadShell>,
-          sessionCwds: ReadonlyArray<string>,
-        ) =>
+        const inUse = (threads: ReadonlyArray<WorktreeUser>, sessionCwds: ReadonlyArray<string>) =>
           anyGuarded((guarded) =>
             storageCleanupWorktreeInUse({
               worktreePath: guarded,
-              candidateId: deleted ? null : thread.id,
+              candidateId: confirmed?.threadId ?? (deleted ? null : thread.id),
               familyIds,
               threads,
               sessionCwds,
@@ -1948,7 +1976,7 @@ const make = Effect.gen(function* () {
         );
         if (!exists) return;
         if (yield* isLabWorktree(worktreePath)) return keep(LAB_WORKTREE_REASON);
-        if (deleted && !settings.worktreeOnDelete) return keep("no rules apply");
+        if (deleted && !confirmed && !settings.worktreeOnDelete) return keep("no rules apply");
         const elsewhere = yield* threadsElsewhereInFolder(snapshot.threads);
         if (elsewhere > 0 || (members.length > 1 && worktreeOwner(members) === undefined))
           return keep(`shared by ${members.length + elsewhere} threads`);
@@ -1961,8 +1989,23 @@ const make = Effect.gen(function* () {
         if (yield* anyGuarded(hasTerminal)) return keep(waitForStop("open terminal"));
         if (members.some((member) => pendingSettleScripts.has(member.id)))
           return keep(waitForStop("settle script is queued"));
-        if (yield* inUse(taskFolder === null ? pendingThreads : snapshot.threads, sessionCwds))
-          return keep(waitForStop("worktree is in use by a session or a pending archive or move"));
+        if (
+          yield* inUse(
+            confirmed
+              ? [...snapshot.threads, thread]
+              : taskFolder === null
+                ? pendingThreads
+                : snapshot.threads,
+            sessionCwds,
+          )
+        )
+          return keep(
+            waitForStop(
+              confirmed
+                ? "worktree is in use by a thread, a session or a pending archive or move"
+                : "worktree is in use by a session or a pending archive or move",
+            ),
+          );
         if (
           [...group, ...settlementChain.slice(1)].some(
             (member) =>
@@ -2029,10 +2072,32 @@ const make = Effect.gen(function* () {
           if (latestElsewhere > 0) return `shared by ${members.length + latestElsewhere} threads`;
           if (yield* anyGuarded(hasTerminal)) return waitForStop("open terminal");
           if (yield* isLabWorktree(worktreePath)) return LAB_WORKTREE_REASON;
-          if (yield* inUse(latestSnapshot.threads, yield* readLiveSessionCwds()))
+          let users: ReadonlyArray<WorktreeUser> = latestSnapshot.threads;
+          if (confirmed) {
+            // A re-import can restore a deleted thread while the checkout is being inspected.
+            const { thread: current, runs } = yield* projections.getThreadRecords(
+              thread.id,
+              ["runs"],
+              {
+                runStatuses: ["queued"],
+              },
+            );
+            if (
+              current.deletedAt === null ||
+              !Equal.equals(current.deletedAt, thread.deletedAt) ||
+              current.projectId !== thread.projectId ||
+              current.worktreePath !== thread.worktreePath ||
+              current.branch !== thread.branch
+            )
+              return "deleted thread changed since confirmation";
+            if (hasQueuedRun(runs)) return "thread has pending work";
+            users = [...users, current];
+          }
+          if (yield* inUse(users, yield* readLiveSessionCwds()))
             return waitForStop("worktree came into use since check");
           if (deleted) {
             if (
+              !confirmed &&
               !resolveWorktreeCleanup(yield* settingsService.getSettings, thread.projectId)
                 .worktreeOnDelete
             )
@@ -2186,7 +2251,10 @@ const make = Effect.gen(function* () {
                 root: taskFolder.root,
                 force: false,
                 forget: deleted,
-                projectCommands: TaskFolders.projectCommandsForLink(thread.linkOrigin),
+                projectCommands:
+                  confirmed && confirmed.projectCommands !== "permitted"
+                    ? confirmed.projectCommands
+                    : TaskFolders.projectCommandsForLink(thread.linkOrigin),
                 guard: Effect.gen(function* () {
                   return (
                     (yield* keepReasonNow()) ??
@@ -2573,6 +2641,7 @@ const make = Effect.gen(function* () {
         ),
       );
     }
+    if (typeof trigger !== "string") return { waiting, kept };
     yield* reportOrphanWorktrees(
       roots,
       yield* projectStore.list({ includeDeleted: true }),
@@ -2901,10 +2970,47 @@ const make = Effect.gen(function* () {
     yield* SubscriptionRef.set(reportRef, latestReport);
     return latestReport;
   });
+  const removeConfirmed = Effect.fn("StorageCleanup.removeConfirmed")(function* (
+    input: ConfirmedRemoval,
+  ) {
+    const entries: StorageCleanupReportEntry[] = [];
+    yield* cleanWorktrees(
+      yield* settingsService.getSettings,
+      yield* Clock.currentTimeMillis,
+      entries,
+      input,
+    );
+    const blocked = entries.find((entry) => entry.outcome !== "removed");
+    if (blocked || entries.length === 0)
+      return yield* new DeletedThreadWorktreeError({
+        reason: blocked?.reason ?? "The deleted thread no longer has the confirmed worktree.",
+      });
+  });
   const automaticSweepQueued = yield* Ref.make(false);
   const worker = yield* makeDrainableWorker(
-    (completion: Deferred.Deferred<StorageCleanupReport, ServerSettingsError> | undefined) =>
-      (completion === undefined ? Ref.set(automaticSweepQueued, false) : Effect.void).pipe(
+    (
+      completion:
+        | Deferred.Deferred<StorageCleanupReport, ServerSettingsError>
+        | {
+            readonly input: ConfirmedRemoval;
+            readonly done: Deferred.Deferred<void, DeletedThreadWorktreeError>;
+          }
+        | undefined,
+    ) => {
+      if (completion && "input" in completion)
+        return removeConfirmed(completion.input).pipe(
+          Effect.mapError((cause) =>
+            cause._tag === "DeletedThreadWorktreeError"
+              ? cause
+              : new DeletedThreadWorktreeError({
+                  reason: "Could not check the worktree for pending work.",
+                  cause,
+                }),
+          ),
+          Deferred.into(completion.done),
+          Effect.asVoid,
+        );
+      return (completion === undefined ? Ref.set(automaticSweepQueued, false) : Effect.void).pipe(
         Effect.andThen(sweep(completion === undefined ? "automatic" : "manual")),
         Effect.exit,
         Effect.flatMap((exit) =>
@@ -2917,7 +3023,15 @@ const make = Effect.gen(function* () {
               )
             : Deferred.done(completion, exit).pipe(Effect.asVoid),
         ),
-      ),
+      );
+    },
+  );
+  const removeDeletedThreadWorktree = Effect.fn("StorageCleanup.removeDeletedThreadWorktree")(
+    function* (input: ConfirmedRemoval) {
+      const done = yield* Deferred.make<void, DeletedThreadWorktreeError>();
+      yield* worker.enqueue({ input, done });
+      return yield* Deferred.await(done);
+    },
   );
   const requestSweep = Ref.getAndSet(automaticSweepQueued, true).pipe(
     Effect.flatMap((queued) => (queued ? Effect.void : worker.enqueue(undefined))),
@@ -2991,6 +3105,7 @@ const make = Effect.gen(function* () {
   yield* start();
   return StorageCleanup.of({
     runNow,
+    removeDeletedThreadWorktree,
     latestReport: SubscriptionRef.get(reportRef),
     reports: SubscriptionRef.changes(reportRef),
     drain: worker.drain,

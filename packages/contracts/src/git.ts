@@ -191,6 +191,22 @@ export const VcsRemoveWorktreeInput = Schema.Struct({
 });
 export type VcsRemoveWorktreeInput = typeof VcsRemoveWorktreeInput.Type;
 
+export const VcsRemoveDeletedThreadWorktreeInput = Schema.Struct({
+  threadId: ThreadId,
+  cwd: NonBlankString,
+  path: NonBlankString,
+});
+export type VcsRemoveDeletedThreadWorktreeInput = typeof VcsRemoveDeletedThreadWorktreeInput.Type;
+
+export class DeletedThreadWorktreeError extends Schema.TaggedError<DeletedThreadWorktreeError>()(
+  "DeletedThreadWorktreeError",
+  { reason: Schema.String, cause: Schema.optional(Schema.Defect()) },
+) {
+  override get message(): string {
+    return this.reason;
+  }
+}
+
 export const VcsCreateRefInput = Schema.Struct({
   cwd: NonBlankString,
   refName: GitRefName,

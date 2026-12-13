@@ -4642,6 +4642,16 @@ const makeWsRpcHandlers = (
                   .pipe(Effect.ignoreCause({ log: true }), Effect.forkDetach, Effect.asVoid),
               ),
             ),
+        [WS_METHODS.vcsRemoveDeletedThreadWorktree]: (input) =>
+          storageCleanup
+            .removeDeletedThreadWorktree({ ...input, projectCommands })
+            .pipe(
+              Effect.tap(() =>
+                vcsStatusBroadcaster
+                  .refreshLocalStatus(input.path)
+                  .pipe(Effect.ignoreCause({ log: true }), Effect.forkDetach, Effect.asVoid),
+              ),
+            ),
         [WS_METHODS.vcsCreateRef]: (input) =>
           (input.switchRef
             ? assertCheckoutIdle("GitWorkflowService.createRef", input.cwd)
