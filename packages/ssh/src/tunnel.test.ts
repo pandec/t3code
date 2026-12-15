@@ -1345,6 +1345,7 @@ describe("remote launch script", () => {
         yield* fs.makeDirectory(bin);
         const writeExecutable = (file: string, contents: string) =>
           fs.writeFileString(file, contents).pipe(Effect.andThen(fs.chmod(file, 0o755)));
+        yield* writeExecutable(`${bin}/uname`, "#!/bin/sh\necho Linux\n");
         yield* writeExecutable(
           `${bin}/systemctl`,
           [
@@ -1371,7 +1372,7 @@ describe("remote launch script", () => {
               'case "$1:${2:-}" in',
               '  __ssh-helper:runtime-port) if [ -f "$HOME/service-started" ]; then echo "4242 3773";',
               '    elif [ -f "$HOME/spawned" ]; then echo "$(cat "$HOME/spawned") 3999"; fi ;;',
-              '  __ssh-helper:wait-ready) echo "$3" >>"$HOME/probed" ;;',
+              '  __ssh-helper:wait-ready) echo "port=$3 argc=$# disableCache=${NODE_DISABLE_COMPILE_CACHE:-}" >>"$HOME/probed" ;;',
               "  __ssh-helper:pick-port) echo 3999 ;;",
               "  __ssh-helper:home-owned) exit 1 ;;",
               // The launch waits for the spawned server's runtime record before it returns.
@@ -1390,7 +1391,12 @@ describe("remote launch script", () => {
           const service = yield* launch(name, false);
           assert.include(service.stdout, '{"remotePort":3773,"serverKind":"external"}', name);
           assert.isFalse(yield* fs.exists(`${service.home}/spawned`), name);
-          assert.equal(yield* fs.readFileString(`${service.home}/probed`), "3773\n", name);
+          // Legacy CLIs accept only the port and two timeouts after wait-ready.
+          assert.equal(
+            yield* fs.readFileString(`${service.home}/probed`),
+            "port=3773 argc=5 disableCache=1\n",
+            name,
+          );
         }
 
         const masked = yield* launch("masked home", true);

@@ -506,6 +506,11 @@ fi
 # shares storage with the server that app is running.
 T3_INSTALLED_LAUNCHER="$HOME/.local/bin/t3"
 if [ @@T3_PREFER_INSTALLED_LAUNCHER@@ = 1 ] && [ -x "$T3_INSTALLED_LAUNCHER" ]; then
+  # Older AppImage launchers mount at a new path per probe without telling Node.
+  # Its path-keyed cache would write another copy of the CLI on every retry.
+  if [ "\${1:-}" = "__ssh-helper" ] && [ "$(uname -s)" = Linux ]; then
+    export NODE_DISABLE_COMPILE_CACHE=1
+  fi
   exec "$T3_INSTALLED_LAUNCHER" "$@"
 fi
 T3_ARCHIVE_VERSION=@@T3_ARCHIVE_VERSION@@
@@ -803,7 +808,12 @@ NODE
 }
 wait_ready() {
   if [ "$T3_ARCHIVE_MODE" = "1" ]; then
-    "$RUNNER_FILE" __ssh-helper wait-ready "$REMOTE_PORT" "$1" "@@T3_READY_PROBE_TIMEOUT_MS@@" "$REMOTE_HOST"
+    # Older helpers only accept three arguments and already probe IPv4 loopback.
+    set -- __ssh-helper wait-ready "$REMOTE_PORT" "$1" "@@T3_READY_PROBE_TIMEOUT_MS@@"
+    if [ "$REMOTE_HOST" != "127.0.0.1" ]; then
+      set -- "$@" "$REMOTE_HOST"
+    fi
+    "$RUNNER_FILE" "$@"
     return
   fi
   node - "$REMOTE_PORT" "$1" "@@T3_READY_PROBE_TIMEOUT_MS@@" "$REMOTE_HOST" <<'NODE'
