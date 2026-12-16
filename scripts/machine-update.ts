@@ -12,7 +12,9 @@ import * as Effect from "effect/Effect";
 
 import { installedBackgroundService } from "./lib/background-service.ts";
 
-export const FLEET = ["space-mac", "grey-mac", "ubuntu-dell"] as const;
+const DESKTOP_FLEET = ["space-mac", "grey-mac", "ubuntu-dell"] as const;
+const SERVICE_HOST = "hermes-coding";
+export const FLEET = [...DESKTOP_FLEET, SERVICE_HOST] as const;
 export type Machine = (typeof FLEET)[number];
 export type UpdateStage =
   | "transport"
@@ -21,17 +23,29 @@ export type UpdateStage =
   | "pull"
   | "dependencies"
   | "desktop"
+  | "service"
   | "ios"
   | "remote";
 
-const REMOTE_STAGES = ["checkout", "pull", "dependencies", "desktop"] as const;
 const PREP_STAGES = ["checkout", "pull", "dependencies"] as const;
 const REMOTE_EXIT_CODES = {
   checkout: 41,
   pull: 42,
   dependencies: 43,
   desktop: 44,
+  service: 47,
 } as const;
+
+type RemoteStage = keyof typeof REMOTE_EXIT_CODES;
+
+function remoteSurface(target: Machine) {
+  return target === SERVICE_HOST ? "service" : "desktop";
+}
+
+function remoteStages(target: Machine): ReadonlyArray<RemoteStage> {
+  return [...PREP_STAGES, remoteSurface(target)];
+}
+
 const REMOTE_PREFLIGHT_EXIT_CODE = 46;
 const PREFLIGHT_MARKER = "__T3_PREFLIGHT_V1__";
 const OUTPUT_TAIL_CHARS = 8_192;
@@ -268,7 +282,7 @@ export function resolveLocalMachine(
     if (machine !== undefined) return machine;
   }
   throw new MachineUpdateError(
-    `Unknown local machine "${override ?? hostname}". Use --local-machine ${FLEET.join("|")} to override.`,
+    `Unknown local machine "${override ?? hostname}". Use --local-machine ${DESKTOP_FLEET.join("|")} to override.`,
   );
 }
 
@@ -284,9 +298,11 @@ function readMacLocalHostname(): string | undefined {
 export function getEligibleRemoteTargets(
   localMachine: Machine,
   sshAliases: ReadonlyArray<string>,
+  requestedHosts: ReadonlyArray<string> = [],
 ): ReadonlyArray<Machine> {
   const aliases = new Set(sshAliases);
-  return FLEET.filter((machine) => machine !== localMachine && aliases.has(machine));
+  const targets = requestedHosts.includes(SERVICE_HOST) ? FLEET : DESKTOP_FLEET;
+  return targets.filter((machine) => machine !== localMachine && aliases.has(machine));
 }
 
 function readFlagValue(args: ReadonlyArray<string>, index: number, name: string): [string, number] {
@@ -388,6 +404,7 @@ export function parseSimulatedFailures(
     "pull",
     "dependencies",
     "desktop",
+    "service",
     "ios",
   ]);
   return values.map((value) => {
@@ -401,7 +418,7 @@ export function parseSimulatedFailures(
       !stages.has(stage as Exclude<UpdateStage, "remote">)
     ) {
       throw new MachineUpdateError(
-        `Invalid --fail "${value}". Expected <${FLEET.join("|")}>:<transport|preflight|checkout|pull|dependencies|desktop|ios>.`,
+        `Invalid --fail "${value}". Expected <${FLEET.join("|")}>:<${[...stages].join("|")}>.`,
       );
     }
     return { target: target as Machine, stage: stage as Exclude<UpdateStage, "remote"> };
@@ -414,6 +431,14 @@ export function validateSimulatedFailures(
 ): void {
   const remoteTargets = new Set(plan.remoteTargets);
   for (const failure of failures) {
+    if (
+      (failure.stage === "service" || failure.stage === "desktop") &&
+      failure.stage !== remoteSurface(failure.target)
+    ) {
+      throw new MachineUpdateError(
+        `Invalid --fail "${failure.target}:${failure.stage}": this target has no ${failure.stage} stage.`,
+      );
+    }
     if (remoteTargets.has(failure.target)) {
       if (failure.stage === "ios") {
         throw new MachineUpdateError(
@@ -675,7 +700,11 @@ export function buildRemotePreflightScript(): string {
   ].join("\n");
 }
 
-export function buildRemoteScript(checkout?: string, expectedBranch = "dev"): string {
+export function buildRemoteScript(
+  checkout?: string,
+  expectedBranch = "dev",
+  surface: "desktop" | "service" = "desktop",
+): string {
   return [
     "set -u",
     'printf "__T3_STAGE__ checkout\\n"',
@@ -699,13 +728,25 @@ export function buildRemoteScript(checkout?: string, expectedBranch = "dev"): st
     "git pull --ff-only || exit 42",
     'printf "__T3_STAGE__ dependencies\\n"',
     "pnpm install --frozen-lockfile --config.confirmModulesPurge=false || exit 43",
-    'printf "__T3_STAGE__ desktop\\n"',
-    "pnpm run install:desktop:dev || exit 44",
-    // A background service (systemd or launchd) runs its own pinned runtime, not the desktop app.
-    'if { [[ "$(uname -s)" == Linux ]] && systemctl --user cat t3code.service >/dev/null 2>&1; } ||',
-    '  { [[ "$(uname -s)" == Darwin ]] && [[ -f ~/Library/LaunchAgents/com.t3tools.t3code.service.plist ]]; }; then',
-    "  pnpm run release:fork || exit 44",
-    "fi",
+    `printf "__T3_STAGE__ ${surface}\\n"`,
+    ...(surface === "service"
+      ? [
+          "T3CODE_REQUIRE_SERVICE=1 pnpm run release:fork || exit 47",
+          // The standalone Linux launcher can still point at the previous upstream binary.
+          'runtime="${T3CODE_HOME:-$HOME/.t3}/runtime"',
+          'version="$(node -p \'require(process.argv[1]).activeVersion\' "$runtime/service-state.json")" || exit 47',
+          '[[ "$version" =~ ^[0-9]+[.][0-9]+[.][0-9]+-pandec[.][0-9]{8}[.][0-9]+$ ]] || exit 47',
+          '"$runtime/versions/$version/t3" install || exit 47',
+          '[[ "$("$HOME/.local/bin/t3" --version)" == "t3 v$version" ]] || exit 47',
+        ]
+      : [
+          "pnpm run install:desktop:dev || exit 44",
+          // A background service (systemd or launchd) runs its own pinned runtime, not the desktop app.
+          'if { [[ "$(uname -s)" == Linux ]] && systemctl --user cat t3code.service >/dev/null 2>&1; } ||',
+          '  { [[ "$(uname -s)" == Darwin ]] && [[ -f ~/Library/LaunchAgents/com.t3tools.t3code.service.plist ]]; }; then',
+          "  pnpm run release:fork || exit 44",
+          "fi",
+        ]),
   ].join("\n");
 }
 
@@ -725,7 +766,7 @@ export function buildRemotePreflightCommand(target: Machine): RunRequest {
       "-o",
       "ServerAliveCountMax=3",
       target,
-      "zsh",
+      target === SERVICE_HOST ? "bash" : "zsh",
       "-lc",
       shellQuote(buildRemotePreflightScript()),
     ],
@@ -753,19 +794,22 @@ export function buildRemoteCommand(
       "-o",
       "ServerAliveCountMax=3",
       target,
-      "zsh",
+      target === SERVICE_HOST ? "bash" : "zsh",
       "-lc",
-      shellQuote(buildRemoteScript(checkout, expectedBranch)),
+      shellQuote(buildRemoteScript(checkout, expectedBranch, remoteSurface(target))),
     ],
     logPath,
   };
 }
 
-export function classifyRemoteExit(exitCode: number): UpdateStage | undefined {
+export function classifyRemoteExit(
+  exitCode: number,
+  stages: ReadonlyArray<RemoteStage> = [...PREP_STAGES, "desktop", "service"],
+) {
   if (exitCode === 0) return undefined;
   if (exitCode === 255) return "transport";
   if (exitCode === REMOTE_PREFLIGHT_EXIT_CODE) return "preflight";
-  for (const stage of REMOTE_STAGES) {
+  for (const stage of stages) {
     if (REMOTE_EXIT_CODES[stage] === exitCode) return stage;
   }
   return "remote";
@@ -776,10 +820,11 @@ function resultTail(result: CommandResult): string | undefined {
   return combined || result.error;
 }
 
-function remoteResults(result: CommandResult): ReadonlyArray<StageResult> {
+function remoteResults(target: Machine, result: CommandResult): ReadonlyArray<StageResult> {
+  const stages = remoteStages(target);
   if (result.cancelled) return [{ stage: "remote", status: "CANCELLED" }];
-  const failure = classifyRemoteExit(result.exitCode);
-  if (failure === undefined) return REMOTE_STAGES.map((stage) => ({ stage, status: "OK" }));
+  const failure = classifyRemoteExit(result.exitCode, stages);
+  if (failure === undefined) return stages.map((stage) => ({ stage, status: "OK" }));
   if (failure === "transport" || failure === "preflight" || failure === "remote") {
     return [
       {
@@ -788,11 +833,11 @@ function remoteResults(result: CommandResult): ReadonlyArray<StageResult> {
         detail: result.error ?? `exit ${String(result.exitCode)}`,
         tail: resultTail(result),
       },
-      ...REMOTE_STAGES.map((stage): StageResult => ({ stage, status: "SKIPPED" })),
+      ...stages.map((stage): StageResult => ({ stage, status: "SKIPPED" })),
     ];
   }
-  const failedIndex = REMOTE_STAGES.indexOf(failure as (typeof REMOTE_STAGES)[number]);
-  return REMOTE_STAGES.map((stage, index): StageResult => ({
+  const failedIndex = stages.indexOf(failure);
+  return stages.map((stage, index): StageResult => ({
     stage,
     status: index < failedIndex ? "OK" : index === failedIndex ? "FAILED" : "SKIPPED",
     detail: index === failedIndex ? `exit ${String(result.exitCode)}` : undefined,
@@ -998,7 +1043,7 @@ export function createDryRunRunner(
       );
       const order = (failure: SimulatedFailure): number => {
         if (failure.stage === "transport") return -1;
-        return REMOTE_STAGES.indexOf(failure.stage as (typeof REMOTE_STAGES)[number]);
+        return remoteStages(request.target).findIndex((stage) => stage === failure.stage);
       };
       const failure = candidates.reduce<SimulatedFailure | undefined>(
         (earliest, candidate) =>
@@ -1232,7 +1277,7 @@ function localSurfacesLabel(plan: LocalUpdatePlan): string {
 
 function selectedTargetLabel(plan: UpdatePlan, target: Machine): string {
   const local = plan.local?.machine === target ? plan.local : undefined;
-  return `${target} ${local ? localSurfacesLabel(local) : "desktop"}`;
+  return `${target} ${local ? localSurfacesLabel(local) : remoteSurface(target)}`;
 }
 
 function preflightIssueDetail(preflight: PreflightResult): string {
@@ -1424,7 +1469,7 @@ export async function runRemoteTarget(
   preflight?: PreflightResult,
 ): Promise<TargetResult> {
   const jobId = `remote-${target}`;
-  const label = `${target} desktop`;
+  const label = `${target} ${remoteSurface(target)}`;
   const logPath = jobLogPath(dependencies, jobId);
   dependencies.progress?.start(jobId, label, "checkout");
   let stageBuffer = "";
@@ -1436,7 +1481,9 @@ export async function runRemoteTarget(
       const lines = stageBuffer.split(/[\r\n]/u);
       stageBuffer = lines.pop() ?? "";
       for (const line of lines) {
-        const stage = /^__T3_STAGE__ (checkout|pull|dependencies|desktop)$/u.exec(line)?.[1];
+        const stage = /^__T3_STAGE__ (checkout|pull|dependencies|desktop|service)$/u.exec(
+          line,
+        )?.[1];
         if (stage) dependencies.progress?.stage(jobId, stage);
       }
     },
@@ -1448,7 +1495,7 @@ export async function runRemoteTarget(
       ...(preflight
         ? ([{ stage: "preflight", status: "OK" }] satisfies ReadonlyArray<StageResult>)
         : []),
-      ...remoteResults(result),
+      ...remoteResults(target, result),
     ],
     logPath,
     hasLog: logPath !== undefined && (dependencies.runner.hasLog?.(logPath) ?? false),
@@ -1814,13 +1861,9 @@ function cleanupSuccessfulLogs(results: ReadonlyArray<TargetResult>): void {
 
 function skippedPreflightTarget(plan: UpdatePlan, decision: PreflightDecision): TargetResult {
   const local = plan.local?.machine === decision.preflight.target ? plan.local : undefined;
-  const remaining = [
-    "checkout",
-    "pull",
-    "dependencies",
-    ...(local?.desktop || !local ? (["desktop"] as const) : []),
-    ...(local && local.ios.length > 0 ? (["ios"] as const) : []),
-  ] as const;
+  const remaining = local
+    ? remainingLocalStages(local, 0)
+    : remoteStages(decision.preflight.target);
   return {
     target: decision.preflight.target,
     label: selectedTargetLabel(plan, decision.preflight.target),
@@ -2195,7 +2238,7 @@ export const HELP = `Usage: pnpm update:machines [options]
 With no selection flags, one arrow/Space selector lists remote desktops plus local desktop and, on macOS, the local iPhone and iPad. Every row starts unchecked. Any explicit selection flag defines the complete plan and suppresses the selector. All selected checkouts are inspected concurrently and dirty, uninspectable, or non-dev states are shown before mutation. Clean non-dev targets can be approved in one unchecked batch to switch to dev. When some selected targets are eligible and others are excluded, interactive runs ask (default No) before continuing with the eligible remainder; non-TTY runs skip non-dev targets while dirty or uninspectable targets fail.
 
 Options:
-  --host <alias>              Select a remote fleet desktop; repeatable
+  --host <alias>              Select a remote desktop or hermes-coding (service only); repeatable
   --include-local-desktop     Update the desktop on this machine
   --no-local-desktop          Explicitly omit this machine's desktop
   --include-local-ios         Build and install iOS on the connected iPhone
@@ -2209,6 +2252,7 @@ Options:
 
 Examples:
   pnpm update:machines
+  pnpm update:machines -- --host hermes-coding --dry-run
   pnpm update:machines -- --host grey-mac --include-local-desktop
   pnpm update:machines -- --include-local-desktop --include-local-ios
   pnpm update:machines -- --include-local-ios --include-local-ipad
@@ -2244,12 +2288,15 @@ export async function main(
   );
   const needsRemoteChoices = !options.explicitSelection || options.hosts.length > 0;
   const eligibleTargets = needsRemoteChoices
-    ? getEligibleRemoteTargets(localMachine, await readSshAliases(homeDir))
+    ? getEligibleRemoteTargets(localMachine, await readSshAliases(homeDir), options.hosts)
     : [];
-  const choices = buildSelectionChoices(eligibleTargets, localMachine, platform);
   const plan = options.explicitSelection
     ? createExplicitPlan(options, localMachine, platform, eligibleTargets)
-    : await selectUpdatePlan(choices, input, output);
+    : await selectUpdatePlan(
+        buildSelectionChoices(eligibleTargets, localMachine, platform),
+        input,
+        output,
+      );
   const failures = parseSimulatedFailures(options.simulatedFailures);
   validateSimulatedFailures(failures, plan);
 

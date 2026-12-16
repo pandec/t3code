@@ -23,7 +23,11 @@ import {
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 
-import { defaultT3Home, installedBackgroundService } from "./lib/background-service.ts";
+import {
+  defaultT3Home,
+  installedBackgroundService,
+  serviceOwnsHome,
+} from "./lib/background-service.ts";
 import { resolveMacDevSigningIdentity } from "./lib/mac-dev-signing.ts";
 import { loadRepoEnv } from "./lib/public-config.ts";
 import { releasePackageFiles } from "./update-release-package-versions.ts";
@@ -241,6 +245,11 @@ const [hostPlatform, hostArch] = await Effect.runPromise(
   Effect.all([HostProcess.Platform, HostProcess.Architecture]),
 );
 const target = hostTarget(hostPlatform, hostArch);
+const requireService = process.env["T3CODE_REQUIRE_SERVICE"] === "1";
+const requiredService = requireService ? installedBackgroundService(hostPlatform) : undefined;
+if (requireService && (!requiredService || !serviceOwnsHome(requiredService, t3Home))) {
+  throw new Error(`No background service installed for ${t3Home}.`);
+}
 // build-cli-archive needs it only at the end, after the long build.
 if (target.platform === "linux" && NodeChildProcess.spawnSync("patchelf", ["--version"]).error) {
   throw new Error("patchelf is missing; install it with `sudo apt install patchelf`.");
@@ -275,10 +284,10 @@ try {
 await run("apps/server/dist-exe/t3", ["update", version, "--yes", "--allow-downgrade"], {
   [CLI_RELEASE_BASE_URL_ENV]: NodeURL.pathToFileURL(releaseRoot).href,
 });
-const service = installedBackgroundService(hostPlatform);
+const service = requiredService ?? installedBackgroundService(hostPlatform);
 if (service !== undefined) {
   // `update` leaves a service that serves another home alone.
-  if (service.home === t3Home) {
+  if (requireService || service.home === t3Home) {
     await verifyServiceServes(version, service.restartCommand);
   } else {
     console.log(
