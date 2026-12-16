@@ -10,14 +10,14 @@ To free a default shortcut, choose **Unassign** from its row menu (**Reset to de
 
 | Action                      | Default         | Notes                                                                                                                                    |
 | --------------------------- | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| Start / finish dictation    | `mod+shift+d`   | `Esc` discards. See [Voice input](./voice-input.md).                                                                                     |
+| Start / finish dictation    | `mod+shift+d`   | `Esc` discards the recording and keeps your edits. See [Voice input](./voice-input.md).                                                  |
 | Opposite queue/steer action | `mod+Enter`     | Uses the non-default follow-up behavior while a turn runs.                                                                               |
 | Start thread in background  | `mod+Alt+Enter` | Also `mod+Enter` in a new thread; opens a fresh draft immediately.                                                                       |
 | Send and go to next thread  | `mod+Enter`     | In an idle thread. Add `Shift` if sending needs `mod+Enter`.                                                                             |
 | Send first queued message   | `Ctrl+Enter`    | Empty or unfocused composer on Windows/Linux; `mod+Shift+Enter` also works while typing. Steers if running, or starts a turn if stopped. |
 | Pick model                  | `mod+shift+m`   | `mod+shift+up/down` switches providers inside the picker.                                                                                |
 | Pick host / environment     | `mod+shift+h`   | Bind **Composer: Cycle Host** to step without a menu.                                                                                    |
-| Pick effort                 | `mod+shift+e`   | Bind **Increase/Decrease Effort** to step without a menu.                                                                                |
+| Pick effort                 | `mod+shift+e`   | Use `ctrl+shift+,` to decrease effort or `ctrl+shift+.` to increase it without opening the picker. Use Control on Mac too.               |
 | Pick permissions            | `mod+shift+a`   |                                                                                                                                          |
 | Pick workspace mode         | `mod+shift+x`   | `mod+shift+l` reuses the previous worktree directly.                                                                                     |
 | Pick Git branch             | `mod+shift+g`   |                                                                                                                                          |
@@ -45,14 +45,6 @@ On web and desktop, open the command palette (`mod+k`) and choose **Rename curre
 ## Split view
 
 With [two threads side by side](./thread-sidebar.md#view-two-threads-side-by-side), `mod+\` moves focus to the other pane and `mod+shift+\` swaps the threads. Remap them under **Thread Pane: Focus Other** and **Thread Pane: Swap**.
-
-## Previous thread on desktop
-
-`Ctrl+Tab` (Control on macOS too) switches between the current and previously viewed thread or unsent draft in the desktop app. Remap it under **Thread: Last Visited**.
-
-- Opening a third thread replaces the older entry in the pair; restarting the app clears it. A sent draft keeps its place as the new thread; a discarded draft drops out.
-- It works from the composer and terminal. In split view, it follows the focused pane and focuses the other pane when that thread is already visible. Switching to a draft from the right pane closes the split.
-- It does not handle keys inside an embedded browser page and is unavailable on web and mobile.
 
 ## Find
 
@@ -107,9 +99,12 @@ The last matching rule in `keybindings.json` wins, even across different command
 - `thread.popout` (desktop only) opens the thread in its own window or returns it to the main window. Enable **Settings → Labs → Thread pop-out windows** and assign a shortcut to use it.
 - `thread.regenerateTitle`: Regenerates the focused thread's title (unbound by default).
 - `thread.archive`: Archives the focused thread (unbound by default). While the thread works, it [archives when done](./thread-sidebar.md#archive-when-done); press it again to cancel. It does nothing while a dialog, menu, or popover is open, and neither does `thread.undo`.
+- `thread.toggleRead` (unbound by default): Marks the focused thread's latest result read or unread.
 - `chat.citeSelection`: Cites the text selected in an assistant message, like clicking **Cite** (unbound by default).
 - `thread.undo` (`mod+z`): Undoes recent sidebar actions (unpin, settle, snooze, archive, discard draft) within 5 seconds, including consecutive actions of the same kind.
 - `navigation.back` (`mod+[`) / `navigation.forward` (`mod+]`): Moves through visited pages.
+- `thread.recent.next` (`Ctrl+Tab`) / `thread.recent.previous` (`Ctrl+Shift+Tab`) switch between recent threads and unsent drafts in this window. Tap `Ctrl+Tab` to go back, or hold `Ctrl` and use `Tab` or `Shift+Tab` to move through the list. Release `Ctrl` to open the selection or press `Esc` to cancel. In split view, the switcher follows the focused pane. Opening a draft from the right pane closes the split.
+  - The defaults work on desktop, including in the composer and terminal. Browsers reserve `Ctrl+Tab`, so bind another `Ctrl` shortcut on web. A binding without `Ctrl` switches immediately.
 - `chat.new` / `chat.newLocal` / `chat.newWithoutProject` (`mod+alt+n`): Start new threads using your [new-thread defaults](./thread-sidebar.md#start-a-thread) or [without a project](./thread-sidebar.md#start-without-a-project).
 
 ## Reserved and platform shortcuts

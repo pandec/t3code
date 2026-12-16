@@ -149,7 +149,7 @@ describe("scan cache round trip", () => {
     );
     expect(migrated).toEqual(expected);
     expect(migrated.get("/deleted/session.jsonl")?.records[0]?.speed).toBe("standard");
-    expect(encodeScanCache(migrated).version).toBe(20);
+    expect(encodeScanCache(migrated).version).toBe(21);
     expect(decodeScanCache(encodeScanCache(migrated), TEST_FORMAT_MAP)).toEqual(expected);
   });
 
@@ -595,10 +595,10 @@ describe("scan cache round trip", () => {
     expect(restored).toEqual(original);
   });
 
-  it.each([6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17])(
+  it.each([6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20])(
     "migrates upstream v%s by shape, keeping history and diagnostics but re-parsing",
     (version) => {
-      // Upstream v6–v13 share the fork's file names and versions. Its entries carry a whole-file
+      // Upstream v6–v13 and v18–v20 share the fork's file names and versions. Its entries carry a whole-file
       // `mr` instead of `x`/`tx`, its v7+ rows put a nullable tier turn at index 12, where the fork
       // marks provisional records, and its v13+ rows put one-hour cache writes after it.
       const pending = record({
@@ -791,8 +791,11 @@ describe("scan cache round trip", () => {
 
     const restored = decodeScanCache(JSON.parse(JSON.stringify(v18)), TEST_FORMAT_MAP);
 
-    // Claude diagnostics are always undated, so its entries resume unchanged.
-    expect(restored.get("/claude.jsonl")).toEqual(original.get("/claude.jsonl"));
+    expect(restored.get("/claude.jsonl")).toEqual({
+      ...original.get("/claude.jsonl"),
+      requiresReparse: true,
+      position: MIGRATED_POSITION,
+    });
     expect(restored.get("/clean-codex.jsonl")).toEqual(original.get("/clean-codex.jsonl"));
     // A deleted rollout keeps its records and count; a live one re-parses to date them.
     expect(restored.get("/skipped-codex.jsonl")).toEqual({
@@ -803,43 +806,54 @@ describe("scan cache round trip", () => {
     expect(decodeScanCache(encodeScanCache(restored), TEST_FORMAT_MAP)).toEqual(restored);
   });
 
-  it("re-parses live fork v19 Grok entries, which lack model calls, and resumes the rest", () => {
-    const original = cacheWith([["/claude.jsonl", 100, [record()]]]);
-    original.set("/claude.jsonl", {
+  it.each([19, 20])("migrates fork v%s estimates, diagnostics and model calls", (version) => {
+    const original = cacheWith([["/claude.jsonl", 100, [record({ provisional: true })]]]);
+    const claude = {
       ...original.get("/claude.jsonl")!,
       malformedRecords: [5, 6],
       tailMalformedRecords: [7],
-    });
-    const grok = record({ provider: "grok", dedupeKey: "s:1786000000000:claude-fable-5" });
-    original.set("/grok.jsonl", {
-      ...original.get("/claude.jsonl")!,
-      provider: "grok",
-      records: [grok],
-    });
-    const v19 = { ...encodeScanCache(original), version: 19 };
-
-    const restored = decodeScanCache(JSON.parse(JSON.stringify(v19)), TEST_FORMAT_MAP);
-
-    expect(restored.get("/claude.jsonl")).toEqual(original.get("/claude.jsonl"));
-    expect(restored.get("/grok.jsonl")).toEqual({
-      ...original.get("/grok.jsonl")!,
-      requiresReparse: true,
-      position: MIGRATED_POSITION,
-    });
+    };
+    original.set("/claude.jsonl", claude);
+    const grok = {
+      ...claude,
+      provider: "grok" as const,
+      records: [
+        record({
+          provider: "grok",
+          dedupeKey: "s:1786000000000:claude-fable-5",
+          ...(version === 20 ? { modelCalls: 8 } : {}),
+        }),
+      ],
+    };
+    original.set("/grok.jsonl", grok);
+    const codex = {
+      ...claude,
+      provider: "codex" as const,
+      records: [record({ provider: "codex", unresolvedServiceTierTurnId: "native-turn" })],
+      position: position({ state: codexState() }),
+    };
+    original.set("/codex.jsonl", codex);
+    const legacy = { ...encodeScanCache(original), version };
+    const restored = decodeScanCache(legacy, TEST_FORMAT_MAP);
+    const reparse = { requiresReparse: true, position: MIGRATED_POSITION };
+    expect(restored.get("/claude.jsonl")).toEqual({ ...claude, ...reparse });
+    expect(restored.get("/grok.jsonl")).toEqual(version === 19 ? { ...grok, ...reparse } : grok);
+    expect(restored.get("/codex.jsonl")).toEqual(codex);
+    expect(decodeScanCache(encodeScanCache(restored), TEST_FORMAT_MAP)).toEqual(restored);
   });
 
-  it("reads upstream v18 model calls from the column fork rows use for tier turns", () => {
+  it.each([18, 19, 20])("reads upstream v%s model calls at the fork tier index", (version) => {
     const encoded = encodeScanCache(cacheWith([["/gone.jsonl", 100, [record()]]]));
     const { x: _x, tx: _tx, ...file } = encoded.files["/gone.jsonl"]!;
-    const upstreamV18 = {
+    const upstream = {
       ...encoded,
-      version: 18,
-      files: { "/gone.jsonl": { ...file, mr: 0, r: [[...file.r[0]!, null, 0, 8]] } },
+      version,
+      files: { "/gone.jsonl": { ...file, mr: 1, mt: [6], r: [[...file.r[0]!, null, 0, 8]] } },
     };
 
-    const restored = decodeScanCache(JSON.parse(JSON.stringify(upstreamV18)), TEST_FORMAT_MAP);
-
+    const restored = decodeScanCache(upstream, TEST_FORMAT_MAP);
     expect(restored.get("/gone.jsonl")?.records).toEqual([{ ...record(), modelCalls: 8 }]);
+    expect(restored.get("/gone.jsonl")?.malformedRecords).toEqual([6]);
     expect(restored.get("/gone.jsonl")?.requiresReparse).toBe(true);
   });
 

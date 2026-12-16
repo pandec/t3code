@@ -8,10 +8,15 @@ import {
   RunId,
   ThreadId,
 } from "@t3tools/contracts";
+import { fromRunner } from "@t3tools/provider-core/server/textGenerationOperations";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
 import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
+
+export const testTextGeneration = fromRunner("MessageArtifactsTest", ({ operation }) =>
+  Effect.die(new Error(`Unexpected text generation operation: ${operation}`)),
+);
 
 /** Projects a thread with one message through the v2 store, as the orchestrator would. */
 export const seedMessage = Effect.fn("seedMessage")(function* (input: {

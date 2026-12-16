@@ -16,6 +16,7 @@ import { Group, GroupSeparator } from "~/components/ui/group";
 import { Menu, MenuItem, MenuItemLabel, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { Toggle } from "~/components/ui/toggle";
 import { DIFF_SURFACE_THEME_UNSAFE_CSS } from "~/lib/diffRendering";
+import { isElementOfAnyWindow } from "~/lib/ownerWindow";
 import { cn, isMacPlatform } from "~/lib/utils";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 
@@ -271,7 +272,7 @@ export function isScopedSelectAllEvent(event: ReactKeyboardEvent<HTMLElement>) {
     (mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey) &&
     !event.shiftKey &&
     !event.altKey &&
-    event.target instanceof Node &&
+    isElementOfAnyWindow(event.target) &&
     event.currentTarget.contains(event.target)
   );
 }
@@ -282,11 +283,10 @@ export function selectRenderedContentOnSelectAll(event: ReactKeyboardEvent<HTMLE
   const origin = event.nativeEvent.composedPath()[0];
   if (
     !isScopedSelectAllEvent(event) ||
-    origin instanceof HTMLInputElement ||
-    origin instanceof HTMLTextAreaElement
+    (origin && isElementOfAnyWindow(origin) && origin.matches("input, textarea"))
   ) {
     return;
   }
   event.preventDefault();
-  window.getSelection()?.selectAllChildren(event.currentTarget);
+  event.currentTarget.ownerDocument.getSelection()?.selectAllChildren(event.currentTarget);
 }

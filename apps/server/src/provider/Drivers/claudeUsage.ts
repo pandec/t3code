@@ -1,6 +1,7 @@
 import type { ClaudeSettings } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 
 import {
   parseTimestampMs,
@@ -39,6 +40,24 @@ function cacheCreation1h(usage: Record<string, unknown>): { cacheCreation1hToken
   return tokens > 0 ? { cacheCreation1hTokens: tokens } : {};
 }
 
+const isOutputTokenDetails = Schema.is(Schema.Struct({ thinking_tokens: Schema.Number }));
+
+function tokenTotals(usage: Record<string, unknown>) {
+  const outputTokens = tokenCount(usage["output_tokens"]);
+  const details = usage["output_tokens_details"];
+  const thinking =
+    details !== undefined && isOutputTokenDetails(details)
+      ? tokenCount(details.thinking_tokens)
+      : 0;
+  return {
+    uncachedInputTokens: tokenCount(usage["input_tokens"]),
+    cachedInputTokens: tokenCount(usage["cache_read_input_tokens"]),
+    cacheCreationTokens: tokenCount(usage["cache_creation_input_tokens"]),
+    outputTokens,
+    reasoningTokens: Math.min(outputTokens, thinking),
+  };
+}
+
 function parseClaudeRecord(parsed: unknown): readonly UsageRecord[] {
   if (typeof parsed !== "object" || parsed === null) return [];
 
@@ -65,38 +84,26 @@ function parseClaudeRecord(parsed: unknown): readonly UsageRecord[] {
     messageId === null && requestId === null ? null : `${messageId ?? ""}:${requestId ?? ""}`;
 
   const cost = record["costUSD"];
-  const inputTokens = tokenCount(usageRecord["input_tokens"]);
-  const outputTokens = tokenCount(usageRecord["output_tokens"]);
-  const cacheCreationTokens = tokenCount(usageRecord["cache_creation_input_tokens"]);
+  const totals = tokenTotals(usageRecord);
   // Claude Code fills the cache fields in once real usage arrives, and always
   // writes the output count, so a record with neither cache field and no
   // output is the placeholder estimate.
   const provisional =
     !("cache_read_input_tokens" in usageRecord) &&
     !("cache_creation_input_tokens" in usageRecord) &&
-    outputTokens === 0;
+    totals.outputTokens === 0;
+  if (provisional) {
+    // The estimate covers the entire prompt, which proxied models mostly read from cache.
+    totals.cachedInputTokens = totals.uncachedInputTokens;
+    totals.uncachedInputTokens = 0;
+  }
 
   const executor: UsageRecord = {
     provider: "claude",
     timestampMs,
     model,
     sessionId: typeof record["sessionId"] === "string" ? record["sessionId"] : "",
-    totals: {
-      // The estimate covers the whole prompt. Proxied requests that report
-      // usage read about 96% of it from cache, so counting it as uncached
-      // would bill a guess at full price.
-      uncachedInputTokens: provisional ? 0 : inputTokens,
-      cachedInputTokens: provisional
-        ? inputTokens
-        : tokenCount(usageRecord["cache_read_input_tokens"]),
-      cacheCreationTokens,
-      outputTokens,
-      // Thinking is billed as output; Claude Code breaks it out on completion.
-      reasoningTokens: Math.min(
-        outputTokens,
-        tokenCount(nested(usageRecord["output_tokens_details"])["thinking_tokens"]),
-      ),
-    },
+    totals,
     ...cacheCreation1h(usageRecord),
     reportedCostUsd: typeof cost === "number" && Number.isFinite(cost) ? cost : null,
     speed: usageRecord["speed"] === "fast" ? "fast" : "standard",
@@ -123,13 +130,7 @@ function parseClaudeRecord(parsed: unknown): readonly UsageRecord[] {
       timestampMs,
       model: advisorModel,
       sessionId: executor.sessionId,
-      totals: {
-        uncachedInputTokens: tokenCount(advisor["input_tokens"]),
-        cachedInputTokens: tokenCount(advisor["cache_read_input_tokens"]),
-        cacheCreationTokens: tokenCount(advisor["cache_creation_input_tokens"]),
-        outputTokens: tokenCount(advisor["output_tokens"]),
-        reasoningTokens: 0,
-      },
+      totals: tokenTotals(advisor),
       ...cacheCreation1h(advisor),
       reportedCostUsd: null,
       speed: executor.speed,
@@ -137,10 +138,6 @@ function parseClaudeRecord(parsed: unknown): readonly UsageRecord[] {
     });
   }
   return records;
-}
-
-function nested(value: unknown): Record<string, unknown> {
-  return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
 }
 
 export const claudeUsageFormat: TranscriptUsageFormat<void> = {

@@ -5,6 +5,7 @@ import { EnvironmentId, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
+import { searchArchivedThreads } from "./components/settings/SettingsPanels.logic";
 import { buildArchivedThreadGroups } from "./archivedThreadGrouping";
 
 const localEnvironmentId = EnvironmentId.make("local");
@@ -140,6 +141,13 @@ describe("buildArchivedThreadGroups", () => {
         ]),
       ],
     });
+
+    const group = groups[0]!;
+    const search = (query: string) =>
+      searchArchivedThreads(group.threads, group.displayName, query).map((row) => row.thread.id);
+    expect(search("grey 5.4")).toEqual(["remote-thread"]);
+    expect(search("remtoe")).toEqual(["remote-thread"]);
+    expect(search("chat")).toEqual(["remote-thread", "local-thread"]);
 
     expect(groups).toHaveLength(1);
     expect(groups[0]?.displayName).toBe("T3 Code");

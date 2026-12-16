@@ -23,11 +23,11 @@ import {
   assistantCitationNavigation,
   assistantCitationRoute,
   openAssistantCitation,
+  useSideChatParentId,
 } from "../../lib/assistantCitationNavigation";
 import { isThreadPoppedOut } from "../../threadPopoutStore";
 import { useOwnerWindow } from "../../lib/ownerWindow";
 import { cn } from "~/lib/utils";
-import { useQuietThreadShell } from "~/state/entities";
 import { ContextChip, ContextChipAction, ContextChipLabel } from "../ContextChip";
 import { useOpenThreadInPane } from "../thread-split/useOpenThreadInPane";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
@@ -47,32 +47,32 @@ export function useOpenCitationSource() {
   const openThreadInPane = useOpenThreadInPane();
   return (
     citation: AssistantCitation,
-    sourceThread: Parameters<typeof openAssistantCitation>[2],
+    parentThreadId: Parameters<typeof openAssistantCitation>[2],
   ) => {
     if (view !== window || isThreadPoppedOut(citation)) {
-      openAssistantCitation(navigate, citation, sourceThread);
+      openAssistantCitation(navigate, citation, parentThreadId);
       return;
     }
     // Fork: in split view the source opens in the pane the chip sits in.
-    const navigation = assistantCitationNavigation(citation, sourceThread);
+    const navigation = assistantCitationNavigation(citation, parentThreadId);
     openThreadInPane(navigation.params, { hash: navigation.hash, state: navigation.state });
   };
 }
 
 function useCitationSourceLinkProps(citation: AssistantCitation) {
   const openCitation = useOpenCitationSource();
-  const sourceThread = useQuietThreadShell(
+  const parentThreadId = useSideChatParentId(
     scopeThreadRef(citation.environmentId, citation.threadId),
   );
   return {
-    ...assistantCitationRoute(citation, sourceThread),
+    ...assistantCitationRoute(citation, parentThreadId),
     "data-markdown-copy": serializeAssistantCitation(citation),
     onClick: (event: ReactMouseEvent<HTMLAnchorElement>) => {
       if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
         return;
       }
       event.preventDefault();
-      openCitation(citation, sourceThread);
+      openCitation(citation, parentThreadId);
     },
   };
 }

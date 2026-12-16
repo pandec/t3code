@@ -373,8 +373,8 @@ export function ImageAnnotationOverlay({
       doneButtonRef.current?.focus({ preventScroll: true });
       return;
     }
-    const targetTag = isElementOfAnyWindow(event.target) ? event.target.localName : null;
-    if (targetTag === "input") return;
+    const targetTag = isElementOfAnyWindow(event.target) ? event.target.tagName : null;
+    if (targetTag === "INPUT") return;
     const isMac = isMacPlatform(navigator.platform);
     const mod = isMac ? event.metaKey : event.ctrlKey;
     const otherMod = isMac ? event.ctrlKey : event.metaKey;
@@ -386,7 +386,7 @@ export function ImageAnnotationOverlay({
     }
     if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
     // Enter on a focused button presses that button instead.
-    if (event.key === "Enter" && targetTag !== "button") {
+    if (event.key === "Enter" && targetTag !== "BUTTON") {
       event.preventDefault();
       void done();
       return;

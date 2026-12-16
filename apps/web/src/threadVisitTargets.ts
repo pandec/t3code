@@ -1,4 +1,5 @@
 /** Resolves remembered thread visits against live state (see threadLastVisited). */
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { isListedThreadLineage, type ScopedThreadRef } from "@t3tools/contracts";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
@@ -35,7 +36,7 @@ function isThreadOpenable(ref: ScopedThreadRef): boolean {
   const key = scopedThreadKey(ref);
   if (shell !== null) {
     if (shell.archivedAt !== null || !isListedThreadLineage(shell.lineage)) return false;
-    if (state !== null) noteShellSeen(key, state.generation);
+    if (state !== null) noteShellSeen(key, state.generation, shell);
     return true;
   }
   // A shell that omits older settled threads holds one only while it is open or paged in. Within
@@ -44,24 +45,32 @@ function isThreadOpenable(ref: ScopedThreadRef): boolean {
   return (
     !appAtomRegistry.get(environmentThreadShells.anyEnvironmentHidingAtom) &&
     state !== null &&
-    shellSeenAtGeneration.get(key) === state.generation &&
+    recentShells.get(key)?.generation === state.generation &&
     Option.exists(state.snapshot, (snapshot) => snapshot.olderSettled !== undefined) &&
     !state.removedAt.has(ref.threadId)
   );
 }
 
-// Shell generation at which recently visited threads last had an unarchived shell. History holds
-// two targets, so a few recent entries cover them.
-const shellSeenAtGeneration = new Map<string, number>();
+// Retain a few recent rows for settled threads that leave the shell when closed.
+const recentShells = new Map<string, { generation: number; shell: EnvironmentThreadShell }>();
 const SHELL_SEEN_LIMIT = 4;
 
-function noteShellSeen(key: string, generation: number): void {
-  shellSeenAtGeneration.delete(key);
-  shellSeenAtGeneration.set(key, generation);
-  if (shellSeenAtGeneration.size > SHELL_SEEN_LIMIT) {
-    const oldest = shellSeenAtGeneration.keys().next();
-    if (oldest.done !== true) shellSeenAtGeneration.delete(oldest.value);
+function noteShellSeen(key: string, generation: number, shell: EnvironmentThreadShell): void {
+  recentShells.delete(key);
+  recentShells.set(key, { generation, shell });
+  if (recentShells.size > SHELL_SEEN_LIMIT) {
+    const oldest = recentShells.keys().next();
+    if (oldest.done !== true) recentShells.delete(oldest.value);
   }
+}
+
+export function readOffShellVisits(): ReadonlyMap<string, EnvironmentThreadShell> {
+  const available = new Map<string, EnvironmentThreadShell>();
+  for (const [key, { shell }] of recentShells) {
+    const ref = scopeThreadRef(shell.environmentId, shell.id);
+    if (readThreadShell(ref) === null && isThreadOpenable(ref)) available.set(key, shell);
+  }
+  return available;
 }
 
 /** Notes the focused thread's shell while it is open: an older settled one loses it on leaving. */
@@ -87,18 +96,23 @@ export function rememberDraftThreadRef(draftId: DraftId): void {
   );
 }
 
-// A sent draft resolves to its thread; a discarded one never got a thread.
-export function resolveVisitTarget(target: ThreadRouteTarget): ThreadRouteTarget | null {
-  if (target.kind === "server") {
-    return isThreadOpenable(target.threadRef) ? target : null;
-  }
-  const session = useComposerDraftStore.getState().getDraftSession(target.draftId);
+// Promotion can precede the first shell update. Coalesce the visit immediately and
+// let the caller check availability against its own snapshot.
+export function resolveDraftVisit(target: ThreadRouteTarget): ThreadRouteTarget | null {
+  if (target.kind === "server") return target;
+  const store = useComposerDraftStore.getState();
+  const session = store.getDraftSession(target.draftId);
   if (session !== null && session.promotedTo == null) return target;
-  rememberDraftThreadRef(target.draftId);
-  const threadRef = draftVisitThreadRefs.get(target.draftId);
-  return threadRef !== undefined && isThreadOpenable(threadRef)
-    ? { kind: "server", threadRef }
-    : null;
+  const threadRef =
+    session?.promotedTo ??
+    store.getPromotedDraftRedirect(target.draftId) ??
+    draftVisitThreadRefs.get(target.draftId);
+  return threadRef ? { kind: "server", threadRef } : null;
+}
+
+export function resolveVisitTarget(target: ThreadRouteTarget): ThreadRouteTarget | null {
+  const visit = resolveDraftVisit(target);
+  return visit?.kind === "server" && !isThreadOpenable(visit.threadRef) ? null : visit;
 }
 
 /**

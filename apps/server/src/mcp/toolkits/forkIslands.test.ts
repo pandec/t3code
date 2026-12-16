@@ -3,6 +3,7 @@ import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -27,6 +28,7 @@ import * as ProjectSetupScriptRunner from "../../project/ProjectSetupScriptRunne
 import * as PullRequestReviewGuideService from "../../pullRequest/PullRequestReviewGuideService.ts";
 import * as PullRequestService from "../../pullRequest/PullRequestService.ts";
 import * as EnvironmentTheme from "../../environmentTheme.ts";
+import * as HomeWidgets from "../../homeWidgets.ts";
 import * as ProviderRegistry from "../../provider/ProviderRegistry.ts";
 import * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService.ts";
 import * as SecretRequests from "../../secrets/SecretRequests.ts";
@@ -110,6 +112,8 @@ const StubServicesLive = Layer.mergeAll(
   Layer.mock(PullRequestReviewGuideService.PullRequestReviewGuideService)({}),
   Layer.mock(PullRequestService.PullRequestService)({}),
   Layer.mock(EnvironmentTheme.EnvironmentThemeService)({}),
+  FeatureFlags.layerTest({ homeWidgets: true }),
+  Layer.mock(HomeWidgets.HomeWidgetService)({}),
   Layer.mock(IssueService.IssueService)({}),
   Layer.mock(ThreadIssueService.ThreadIssueService)({}),
   Layer.mock(FeedbackStore.FeedbackStore)({}),
@@ -221,6 +225,9 @@ it.effect("fork tools are listed on the islands their capabilities name", () =>
         const names = toolNames(yield* session.call(2, "tools/list", {}));
         expect(names, session.path).toEqual(
           expect.arrayContaining([
+            "t3_widget_set",
+            "t3_widget_list",
+            "t3_widget_delete",
             "archive_thread",
             "t3_project_actions_upsert",
             "t3_project_actions_remove",
@@ -228,6 +235,7 @@ it.effect("fork tools are listed on the islands their capabilities name", () =>
             "t3_thread_groups",
           ]),
         );
+        expect(names.includes("t3_preview_list"), session.path).toBe(capabilities.has("preview"));
         expect(names.includes("voice_reply"), session.path).toBe(capabilities.has("voice"));
       }
       expect(paths.size).toBe(8);

@@ -98,7 +98,7 @@ vi.mock("gt-react-native", async (importOriginal) => {
     ...gt,
     useGT: () => sourceGT,
     useLocale: () => "en",
-    useMessages: () => gt.mFallback,
+    useMessages: () => gt.mSource,
   };
 });
 vi.mock("@t3tools/client-runtime/state/context-window", async (importOriginal) => ({
@@ -741,6 +741,36 @@ describe("mobile task permissions", () => {
       expect(answer).not.toHaveProperty("selectedOptionValues");
     },
   );
+
+  it("sends the latest answer with the staged provider when a question resumes by message", async () => {
+    state.grantedEnvironments.add("secondary");
+    const requestId = RuntimeRequestId.make("resume-by-message");
+    state.pendingRequests = {
+      approvals: [],
+      userInputs: [
+        {
+          requestId,
+          createdAt: "2026-09-05T00:00:00.000Z",
+          responseCapability: "message",
+          dismissible: false,
+          questions: [state.question],
+        },
+      ],
+    };
+    const requests = useSelectedThreadRequests();
+    const pick = { instanceId: ProviderInstanceId.make("claude"), model: "sonnet" };
+    appAtomRegistry.set(threadStagedSettingsAtom, {
+      "secondary:thread": {
+        modelSelection: { value: pick, baseline: state.thread.modelSelection as ModelSelection },
+      },
+    });
+    requests.onChangeUserInputCustomAnswer(requestId, state.question.id, "Rust");
+    await requests.onSubmitUserInput();
+    expect(state.answer).toHaveBeenCalledWith({
+      environmentId: "secondary",
+      input: { threadId: "thread", requestId, answers: { language: "Rust" }, modelSelection: pick },
+    });
+  });
 
   it("keeps answer drafts editable after revocation while blocking their submission", async () => {
     state.pendingRequests = {

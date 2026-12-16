@@ -4,17 +4,22 @@ import {
   USAGE_CONTRACT_VERSION,
   type EnvironmentId,
   type UsageAccessRequest,
+  type UsageProviderKind,
   type UsageSummaryInput,
 } from "@t3tools/contracts";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import { refreshUsage, usageSummaryInput } from "@t3tools/client-runtime/state/usage";
+import {
+  refreshUsage,
+  usageSummaryInput,
+  withoutUsageProviders,
+} from "@t3tools/client-runtime/state/usage";
 import {
   resolveUsageAccess,
   unansweredUsageAccessRequests,
 } from "@t3tools/client-runtime/state/usage-access";
 import { mergeUsage, type EnvironmentUsage, type MergedUsage } from "@t3tools/shared/usageMerge";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { mFallback, useMessages } from "gt-react-native";
+import { mSource, useMessages } from "gt-react-native";
 import { use, useCallback, useMemo } from "react";
 
 import { useAtomValueWhileVisible } from "../features/home/home-route-visibility";
@@ -62,7 +67,7 @@ const usageByWindowAtom = Atom.family((windowKey: string) =>
           hasSessionError,
         },
         // English: the screen resolves it, and this atom outlives a language switch.
-        mFallback,
+        mSource,
       );
       if (!access.canReadDiagnostics) {
         // Map upstream's access check onto the fork's coverage states: a check
@@ -156,7 +161,8 @@ export interface UsageView {
 
 export function useUsage(
   input: UsageSummaryInput,
-  selectedEnvironmentIds: ReadonlySet<EnvironmentId> | null = null,
+  selectedEnvironmentIds: ReadonlySet<EnvironmentId> | null,
+  hiddenProviders: ReadonlySet<UsageProviderKind>,
   /** Off, it lists the environments without loading their usage. */
   load = true,
 ): UsageView {
@@ -195,13 +201,18 @@ export function useUsage(
       ),
     [markedEnvironments, messages],
   );
-  const selectedEnvironments = useMemo(
-    () =>
+  const selectedEnvironments = useMemo(() => {
+    const selected =
       selectedEnvironmentIds === null
         ? environments
-        : environments.filter(({ environmentId }) => selectedEnvironmentIds.has(environmentId)),
-    [environments, selectedEnvironmentIds],
-  );
+        : environments.filter(({ environmentId }) => selectedEnvironmentIds.has(environmentId));
+    if (hiddenProviders.size === 0) return selected;
+    return selected.map((environment) =>
+      environment.state.kind === "reported"
+        ? { ...environment, state: withoutUsageProviders([environment.state], hiddenProviders)[0]! }
+        : environment,
+    );
+  }, [environments, selectedEnvironmentIds, hiddenProviders]);
 
   // The shared helper refetches model pricing, then rescans each selected
   // environment's transcripts, so a model released since the last daily fetch

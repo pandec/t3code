@@ -1,3 +1,4 @@
+import { RegistryProvider } from "@effect/atom-react";
 import type { ChildThreadApproval } from "@t3tools/client-runtime/state/thread-requests";
 import { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
@@ -6,15 +7,15 @@ import { expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../../test/render";
 
-const state = vi.hoisted(() => ({ respond: vi.fn(), approvalsAtom: null as unknown }));
+const state = vi.hoisted(() => ({ respond: vi.fn() }));
 
-vi.mock("../../state/session", () => ({ useEnvironmentScope: () => true }));
-vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => state.respond }));
-vi.mock("../../state/threads", () => ({
-  childThreadApprovalsAtom: () => state.approvalsAtom,
-  threadEnvironment: { respondToApproval: {} },
+vi.mock("../../state/session", async (original) => ({
+  ...(await original<typeof import("../../state/session")>()),
+  useEnvironmentScope: () => true,
 }));
+vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => state.respond }));
 
+import { childThreadApprovalsAtom } from "../../state/threads";
 import { ChildThreadApprovals } from "./ChildThreadApprovals";
 
 function setup() {
@@ -26,7 +27,7 @@ function setup() {
     environmentId: EnvironmentId.make("child-env"),
     threadId: ThreadId.make("child"),
   };
-  state.approvalsAtom = Atom.make<ReadonlyArray<ChildThreadApproval>>([
+  const approvals: ReadonlyArray<ChildThreadApproval> = [
     {
       thread,
       title: "Compile task",
@@ -38,13 +39,18 @@ function setup() {
         responseCapability: "live",
       },
     },
-  ]);
-  return thread;
+  ];
+  return { thread, approvals };
 }
 
 it("shows a failed decision and clears the error when the user retries", async () => {
-  const thread = setup();
-  await using screen = await render(<ChildThreadApprovals threadRef={thread} />);
+  const { thread, approvals } = setup();
+  const initialValues = [Atom.initialValue(childThreadApprovalsAtom(thread), approvals)];
+  await using screen = await render(
+    <RegistryProvider initialValues={initialValues}>
+      <ChildThreadApprovals threadRef={thread} />
+    </RegistryProvider>,
+  );
   await screen.getByRole("button", { name: "Approve", exact: true }).click();
   await expect.element(screen.getByRole("alert")).toHaveTextContent("Child environment offline");
   await screen.getByRole("button", { name: "Approve", exact: true }).click();

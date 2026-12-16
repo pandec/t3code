@@ -15,7 +15,7 @@
       "name": "claude-adapter",
       "question": "Are Stop grace, the parent-only cursor, context/history fixes, gateway models, and worktree-follow intact?",
       "paths": [
-        "apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts",
+        "apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts",
         "apps/server/src/**/claudeHistory*.ts"
       ]
     },
@@ -25,7 +25,7 @@
       "paths": [
         "apps/server/src/orchestration-v2/ProviderSessionManager.ts",
         "apps/server/src/mcp/**",
-        "apps/server/src/orchestration-v2/Adapters/*AdapterV2.ts",
+        "apps/server/src/orchestration-v2/Adapters/*Adapter.ts",
         "packages/provider-*/src/server/**/adapter.ts",
         "packages/provider-cursor/src/server/workspaceMcpServers.ts"
       ]
@@ -35,16 +35,17 @@
       "question": "Do runtime and discovery resolve the Codex home from the same merged environment?",
       "paths": [
         "apps/server/src/provider/Drivers/Codex*",
-        "apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts",
+        "apps/server/src/orchestration-v2/Adapters/CodexAdapter.ts",
         "apps/server/src/project/AgentSessionScanner.ts"
       ]
     },
     {
       "name": "usage",
-      "question": "Do fork usage semantics (homes, malformed vs deliberate skips, retained history, the gateway probe's Claude headers in `cliproxyApi.ts`) and the fork usage cache survive?",
+      "question": "Do fork usage semantics (homes, malformed vs deliberate skips, retained history, the gateway probe's Claude headers in `apps/server/src/provider/cliProxyApiUsage.ts`) and the fork usage cache survive?",
       "paths": [
         "apps/server/src/usage/**",
         "apps/server/src/provider/Drivers/*Usage*",
+        "apps/server/src/provider/cliProxyApi*.ts",
         "packages/provider-*/src/server/usage.ts"
       ]
     },

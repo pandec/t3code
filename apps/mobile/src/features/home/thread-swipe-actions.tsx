@@ -287,7 +287,7 @@ interface ThreadSwipeableProps {
   readonly enabled?: boolean;
   readonly enableTrackpadSwipe?: boolean;
   /** Omitted uses Delete only with the built-in Delete secondary action; otherwise it uses primary. */
-  readonly fullSwipeAction?: "delete" | "primary";
+  readonly fullSwipeAction?: "delete" | "primary" | "none";
   readonly fullSwipeWidth: number;
   /**
    * Actions revealed by swiping right (on the row's left side), ordered from
@@ -301,7 +301,7 @@ interface ThreadSwipeableProps {
   readonly onDelete: () => void;
   readonly onSwipeableClose?: (methods: SwipeableMethods) => void;
   readonly onSwipeableWillOpen?: (methods: SwipeableMethods) => void;
-  readonly primaryAction: ThreadSwipeAction;
+  readonly primaryAction: ThreadSwipeAction | null;
   readonly threadKey: string;
   /** Omitted defaults to Delete; null removes it so gated Snooze cannot fall back to Delete. */
   readonly secondaryAction?: ThreadSwipeAction | null;
@@ -327,7 +327,9 @@ export function ThreadSwipeable(props: ThreadSwipeableProps) {
   const fullSwipeThreshold = Math.max(actionsWidth + 44, props.fullSwipeWidth * 0.58);
   const leftFullSwipeThreshold = Math.max(leftActionsWidth + 44, props.fullSwipeWidth * 0.58);
   const fullSwipeAction =
-    props.fullSwipeAction ?? (props.secondaryAction === undefined ? "delete" : "primary");
+    props.primaryAction === null
+      ? "none"
+      : (props.fullSwipeAction ?? (props.secondaryAction === undefined ? "delete" : "primary"));
   const close = useCallback(() => swipeableRef.current?.close(), []);
   const gateEnabled = !props.dormant && use(SwipeableScrollGateContext);
   const mountedRef = useRef(true);
@@ -495,7 +497,7 @@ export function ThreadSwipeable(props: ThreadSwipeableProps) {
   }));
   const commitPrimaryAction = useCallback(() => {
     if (!mountedRef.current || contentRef.current !== content) return;
-    primaryAction.onPress();
+    primaryAction?.onPress();
     if (!pendingDismissRef.current) swipeableRef.current?.close();
   }, [content, primaryAction]);
   const commitLeftAction = useCallback(() => {
@@ -507,7 +509,7 @@ export function ThreadSwipeable(props: ThreadSwipeableProps) {
   const commitFullSwipe = useCallback(() => {
     if (!mountedRef.current || contentRef.current !== content) return;
     if (fullSwipeAction === "primary") commitPrimaryAction();
-    else {
+    else if (fullSwipeAction === "delete") {
       swipeableRef.current?.close();
       onDelete();
     }
@@ -520,7 +522,7 @@ export function ThreadSwipeable(props: ThreadSwipeableProps) {
         runOnJS(commitLeftAction)();
         return true;
       }
-      if (!canceled && -translation.value >= fullSwipeThreshold) {
+      if (fullSwipeAction !== "none" && !canceled && -translation.value >= fullSwipeThreshold) {
         runOnJS(commitFullSwipe)();
         return true;
       }
@@ -530,6 +532,7 @@ export function ThreadSwipeable(props: ThreadSwipeableProps) {
       commitFullSwipe,
       commitLeftAction,
       dismissing,
+      fullSwipeAction,
       fullSwipeThreshold,
       hasLeftActions,
       leftFullSwipeThreshold,
@@ -583,7 +586,7 @@ export function ThreadSwipeable(props: ThreadSwipeableProps) {
     translation: SharedValue<number>,
     methods: SwipeableMethods,
   ) => {
-    if (dormant) return null;
+    if (dormant || primaryAction === null) return null;
     // RNGH measures the slot when the pan activates, before JS receives the start-drag event.
     return (
       <View style={actionSlotStyle}>
@@ -676,8 +679,8 @@ export function ThreadSwipeable(props: ThreadSwipeableProps) {
                     )
                 : undefined
             }
-            overshootRight
-            renderRightActions={renderRightActions}
+            overshootRight={fullSwipeAction !== "none"}
+            renderRightActions={primaryAction === null ? undefined : renderRightActions}
             rightThreshold={actionsWidth * 0.42}
             // Only iPad trackpad pans need rows to swipe while the list scrolls; on Android touch it
             // lets a diagonal swipe scroll the list, which the scroll gate turns into a closed row.
@@ -1024,7 +1027,7 @@ function ThreadSwipeLeftActions(props: {
 function ThreadSwipeActions(props: {
   readonly backgroundColor: ColorValue;
   readonly compact: boolean;
-  readonly fullSwipeAction?: "delete" | "primary";
+  readonly fullSwipeAction?: "delete" | "primary" | "none";
   readonly fullSwipeThreshold: number;
   readonly onFullSwipeArmedChange: (armed: boolean) => void;
   readonly primaryAction: ThreadSwipeAction;
@@ -1057,7 +1060,13 @@ function ThreadSwipeActions(props: {
       <SwipeActionButton
         accessibilityLabel={props.primaryAction.accessibilityLabel}
         actionsWidth={actionsWidth}
-        tone={props.primaryAction.destructive === true ? "danger" : "primary"}
+        tone={
+          props.fullSwipeAction === "none"
+            ? "secondary"
+            : props.primaryAction.destructive === true
+              ? "danger"
+              : "primary"
+        }
         compact={props.compact}
         entryRange={
           secondaryAction === null

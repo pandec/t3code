@@ -1,4 +1,5 @@
 import { SettingsGroup } from "./SettingsGroup";
+import { textDirection } from "../../textDirection";
 import { AuthSettingsWriteScope } from "@t3tools/contracts";
 import { usePrimaryEnvironmentId, usePrimaryEnvironment } from "../../state/environments";
 import { useEnvironmentScope, useEnvironmentsWithScope } from "../../state/session";
@@ -229,8 +230,8 @@ export function SettingsSection({
   children,
   className,
   ...sectionProps
-}: ComponentPropsWithoutRef<"section"> & {
-  title: string;
+}: Omit<ComponentPropsWithoutRef<"section">, "title"> & {
+  title: ReactNode;
   hideTitle?: boolean;
   icon?: ReactNode;
   titleAction?: ReactNode;
@@ -275,7 +276,12 @@ export function SettingsSection({
                 </button>
               ) : null}
               {icon}
-              <span className="min-w-0 truncate">{title}</span>
+              <span
+                className="min-w-0 truncate"
+                dir={typeof title === "string" ? textDirection(title) : undefined}
+              >
+                {title}
+              </span>
             </h2>
             {titleAction}
           </div>
@@ -385,6 +391,7 @@ export function SettingsRow({
 }) {
   const gt = useGT();
   const targetRef = useSettingsSearchTarget<HTMLDivElement>(rowProps.id);
+  const titleId = useId();
   const {
     reason: inertReason,
     unavailable,
@@ -463,6 +470,7 @@ export function SettingsRow({
     inertReason !== undefined && control ? (
       <SettingsInertControl
         reason={inertReason}
+        labelledBy={titleId}
         className="w-full @min-[32rem]/settings-row:w-auto"
       >
         {control}
@@ -533,7 +541,9 @@ export function SettingsRow({
       <div className="flex flex-col gap-3 @min-[32rem]/settings-row:grid @min-[32rem]/settings-row:grid-cols-[minmax(0,1fr)_auto] @min-[32rem]/settings-row:items-center @min-[32rem]/settings-row:gap-8">
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex min-h-5 items-center gap-1.5">
-            <h3 className="min-w-0 flex-1 text-sm font-medium text-foreground">{title}</h3>
+            <h3 id={titleId} className="min-w-0 flex-1 text-sm font-medium text-foreground">
+              {title}
+            </h3>
             {renderedReset ? (
               <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center">
                 {renderedReset}
@@ -650,11 +660,11 @@ export function useSettingsControlLock({
     (managedBy !== undefined
       ? gt`Managed by ${{ organization: managedBy }}.`
       : unavailable
-        ? !canWriteSettings
-          ? lackingPermissionMessage()
-          : context
+        ? !(context ? context.connectedEnvironments.length > 0 : primarySettingsAvailable)
+          ? context && (context.environments.length > 0 || primarySettingsAvailable)
             ? gt`Reconnect the selected environment to change this setting.`
             : PRIMARY_SETTINGS_UNAVAILABLE_MESSAGE
+          : lackingPermissionMessage()
         : environmentWide
           ? gt`Environment-wide setting. Select an environment to change it.`
           : deviceReadOnly
@@ -679,10 +689,12 @@ export function useSettingsControlLock({
 /** Makes a locked settings control inert and shows why on hover and keyboard focus. */
 export function SettingsInertControl({
   reason,
+  labelledBy,
   className,
   children,
 }: {
   reason: string;
+  labelledBy?: string;
   className?: string;
   children: ReactNode;
 }) {
@@ -691,8 +703,12 @@ export function SettingsInertControl({
       render={
         <span
           tabIndex={0}
+          role="group"
+          aria-disabled="true"
+          aria-labelledby={labelledBy}
+          aria-description={reason}
           className={cn(
-            "flex items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+            "flex cursor-not-allowed items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
             className,
           )}
         />

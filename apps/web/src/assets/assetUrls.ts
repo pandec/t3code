@@ -5,16 +5,22 @@ import {
   assetUrlStateFromResult,
   blockedAssetUrlState,
   EMPTY_ASSET_URL_ATOM,
+  isAssetUrlRefused,
   makeRevisionedAssetUrlFamily,
   resolveAssetUrl,
+  retainShownAssetUrl,
+  type ShownAssetUrl,
 } from "@t3tools/client-runtime/state/assets";
+import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { AssetResource, EnvironmentId } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
+import { useState } from "react";
 
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { assetEnvironment } from "~/state/assets";
 import { useFilesystemReadAccess } from "~/state/filesystem";
+import { environmentPresentations } from "~/state/presentation";
 import { environmentSession, usePreparedConnection } from "~/state/session";
 import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
 
@@ -98,6 +104,34 @@ export function watchAssetUrl(
     unsubscribeUrl?.();
     unsubscribeConnection?.();
   };
+}
+
+const NO_CONNECTION_PHASE_ATOM = Atom.make<EnvironmentConnectionPhase | undefined>(undefined);
+
+/**
+ * `state` for an image shown in place: once resolved, the URL stays through a dropped
+ * connection, so the loaded image stays on screen until the host refuses it.
+ */
+export function useShownImageAssetUrlState(
+  environmentId: EnvironmentId | null,
+  resource: AssetResource | null,
+  state: AssetUrlState,
+): AssetUrlState {
+  const connectionPhase = useAtomValue(
+    environmentId === null
+      ? NO_CONNECTION_PHASE_ATOM
+      : environmentPresentations.connectionPhaseAtom(environmentId),
+  );
+  const key = JSON.stringify([environmentId, resource]);
+  const [shown, setShown] = useState<ShownAssetUrl | null>(null);
+  const next = retainShownAssetUrl(
+    shown,
+    key,
+    state,
+    isAssetUrlRefused(state, connectionPhase, state.waiting === true),
+  );
+  if (next !== shown) setShown(next);
+  return state._tag === "Success" ? state : (next?.state ?? state);
 }
 
 export function useAssetUrlRefresh(

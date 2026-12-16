@@ -27,7 +27,7 @@ const MIGRATIONS_DIR = "apps/server/src/persistence/Migrations/";
 const BUDGET_FILE = "apps/server/src/provider/agentContextBudget.json";
 const BUDGET_TEST = "src/provider/AgentContextBudget.test.ts";
 const I18N_APPS = ["apps/web", "apps/mobile", "apps/desktop"] as const;
-const DEFAULT_RELEASE_AGE_MINUTES = 1440; // pnpm 11+ default
+const FALLBACK_RELEASE_AGE_MINUTES = 1440;
 const EXPECTED_REMOTES = { origin: "pandec/t3code", "upstream-sync": "pingdotgg/t3code" } as const;
 const TRACKED_TIPS = ["main", "origin/main", "dev", "origin/dev", UPSTREAM_REF] as const;
 
@@ -160,10 +160,13 @@ export function isReleaseAgeExcluded(
   });
 }
 
-/** Reads `minimumReleaseAge` and `minimumReleaseAgeExclude` from pnpm-workspace.yaml text. */
-export function parseReleaseAgeConfig(text: string): { minutes: number; excludes: string[] } {
+/** Consult pnpm's effective setting only when the workspace omits the release age. */
+export function parseReleaseAgeConfig(
+  text: string,
+  readPnpmAge?: () => string,
+): { minutes: number; excludes: string[] } {
   const excludes: string[] = [];
-  let minutes = DEFAULT_RELEASE_AGE_MINUTES;
+  let minutes: number | undefined;
   let inExcludes = false;
   for (const line of text.split(/\r?\n/)) {
     const age = /^minimumReleaseAge:\s*(\d+)/.exec(line);
@@ -175,7 +178,11 @@ export function parseReleaseAgeConfig(text: string): { minutes: number; excludes
     const item = inExcludes ? /^\s+-\s+["']?(.+?)["']?\s*$/.exec(line) : null;
     if (item?.[1]) excludes.push(item[1]);
   }
-  return { minutes, excludes };
+  if (minutes === undefined) {
+    const value = readPnpmAge?.().trim() ?? "";
+    if (/^\d+$/.test(value) && Number.isSafeInteger(Number(value))) minutes = Number(value);
+  }
+  return { minutes: minutes ?? FALLBACK_RELEASE_AGE_MINUTES, excludes };
 }
 
 /** Measured values from vitest's `toEqual` diff in AgentContextBudget.test.ts ("+" = received). */
@@ -645,6 +652,14 @@ async function publishedAt(name: string, version: string): Promise<number | unde
 async function listReleaseAge(root: string, base: string): Promise<number> {
   const config = parseReleaseAgeConfig(
     NodeFS.readFileSync(NodePath.join(root, "pnpm-workspace.yaml"), "utf8"),
+    () => {
+      try {
+        const result = run("pnpm", ["config", "get", "minimumReleaseAge"], root);
+        return result.status === 0 ? result.stdout : "";
+      } catch {
+        return "";
+      }
+    },
   );
   console.log(
     `\nLockfile packages inside the ${config.minutes}-minute release-age window (new since ${base})`,

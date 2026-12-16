@@ -98,7 +98,16 @@ it("applies minimumReleaseAgeExclude entries like pnpm", () => {
   assert.isTrue(excluded("webpack", "9.9.9"));
   assert.isTrue(excluded("nx", "21.6.6"));
   assert.isFalse(excluded("not-an-exclude", "1.0.0"));
-  assert.strictEqual(parseReleaseAgeConfig("packages:\n  - apps/*").minutes, 1440);
+});
+
+it("uses pnpm's effective release age only when the workspace omits it", () => {
+  const workspace = "packages:\n  - apps/*";
+  const readAge = () => "2880\n";
+  assert.strictEqual(parseReleaseAgeConfig(workspace, readAge).minutes, 2880);
+  assert.strictEqual(parseReleaseAgeConfig("minimumReleaseAge: 0", readAge).minutes, 0);
+  assert.strictEqual(parseReleaseAgeConfig(workspace, () => "0").minutes, 0);
+  assert.strictEqual(parseReleaseAgeConfig(workspace, () => "undefined").minutes, 1440);
+  assert.strictEqual(parseReleaseAgeConfig(workspace, () => "").minutes, 1440);
 });
 
 it("reads measured budget values from vitest's toEqual diff", () => {

@@ -11,10 +11,10 @@ import {
   type OrchestrationV2DomainEvent,
 } from "@t3tools/contracts";
 import type {
-  ProviderAdapterV2,
-  ProviderAdapterV2Event,
-  ProviderAdapterV2SteerInput,
-  ProviderAdapterV2TurnInput,
+  ProviderAdapter,
+  ProviderAdapterEvent,
+  ProviderAdapterSteerInput,
+  ProviderAdapterTurnInput,
 } from "@t3tools/provider-core/server/ProviderAdapter";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
 import * as DateTime from "effect/DateTime";
@@ -26,12 +26,12 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
-import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapter.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ThreadHiddenNotes from "./ThreadHiddenNotes.ts";
-import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 
 const driver = ProviderDriverKind.make("codex");
 const instanceId = ProviderInstanceId.make("codex");
@@ -41,14 +41,14 @@ it.effect("pending hidden notes reach the provider with the next turn or steer, 
   Effect.scoped(
     Effect.gen(function* () {
       const cwd = yield* checkpointWorkspace("hidden-notes");
-      const events = yield* Queue.unbounded<ProviderAdapterV2Event>();
-      const started: ProviderAdapterV2TurnInput[] = [];
-      const steered: ProviderAdapterV2SteerInput[] = [];
+      const events = yield* Queue.unbounded<ProviderAdapterEvent>();
+      const started: ProviderAdapterTurnInput[] = [];
+      const steered: ProviderAdapterSteerInput[] = [];
       const capabilities = {
-        ...CodexProviderCapabilitiesV2,
-        turns: { ...CodexProviderCapabilitiesV2.turns, supportsActiveSteering: true },
+        ...CodexProviderCapabilities,
+        turns: { ...CodexProviderCapabilities.turns, supportsActiveSteering: true },
       };
-      const adapter: ProviderAdapterV2["Service"] = {
+      const adapter: ProviderAdapter["Service"] = {
         instanceId,
         driver,
         getCapabilities: () => Effect.succeed(capabilities),

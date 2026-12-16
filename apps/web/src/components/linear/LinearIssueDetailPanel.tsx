@@ -17,7 +17,7 @@ import {
   SendIcon,
 } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
-import { msg, useGT } from "gt-react";
+import { msg, useGT, useMessages } from "gt-react";
 import { useState, type ReactNode } from "react";
 
 import { RefreshIcon } from "~/components/ui/refresh-icon";
@@ -558,6 +558,7 @@ export function LinearIssueDetailPanel({
   /** Whether the environment's server exposes the Linear RPCs at all. */
   supported: boolean;
 }) {
+  const messages = useMessages();
   const target = { environmentId, input: { identifier } };
   const issueAtom = supported ? linearEnvironment.issue(target) : null;
   const issueQuery = useEnvironmentQuery(issueAtom);
@@ -582,7 +583,7 @@ export function LinearIssueDetailPanel({
       toastManager.add({
         type: "error",
         title: `Could not refresh ${identifier}`,
-        description: formatEnvironmentQueryError(failure.cause),
+        description: formatEnvironmentQueryError(failure.cause, messages),
       });
     } else {
       refreshIssue();

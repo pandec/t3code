@@ -2,10 +2,10 @@ import type {
   NativeStackHeaderItem,
   NativeStackHeaderItemMenu,
 } from "@react-navigation/native-stack";
-import { msg } from "gt-react-native";
+import { mSource, msg } from "gt-react-native";
 
 import type { AppBarMenuItem } from "../../../components/ui/AppBar.types";
-import { m, type MessageResolver } from "../../../i18n/messages";
+import type { MessageResolver } from "../../../i18n/messages";
 import type { ThreadWorkFilter } from "@t3tools/client-runtime/state/thread-active-work";
 import {
   ACTIVE_WORK_TOGGLE_LABEL,
@@ -57,7 +57,7 @@ export function createWorkspaceListHeaderItems(input: {
   readonly onOpenSettings?: () => void;
   readonly resolve?: MessageResolver;
 }): NativeStackHeaderItem[] {
-  const resolve = input.resolve ?? m;
+  const resolve = input.resolve ?? mSource;
   const { activeWork } = input;
   return [
     withNativeGlassHeaderItem({

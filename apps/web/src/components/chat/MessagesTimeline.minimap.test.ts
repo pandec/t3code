@@ -134,11 +134,12 @@ describe("computeTimelineMinimapState items", () => {
       end: 33,
       prefix: "",
       suffix: "",
+      comment: "why *twice*?",
     });
     const file = formatComposerContextReference({
       kind: "file",
-      contextId: toComposerContextId("readme"),
-      label: "README.md",
+      contextId: toComposerContextId("init"),
+      label: "__init__.py",
     });
     const rows = [
       messageRow({ id: "user-1", role: "user", text: `${quote}\nWhere does ${file} cover this?` }),
@@ -146,7 +147,9 @@ describe("computeTimelineMinimapState items", () => {
 
     expect(
       computeTimelineMinimapState(rows, EMPTY_TIMELINE_MINIMAP_STATE).userItems[0]?.primaryText,
-    ).toBe("The cache misses on a cold start. Where does README.md cover this?");
+    ).toBe(
+      "The cache misses on a cold start. Comment: why *twice*? Where does __init__.py cover this?",
+    );
   });
 
   it("keeps angle-bracket text literal in user messages while preserving thread autolinks", () => {

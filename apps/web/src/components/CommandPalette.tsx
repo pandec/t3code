@@ -1,7 +1,7 @@
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
-import { m, type MessageResolver } from "../i18n/messages";
+import { type MessageResolver } from "../i18n/messages";
 import { ThreadContextDragGhost } from "./chat/ThreadContextDragGhost";
 import { threadPullRequestLinkMode } from "@t3tools/client-runtime/thread-pull-request-compatibility";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
@@ -138,9 +138,18 @@ import {
 import { requestCustomSnooze } from "./customSnoozeDialogStore";
 import { pickSnoozePreset, resolveSnoozePresets } from "./Sidebar.snooze";
 import { useProjectAccentColorByKey } from "../hooks/useProjectAccentColors";
-import { useAccentTintSettings, useClientSettings } from "../hooks/useSettings";
+import {
+  updateClientSettings,
+  useAccentTintSettings,
+  useClientSettings,
+} from "../hooks/useSettings";
 import { useActiveCopyReferenceTarget } from "../hooks/useActiveCopyReferenceTarget";
-import { copyActiveReference, copyThreadReference } from "../lib/copyThreadReference";
+import { configuredHostedAppUrl } from "../hostedPairing";
+import {
+  copyActiveReference,
+  copyThreadReference,
+  resolveActiveReferenceCopyTarget,
+} from "../lib/copyThreadReference";
 import { moveDraftToProject } from "../lib/moveDraftToProject";
 import {
   queueWorkspaceFocusFromPalette,
@@ -638,6 +647,9 @@ function OpenCommandPaletteDialog(props: {
   const clientSettings = useClientSettings(selectCommandPaletteClientSettings);
   const composerHandleRef = useComposerHandleContext();
   const savedPrompts = useSavedPromptList();
+  const boringSidebarEnabled = useClientSettings((settings) =>
+    settings.labsWarningAccepted ? settings.boringSidebarEnabled : null,
+  );
   const moveWorkspace = useAtomCommand(projectEnvironment.moveThreadWorkspace, {
     reportFailure: false,
   });
@@ -768,6 +780,20 @@ function OpenCommandPaletteDialog(props: {
     if (activeThreadReferenceCopyTarget === null) return;
     await copyActiveReference(activeThreadReferenceCopyTarget, { notifySuccess: true });
   };
+  // The thread menu's Copy link, kept findable when the context-sensitive row copies something else.
+  const activeThreadLinkCopyTarget = currentThread
+    ? resolveActiveReferenceCopyTarget(
+        {
+          activeSurface: null,
+          thread: {
+            threadRef: scopeThreadRef(currentThread.environmentId, currentThread.id),
+            title: currentThread.title,
+          },
+          hostedAppUrl: configuredHostedAppUrl(),
+        },
+        messages,
+      )
+    : null;
   // Exclude subagents, delegated tasks, side chats, workflow steps, and departed copies so opening a project lands on a top-level thread.
   const threads = filterSearchableThreads(useVisibleThreadShells());
   const serverConfigs = useServerConfigs();
@@ -1346,7 +1372,7 @@ function OpenCommandPaletteDialog(props: {
     isSearchPending: isThreadSearchPending,
     isSearchFailed: isThreadSearchFailed,
   } = useCommandPaletteThreadItems({
-    activeThread: activeThread ?? null,
+    activeThread: paneActiveThread ?? null,
     threadSearchQuery,
     routeThreadRef,
     projectAccentColorByKey,
@@ -1355,8 +1381,8 @@ function OpenCommandPaletteDialog(props: {
   });
   // Recent means used recently: written in or opened, whichever is later. The
   // open thread would always lead that list, so it is left out.
-  const activeThreadValue = activeThread
-    ? `thread:${activeThread.environmentId}:${activeThread.id}`
+  const activeThreadValue = paneActiveThread
+    ? `thread:${paneActiveThread.environmentId}:${paneActiveThread.id}`
     : null;
   const threadItemsByRecentUse = allThreadItems.toSorted(
     (left, right) =>
@@ -1402,7 +1428,7 @@ function OpenCommandPaletteDialog(props: {
         stackedThreadToast({
           type: "error",
           title: gt`Unable to run command`,
-          description: thrownErrorMessage(error, m) ?? gt`An unexpected error occurred.`,
+          description: thrownErrorMessage(error, messages) ?? gt`An unexpected error occurred.`,
         }),
       );
     });
@@ -2252,11 +2278,7 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
-  // Fork: Copy thread comes from the current-thread rows; this item copies the other surfaces.
-  if (
-    activeThreadReferenceCopyTarget !== null &&
-    activeThreadReferenceCopyTarget.kind !== "thread"
-  ) {
+  if (activeThreadReferenceCopyTarget !== null) {
     actionItems.push({
       kind: "action",
       value: "action:copy-thread-reference",
@@ -2266,6 +2288,22 @@ function OpenCommandPaletteDialog(props: {
       icon: <LinkIcon className={ITEM_ICON_CLASS} />,
       shortcutCommand: "thread.copyReference",
       run: copyActiveThreadReference,
+    });
+  }
+
+  if (
+    activeThreadLinkCopyTarget !== null &&
+    activeThreadLinkCopyTarget.value !== activeThreadReferenceCopyTarget?.value
+  ) {
+    const target = activeThreadLinkCopyTarget;
+    actionItems.push({
+      kind: "action",
+      value: "action:copy-thread-link",
+      searchTerms: [...target.paletteSearchTerms],
+      title: target.paletteTitle,
+      description: target.description,
+      icon: <LinkIcon className={ITEM_ICON_CLASS} />,
+      run: () => copyActiveReference(target, { notifySuccess: true }),
     });
   }
 
@@ -2479,6 +2517,22 @@ function OpenCommandPaletteDialog(props: {
   actionItems.push(changeAppearanceItem);
 
   actionItems.push(themeEditorItem);
+
+  if (boringSidebarEnabled !== null) {
+    actionItems.push({
+      kind: "action",
+      value: "action:toggle-boring-sidebar",
+      title: boringSidebarEnabled ? gt`Turn off boring sidebar` : gt`Turn on boring sidebar`,
+      searchTerms: [
+        "toggle boring sidebar",
+        "group by project",
+        "project folders",
+        gt`Boring sidebar (group by project)`,
+      ],
+      icon: <FolderIcon className={ITEM_ICON_CLASS} />,
+      run: () => updateClientSettings({ boringSidebarEnabled: !boringSidebarEnabled }),
+    });
+  }
 
   if (environments.some((environment) => environment.serverConfig !== null)) {
     actionItems.push({
@@ -2775,12 +2829,15 @@ function OpenCommandPaletteDialog(props: {
                   );
                 },
                 regenerate: async () => {
-                  const toast = titleRegenerationToast([
-                    await regenerateThreadTitle({
-                      environmentId: openUnarchivedThreadRef.environmentId,
-                      input: { threadId: openUnarchivedThreadRef.threadId },
-                    }),
-                  ]);
+                  const toast = titleRegenerationToast(
+                    [
+                      await regenerateThreadTitle({
+                        environmentId: openUnarchivedThreadRef.environmentId,
+                        input: { threadId: openUnarchivedThreadRef.threadId },
+                      }),
+                    ],
+                    messages,
+                  );
                   if (toast) toastManager.add(toast);
                 },
               }),
@@ -3049,7 +3106,9 @@ function OpenCommandPaletteDialog(props: {
         void updateProject({
           environmentId: existing.environmentId,
           input: { projectId: existing.id, archived: false },
-        }).then((result) => reportProjectFailure(gt`Failed to unarchive project`, result));
+        }).then((result) =>
+          reportProjectFailure(gt`Failed to unarchive project`, result, messages),
+        );
       }
       if (await moveDraftToAddedProject(existing, router.latestLocation.pathname)) {
         closeProjectView();
@@ -3072,7 +3131,7 @@ function OpenCommandPaletteDialog(props: {
             stackedThreadToast({
               type: "error",
               title: gt`Failed to open project`,
-              description: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
+              description: thrownErrorMessage(error, messages) ?? gt`An error occurred.`,
             }),
           );
           return;
@@ -3112,7 +3171,7 @@ function OpenCommandPaletteDialog(props: {
           stackedThreadToast({
             type: "error",
             title: gt`Failed to add project`,
-            description: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
+            description: thrownErrorMessage(error, messages) ?? gt`An error occurred.`,
           }),
         );
       }
@@ -3132,7 +3191,7 @@ function OpenCommandPaletteDialog(props: {
         stackedThreadToast({
           type: "error",
           title: gt`Failed to add project`,
-          description: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
+          description: thrownErrorMessage(error, messages) ?? gt`An error occurred.`,
         }),
       );
       return;
@@ -3170,7 +3229,7 @@ function OpenCommandPaletteDialog(props: {
       setWorkspaceFolderPending(false);
       if (result._tag === "Failure") {
         const message =
-          thrownErrorMessage(squashAtomCommandFailure(result), m) ??
+          thrownErrorMessage(squashAtomCommandFailure(result), messages) ??
           gt`Could not change the workspace.`;
         if (isCurrent()) {
           setWorkspaceFolderError(message);
@@ -3291,7 +3350,7 @@ function OpenCommandPaletteDialog(props: {
       const incompleteOwnerMessage = githubIncompleteOwnerRepositoryMessage(
         addProjectCloneFlow.source,
         rawRepository,
-        m,
+        messages,
       );
       if (incompleteOwnerMessage) {
         toastManager.add(
@@ -3342,7 +3401,7 @@ function OpenCommandPaletteDialog(props: {
             stackedThreadToast({
               type: "error",
               title: gt`Repository lookup failed`,
-              description: errorMessage(squashAtomCommandFailure(lookupResult), m),
+              description: errorMessage(squashAtomCommandFailure(lookupResult), messages),
             }),
           );
         }
@@ -3437,7 +3496,7 @@ function OpenCommandPaletteDialog(props: {
           stackedThreadToast({
             type: "error",
             title: gt`Clone failed`,
-            description: errorMessage(squashAtomCommandFailure(startResult), m),
+            description: errorMessage(squashAtomCommandFailure(startResult), messages),
           }),
         );
       }
@@ -3475,7 +3534,7 @@ function OpenCommandPaletteDialog(props: {
         stackedThreadToast({
           type: "error",
           title: gt`Failed to open project`,
-          description: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
+          description: thrownErrorMessage(error, messages) ?? gt`An error occurred.`,
         }),
       );
     }

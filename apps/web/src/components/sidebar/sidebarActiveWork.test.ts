@@ -33,6 +33,15 @@ describe("active work filter session", () => {
     { change: { runtime: { ...runtime, status: "running" as const } }, admitted: true },
     { change: { hasPendingApprovals: true }, admitted: true },
     { change: { hasPendingUserInput: true }, admitted: true },
+    {
+      change: {
+        hasPendingUserInput: true,
+        pendingBackgroundTasks: [
+          { taskId: "work", kind: "command", needsUserAction: true },
+        ] as const,
+      },
+      admitted: true,
+    },
     { change: { runtime: { ...runtime, status: "failed" as const } }, admitted: false },
   ])("admits unmarked threads that run or need the user: %o", ({ change, admitted }) => {
     const candidate = { ...finished, ...change };

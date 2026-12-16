@@ -1,11 +1,11 @@
-import type { ThreadListV2Status } from "./threadListV2";
+import type { ThreadListStatus } from "./threadList";
 
 /**
  * The card dims while its thread is busy; the title's weight follows the shared recede rule.
  * Fork: Monitoring (watch loops alone) dims like Working.
  */
 export function shouldFadeThreadRow(input: {
-  readonly status: ThreadListV2Status;
+  readonly status: ThreadListStatus;
   readonly selected: boolean;
 }): boolean {
   return (

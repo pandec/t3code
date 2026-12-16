@@ -17,16 +17,16 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
-import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapter.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import type {
-  ProviderAdapterV2Event,
-  ProviderAdapterV2,
-  ProviderAdapterV2TurnInput,
+  ProviderAdapterEvent,
+  ProviderAdapter,
+  ProviderAdapterTurnInput,
 } from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
-import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
 
 const driver = ProviderDriverKind.make("codex");
@@ -37,12 +37,12 @@ it.effect("releases the messages queued at a turn's start into it as steers", ()
   Effect.scoped(
     Effect.gen(function* () {
       const cwd = yield* checkpointWorkspace("queue-batch-release");
-      const events = yield* Queue.unbounded<ProviderAdapterV2Event>();
-      const started: Array<ProviderAdapterV2TurnInput> = [];
+      const events = yield* Queue.unbounded<ProviderAdapterEvent>();
+      const started: Array<ProviderAdapterTurnInput> = [];
       const steered: Array<string> = [];
       const leaderStarted = yield* Deferred.make<void>();
       const providerTurnFor = (
-        turn: ProviderAdapterV2TurnInput,
+        turn: ProviderAdapterTurnInput,
         now: DateTime.Utc,
       ): OrchestrationV2ProviderTurn => ({
         id: ProviderTurnId.make(`provider-turn:${turn.attemptId}`),
@@ -55,10 +55,10 @@ it.effect("releases the messages queued at a turn's start into it as steers", ()
         startedAt: now,
         completedAt: null,
       });
-      const adapter: ProviderAdapterV2["Service"] = {
+      const adapter: ProviderAdapter["Service"] = {
         instanceId,
         driver,
-        getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+        getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
         planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
         openSession: (input) =>
           Effect.gen(function* () {
@@ -74,7 +74,7 @@ it.effect("releases the messages queued at a turn's start into it as steers", ()
                 status: "ready",
                 cwd,
                 model: modelSelection.model,
-                capabilities: CodexProviderCapabilitiesV2,
+                capabilities: CodexProviderCapabilities,
                 createdAt: now,
                 updatedAt: now,
                 lastError: null,

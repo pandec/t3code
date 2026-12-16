@@ -10,18 +10,18 @@ import { CLAUDE_SYNTHETIC_MODEL } from "../provider/Drivers/claudeUsage.ts";
 import { mergeUsageCopies } from "./usageAggregation.ts";
 import { GUARD_LENGTH, type TranscriptParsePosition } from "./usageTranscriptReader.ts";
 
-// Fork and upstream v4-v13 and v18 share versions with different layouts, identified by `x`/`tx`.
-// Upstream alone wrote v14-v17, the fork alone v19 (dated malformed counts) and v20 (model calls).
-const USAGE_SCAN_CACHE_VERSION = 20 as const;
+// Fork and upstream v4-v13 and v18-v20 share versions with different layouts, identified by `x`/`tx`.
+const USAGE_SCAN_CACHE_VERSION = 21 as const;
 const OLDEST_MIGRATED_VERSION = 4;
 
 /**
  * Each cache version writes its own file, so an older server sharing the state dir cannot replace a
  * newer cache and drop saved usage. Without its own file, this server migrates older builds' files:
- * fork v4/v5 and upstream v4 share the unversioned name, upstream v5 has its own, v6-v13 share theirs.
+ * fork v4/v5 and upstream v4 share the unversioned name, upstream v5 has its own, v6-v13 and v18-v20 share theirs.
  */
-export const SCAN_CACHE_FILE_NAME = "usage-scan-cache-v20.json";
+export const SCAN_CACHE_FILE_NAME = `usage-scan-cache-v${USAGE_SCAN_CACHE_VERSION}.json`;
 export const LEGACY_SCAN_CACHE_FILE_NAMES = [
+  "usage-scan-cache-v20.json",
   "usage-scan-cache-v19.json",
   "usage-scan-cache-v18.json",
   "usage-scan-cache-v17.json",
@@ -97,7 +97,7 @@ interface SerializedFile {
   readonly xd?: readonly number[];
   readonly txd?: readonly number[];
   readonly t: readonly SerializedRecord[];
-  /** Upstream's whole-file malformed count and v17 timestamps, read only from its layouts. */
+  /** Upstream's whole-file malformed count and optional timestamps since v17. */
   readonly mr?: number;
   readonly mt?: readonly number[];
   readonly fi?: string;
@@ -207,6 +207,41 @@ export function makeScanCacheWriter(): (
   return (cache, extra) => encode([...cache], extra);
 }
 
+/**
+ * Entries changed since the base snapshot, or undefined when the base must be rewritten: file
+ * order carries dedupe precedence, so only appended paths are allowed, and large deltas compact.
+ */
+export function scanCacheBase(id: string, files: ScanCache) {
+  const paths = [...files.keys()];
+  const entries = new WeakSet(files.values());
+  return {
+    id,
+    changes(current: ScanCache): ScanCache | undefined {
+      const changes: ScanCache = new Map();
+      let index = 0;
+      let totalRows = 0;
+      let changedRows = 0;
+      for (const [path, entry] of current) {
+        if (index < paths.length && paths[index] !== path) return undefined;
+        index += 1;
+        const rows =
+          1 +
+          entry.records.length +
+          entry.tailRecords.length +
+          entry.malformedRecords.length +
+          entry.tailMalformedRecords.length;
+        totalRows += rows;
+        if (!entries.has(entry)) {
+          changedRows += rows;
+          changes.set(path, entry);
+        }
+      }
+      if (index < paths.length || changedRows * 4 >= totalRows) return undefined;
+      return changes;
+    },
+  };
+}
+
 function isRecordArray(value: unknown): value is readonly unknown[] {
   return Array.isArray(value);
 }
@@ -229,6 +264,7 @@ function decodeTimestamps(value: unknown): readonly number[] | null {
  */
 type EntryLayout =
   | "current"
+  | "forkV20"
   | "forkV19"
   | "forkV18"
   | "forkV13"
@@ -241,6 +277,8 @@ type EntryLayout =
   | "forkV6"
   | "forkV5"
   | "forkV4"
+  | "upstreamV20"
+  | "upstreamV19"
   | "upstreamV18"
   | "upstreamV17"
   | "upstreamV16"
@@ -260,7 +298,8 @@ type EntryLayout =
 function entryLayout(version: number, entry: Partial<SerializedFile>): EntryLayout | null {
   if (version === USAGE_SCAN_CACHE_VERSION) return "current";
   const fork = entry.x !== undefined || entry.tx !== undefined;
-  if (version === 19) return fork ? "forkV19" : null;
+  if (version === 20) return fork ? "forkV20" : "upstreamV20";
+  if (version === 19) return fork ? "forkV19" : "upstreamV19";
   if (version === 18) return fork ? "forkV18" : "upstreamV18";
   if (version === 17) return fork ? null : "upstreamV17";
   if (version === 16) return fork ? null : "upstreamV16";
@@ -282,6 +321,7 @@ function entryLayout(version: number, entry: Partial<SerializedFile>): EntryLayo
 /** Shortest row each layout writes; the columns after it are absent. */
 const ROW_LENGTH: Record<EntryLayout, number> = {
   current: 12,
+  forkV20: 12,
   forkV19: 12,
   forkV18: 12,
   forkV13: 12,
@@ -294,6 +334,8 @@ const ROW_LENGTH: Record<EntryLayout, number> = {
   forkV6: 12,
   forkV5: 12,
   forkV4: 10,
+  upstreamV20: 11,
+  upstreamV19: 11,
   upstreamV18: 11,
   upstreamV17: 11,
   upstreamV16: 11,
@@ -314,6 +356,7 @@ const ROW_LENGTH: Record<EntryLayout, number> = {
 /** Layouts whose speed column may hold ultrafast, not just the legacy `fast` flag. */
 const ULTRAFAST_LAYOUTS: ReadonlySet<EntryLayout> = new Set([
   "current",
+  "forkV20",
   "forkV19",
   "forkV18",
   "forkV13",
@@ -324,6 +367,8 @@ const ULTRAFAST_LAYOUTS: ReadonlySet<EntryLayout> = new Set([
   "forkV8",
   "forkV7",
   "forkV6",
+  "upstreamV20",
+  "upstreamV19",
   "upstreamV18",
   "upstreamV17",
   "upstreamV16",
@@ -343,6 +388,7 @@ const ULTRAFAST_LAYOUTS: ReadonlySet<EntryLayout> = new Set([
 /** Layouts whose rows always carry `rateModel`; upstream's may append it. */
 const RATE_MODEL_LAYOUTS: ReadonlySet<EntryLayout> = new Set([
   "current",
+  "forkV20",
   "forkV19",
   "forkV18",
   "forkV13",
@@ -394,9 +440,12 @@ export function decodeScanCache(
     const records: UsageRecord[] = [];
     // Fork v7+ layouts append provisional and one-hour columns, v8+ a tier turn, and v20+ model
     // calls; upstream v7+ put a nullable tier turn where the fork's provisional flag sits, v13+
-    // their one-hour count after it, and v18 model calls where the fork's tier turn sits.
+    // their one-hour count after it, and v18+ model calls where the fork's tier turn sits.
+    const forkModelCalls = layout === "current" || layout === "forkV20";
+    const upstreamModelCalls =
+      layout === "upstreamV20" || layout === "upstreamV19" || layout === "upstreamV18";
     const forkTurnColumn =
-      layout === "current" ||
+      forkModelCalls ||
       layout === "forkV19" ||
       layout === "forkV18" ||
       layout === "forkV13" ||
@@ -407,7 +456,7 @@ export function decodeScanCache(
       layout === "forkV8";
     const forkColumns = forkTurnColumn || layout === "forkV7";
     const upstreamOneHourColumn =
-      layout === "upstreamV18" ||
+      upstreamModelCalls ||
       layout === "upstreamV17" ||
       layout === "upstreamV16" ||
       layout === "upstreamV15" ||
@@ -421,7 +470,7 @@ export function decodeScanCache(
       layout === "upstreamV9" ||
       layout === "upstreamV8" ||
       layout === "upstreamV7";
-    const modelCallsColumn = layout === "current" ? 15 : layout === "upstreamV18" ? 14 : undefined;
+    const modelCallsColumn = forkModelCalls ? 15 : upstreamModelCalls ? 14 : undefined;
     const minimumRowLength = ROW_LENGTH[layout];
     const alwaysHasRateModel = RATE_MODEL_LAYOUTS.has(layout);
     const isUpstreamLayout = layout.startsWith("upstream");
@@ -429,10 +478,10 @@ export function decodeScanCache(
     const isClaude = provider === "claude";
     const isLegacyGrok =
       provider === "grok" &&
-      layout !== "current" &&
+      !forkModelCalls &&
       layout !== "forkV19" &&
       layout !== "forkV18" &&
-      layout !== "upstreamV18" &&
+      !upstreamModelCalls &&
       layout !== "upstreamV17";
     for (let i = 0; i < rows.length; i++) {
       const row = rows[i];
@@ -545,8 +594,8 @@ export function decodeScanCache(
     if (countsMalformed && (!isCount(entry.x) || !isCount(entry.tx))) continue;
     // Upstream's whole-file count is kept for deleted transcripts; a live one re-parses.
     if (!countsMalformed && entry.mr !== undefined && !isCount(entry.mr)) continue;
-    // Fork counts are undated through v18; upstream's v17 may date its whole-file count.
-    const forkDated = layout === "current" || layout === "forkV19";
+    // Fork counts are undated through v18; upstream v17+ may date its whole-file count.
+    const forkDated = countsMalformed && version >= 19;
     const malformedRecords = decodeTimestamps(
       forkDated ? entry.xd : countsMalformed ? undefined : entry.mt,
     );
@@ -578,17 +627,16 @@ export function decodeScanCache(
     ) {
       continue;
     }
-    const forkCurrent = layout === "current" || layout === "forkV19" || layout === "forkV18";
     const requiresReparse =
       entry.reparse === true ||
       !countsMalformed ||
       layout === "forkV4" ||
       // Older Codex reducers lack request ledgers, rewind repair, and dated baselines.
-      (entry.p === "codex" && !forkCurrent) ||
-      // Older Claude entries lack advisor one-hour writes and per-channel maxima per key.
-      (entry.p === "claude" && !forkCurrent) ||
+      (entry.p === "codex" && version < 18) ||
+      // Fork caches through v20 did not count advisor thinking tokens.
+      (entry.p === "claude" && layout !== "current") ||
       // Older Grok entries merged turns that shared a prompt id or lack model calls.
-      (entry.p === "grok" && layout !== "current") ||
+      (entry.p === "grok" && version < 20) ||
       // v18 counts cannot be limited to a window where the reducer can date its diagnostics.
       (layout === "forkV18" &&
         formats.get(entry.p)?.readMalformedRecords !== undefined &&

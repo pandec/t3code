@@ -1,9 +1,7 @@
 import { readActivePaneThreadTarget } from "../components/thread-split/threadOpenTarget";
 import { registerCommands } from "../shortcuts/dispatcher";
-import { appAtomRegistry } from "../rpc/atomRegistry";
 import type { KeybindingCommand } from "@t3tools/contracts";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
-import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { Outlet, createFileRoute, redirect, useRouter } from "@tanstack/react-router";
 import { useEffect, useEffectEvent } from "react";
 import {
@@ -17,7 +15,6 @@ import {
 } from "@t3tools/client-runtime/state/thread-settled";
 
 import { isCommandPaletteOpen } from "../commandPaletteBus";
-import { isElectron } from "../env";
 import { ThreadRouteView } from "../components/ThreadRouteView";
 import { GlobalVoiceInputIndicator } from "../components/chat/GlobalVoiceInputIndicator";
 import { isAppModalPage } from "../components/sidebar/mainAppLocation";
@@ -29,39 +26,14 @@ import { getClientSettings } from "../hooks/useSettings";
 import { openCommandPalette } from "../commandPaletteBus";
 import { readEnvironmentSupportsSnoozeUntilDone, readThreadShell } from "../state/entities";
 import { readEnvironmentScope } from "../state/session";
-import { isPreviewFocused } from "../lib/previewFocus";
-import { isTerminalFocused } from "../lib/terminalFocus";
-import { isEditableFocused } from "../lib/editableFocus";
-import { isModelPickerOpen } from "../modelPickerVisibility";
-import { resolveShortcutCommand } from "../keybindings";
-import { createLastVisitedThreadShortcut, threadVisitHistory } from "../threadLastVisited";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
-import { useThreadSelectionStore } from "../threadSelectionStore";
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { SplitThreadLayout } from "~/components/thread-split/SplitThreadLayout";
 import { canSwapThreadPanes, swapThreadPanes } from "~/components/thread-split/swapThreadPanes";
-import {
-  focusOtherThreadPane,
-  useThreadSplitStore,
-} from "~/components/thread-split/threadSplitStore";
-import {
-  openDraftInActivePane,
-  openThreadInActivePane,
-} from "~/components/thread-split/threadOpenTarget";
-import { primaryServerKeybindingsAtom } from "~/state/server";
+import { focusOtherThreadPane } from "~/components/thread-split/threadSplitStore";
 import { hasOpenArchiveUndoBlockingLayer } from "../archiveUndo";
-import {
-  buildThreadRouteParams,
-  resolveThreadRouteTarget,
-  type ThreadRouteTarget,
-} from "../threadRoutes";
-import { useComposerDraftStore } from "../composerDraftStore";
-import {
-  rememberDraftThreadRef,
-  resolveVisitTarget,
-  trackVisitedThreadShell,
-} from "../threadVisitTargets";
+import { buildThreadRouteParams, resolveThreadRouteTarget } from "../threadRoutes";
 import { useShownThreadRouteTarget } from "../hooks/useShownThreadRouteTarget";
 
 function ChatRouteGlobalShortcuts() {
@@ -131,25 +103,11 @@ function ChatRouteGlobalShortcuts() {
     event.stopPropagation();
   });
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- owns global shortcut and focused-visit subscriptions for the visible chat route
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers global shortcuts for the visible chat route
   useEffect(() => {
     const readRouteTarget = () =>
       resolveThreadRouteTarget(router.state.matches.at(-1)?.params ?? {});
     const readFocusedTarget = () => readActivePaneThreadTarget(readRouteTarget());
-    let trackedKey: string | null = null;
-    let releaseTrackedShell: (() => void) | undefined;
-    const recordVisit = () => {
-      const target = readFocusedTarget();
-      threadVisitHistory.record(target, resolveVisitTarget);
-      const key = threadRouteTargetKey(target);
-      if (key !== trackedKey) {
-        releaseTrackedShell?.();
-        releaseTrackedShell =
-          target?.kind === "server" ? trackVisitedThreadShell(target.threadRef) : undefined;
-        trackedKey = key;
-      }
-      if (target?.kind === "draft") rememberDraftThreadRef(target.draftId);
-    };
     const readContext = () => {
       const target = readFocusedTarget();
       const threadRef = target?.kind === "server" ? target.threadRef : null;
@@ -166,55 +124,7 @@ function ChatRouteGlobalShortcuts() {
           : false,
       };
     };
-    const previousThreadShortcut = createLastVisitedThreadShortcut({
-      isDesktop: isElectron,
-      pendingRelease: { key: null },
-      resolveCommand: (event) =>
-        event.target instanceof HTMLElement && event.target.closest("[data-keybinding-capture]")
-          ? null
-          : resolveShortcutCommand(event, appAtomRegistry.get(primaryServerKeybindingsAtom), {
-              context: {
-                ...readContext(),
-                terminalFocus: isTerminalFocused(),
-                previewFocus: isPreviewFocused(),
-                editableFocus: isEditableFocused(event.target),
-                modelPickerOpen: isModelPickerOpen(),
-              },
-            }),
-      isBlocked: () =>
-        isCommandPaletteOpen() || isModelPickerOpen() || hasOpenArchiveUndoBlockingLayer(),
-      resolveTarget: () =>
-        threadVisitHistory.resolveTarget(readFocusedTarget(), resolveVisitTarget),
-      openThread: (target) => {
-        useThreadSelectionStore.getState().clearSelection();
-        if (target.kind === "draft") {
-          void openDraftInActivePane(() =>
-            router.navigate({ to: "/draft/$draftId", params: { draftId: target.draftId } }),
-          );
-          return;
-        }
-        const route = readRouteTarget();
-        const { completion } = openThreadInActivePane({
-          targetRef: target.threadRef,
-          routeThreadRef: route?.kind === "server" ? route.threadRef : null,
-          navigateToPrimary: () =>
-            router.navigate({
-              to: "/$environmentId/$threadId",
-              params: buildThreadRouteParams(target.threadRef),
-            }),
-        });
-        completion?.catch(() =>
-          toastManager.add(
-            stackedThreadToast({
-              type: "error",
-              title: "Could not open the previous thread",
-              description: "Navigation to the thread failed.",
-            }),
-          ),
-        );
-      },
-    });
-    const disposeCommands = registerCommands(
+    return registerCommands(
       {
         "threadPane.focusOther": (event) => runThreadCommand("threadPane.focusOther", event),
         "threadPane.swap": (event) => runThreadCommand("threadPane.swap", event),
@@ -225,28 +135,8 @@ function ChatRouteGlobalShortcuts() {
       },
       { when: () => !isCommandPaletteOpen(), context: readContext },
     );
-    window.addEventListener("keydown", previousThreadShortcut.onKeyDown, true);
-    window.addEventListener("keyup", previousThreadShortcut.onKeyUp, true);
-    const unsubscribes = [
-      router.subscribe("onResolved", recordVisit),
-      useComposerDraftStore.subscribe(recordVisit),
-      useThreadSplitStore.subscribe(recordVisit),
-    ];
-    recordVisit();
-    return () => {
-      disposeCommands();
-      window.removeEventListener("keydown", previousThreadShortcut.onKeyDown, true);
-      window.removeEventListener("keyup", previousThreadShortcut.onKeyUp, true);
-      for (const unsubscribe of unsubscribes) unsubscribe();
-      releaseTrackedShell?.();
-    };
   }, [router]);
   return null;
-}
-
-function threadRouteTargetKey(target: ThreadRouteTarget | null) {
-  if (!target) return null;
-  return target.kind === "server" ? scopedThreadKey(target.threadRef) : target.draftId;
 }
 
 function ChatRouteLayout() {

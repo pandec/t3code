@@ -15,18 +15,18 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
-import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapter.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import { withInputOriginNotice } from "./InputOriginNotice.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import type {
-  ProviderAdapterV2Event,
-  ProviderAdapterV2,
-  ProviderAdapterV2SteerInput,
-  ProviderAdapterV2TurnInput,
+  ProviderAdapterEvent,
+  ProviderAdapter,
+  ProviderAdapterSteerInput,
+  ProviderAdapterTurnInput,
 } from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
-import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
 
 const NOTICE_TAG = "<voice_transcription_notice>";
@@ -50,14 +50,14 @@ it.effect("carries voice origin through send, steer, queue and queued edits, and
   Effect.scoped(
     Effect.gen(function* () {
       const cwd = yield* checkpointWorkspace("voice-origin");
-      const events = yield* Queue.unbounded<ProviderAdapterV2Event>();
-      const started: ProviderAdapterV2TurnInput[] = [];
-      const steered: ProviderAdapterV2SteerInput[] = [];
+      const events = yield* Queue.unbounded<ProviderAdapterEvent>();
+      const started: ProviderAdapterTurnInput[] = [];
+      const steered: ProviderAdapterSteerInput[] = [];
       const capabilities = {
-        ...CodexProviderCapabilitiesV2,
-        turns: { ...CodexProviderCapabilitiesV2.turns, supportsActiveSteering: true },
+        ...CodexProviderCapabilities,
+        turns: { ...CodexProviderCapabilities.turns, supportsActiveSteering: true },
       };
-      const adapter: ProviderAdapterV2["Service"] = {
+      const adapter: ProviderAdapter["Service"] = {
         instanceId,
         driver,
         getCapabilities: () => Effect.succeed(capabilities),
@@ -251,7 +251,7 @@ it.effect("carries voice origin through send, steer, queue and queued edits, and
         assert.isUndefined(retyped.messages.find((m) => m.id === "message:retyped")?.inputOrigin);
 
         /** Completes `turnInput`'s provider turn, then starts the next queued run and waits for it. */
-        const completeTurn = (turnInput: ProviderAdapterV2TurnInput) =>
+        const completeTurn = (turnInput: ProviderAdapterTurnInput) =>
           Effect.gen(function* () {
             const completed = yield* watch(
               (event) =>

@@ -21,17 +21,17 @@ import * as Fiber from "effect/Fiber";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
-import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapter.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import {
   ProviderAdapterSteerRunError,
-  type ProviderAdapterV2Event,
-  type ProviderAdapterV2,
-  type ProviderAdapterV2TurnInput,
+  type ProviderAdapterEvent,
+  type ProviderAdapter,
+  type ProviderAdapterTurnInput,
 } from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
-import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
 
 const driver = ProviderDriverKind.make("codex");
@@ -45,18 +45,18 @@ it.effect.each([{ stop: false }, { stop: true }])(
       Effect.gen(function* () {
         const name = `steer-rejection-${stop ? "stop" : "no-stop"}`;
         const cwd = yield* checkpointWorkspace(name);
-        const events = yield* Queue.unbounded<ProviderAdapterV2Event>();
-        const started: ProviderAdapterV2TurnInput[] = [];
+        const events = yield* Queue.unbounded<ProviderAdapterEvent>();
+        const started: ProviderAdapterTurnInput[] = [];
         const steerEntered = yield* Deferred.make<void>();
         const rejectSteer = yield* Deferred.make<void>();
         let steerCalls = 0;
         let interruptCalls = 0;
         let runningTurn: OrchestrationV2ProviderTurn | undefined;
         const capabilities = {
-          ...CodexProviderCapabilitiesV2,
-          turns: { ...CodexProviderCapabilitiesV2.turns, supportsActiveSteering: true },
+          ...CodexProviderCapabilities,
+          turns: { ...CodexProviderCapabilities.turns, supportsActiveSteering: true },
         };
-        const adapter: ProviderAdapterV2["Service"] = {
+        const adapter: ProviderAdapter["Service"] = {
           instanceId,
           driver,
           getCapabilities: () => Effect.succeed(capabilities),

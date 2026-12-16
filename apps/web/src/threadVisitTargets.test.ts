@@ -6,7 +6,11 @@ import { AsyncResult } from "effect/reactivity";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { threadVisitHistory } from "./threadLastVisited";
-import { resolveVisitTarget, resolveVisitTargetAfterPark } from "./threadVisitTargets";
+import {
+  readOffShellVisits,
+  resolveVisitTarget,
+  resolveVisitTargetAfterPark,
+} from "./threadVisitTargets";
 
 const shells = vi.hoisted(
   () =>
@@ -20,7 +24,10 @@ const shells = vi.hoisted(
     >(),
 );
 vi.mock("./state/entities", () => ({
-  readThreadShell: (ref: { threadId: string }) => shells.get(ref.threadId) ?? null,
+  readThreadShell: (ref: { environmentId: string; threadId: string }) => {
+    const shell = shells.get(ref.threadId);
+    return shell ? { ...shell, id: ref.threadId, environmentId: ref.environmentId } : null;
+  },
 }));
 const shellState = vi.hoisted(() => ({
   generation: 1,
@@ -58,7 +65,9 @@ vi.mock("./state/threads", () => ({
   },
 }));
 vi.mock("./composerDraftStore", () => ({
-  useComposerDraftStore: { getState: () => ({ getDraftSession: () => null }) },
+  useComposerDraftStore: {
+    getState: () => ({ getDraftSession: () => null, getPromotedDraftRedirect: () => null }),
+  },
 }));
 
 const environmentId = EnvironmentId.make("env");
@@ -123,6 +132,7 @@ describe("older settled threads without a loaded shell", () => {
 
   it("stay openable after leaving them", () => {
     leave("previous");
+    expect(readOffShellVisits().has(scopedThreadKey(ref("previous")))).toBe(true);
     expect(resolveVisitTarget({ kind: "server", threadRef: ref("previous") })).toEqual({
       kind: "server",
       threadRef: ref("previous"),
@@ -136,9 +146,11 @@ describe("older settled threads without a loaded shell", () => {
   it("are rejected once removed, after a new snapshot, or when the shell keeps every settled thread", () => {
     leave("previous");
     shellState.hiding = true;
+    expect(readOffShellVisits().size).toBe(0);
     expect(resolveVisitTargetAfterPark(ref("snoozed"))).toBeNull();
     shellState.hiding = false;
     shellState.removed.add("previous");
+    expect(readOffShellVisits().size).toBe(0);
     expect(resolveVisitTargetAfterPark(ref("snoozed"))).toBeNull();
     shellState.removed.clear();
     // A reconnect's snapshot cleared any removal streamed while offline.

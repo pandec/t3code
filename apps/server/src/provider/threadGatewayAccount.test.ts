@@ -18,7 +18,7 @@ import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 import { HttpClient, type HttpClientRequest, HttpClientResponse } from "effect/http";
 
-import { ClaudeProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+import { ClaudeProviderCapabilities } from "../orchestration-v2/Adapters/ClaudeAdapter.ts";
 import { ProjectionStoreThreadNotFoundError } from "../orchestration-v2/ProjectionStore.ts";
 import {
   makeCliProxyApiUsageProbe,
@@ -77,7 +77,7 @@ function providerSession(
     status: "ready",
     cwd: "/repo",
     model: "claude-opus-5",
-    capabilities: ClaudeProviderCapabilitiesV2,
+    capabilities: ClaudeProviderCapabilities,
     createdAt: LAST_ACTIVITY,
     updatedAt: LAST_ACTIVITY,
     lastError: null,

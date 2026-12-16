@@ -63,6 +63,7 @@ import {
 } from "@t3tools/client-runtime/thread-row-preview-threads";
 
 import { cn } from "~/lib/utils";
+import { localSidebarRowLayoutSetAt } from "../../hooks/useDefaultTheme";
 import {
   getClientSettings,
   updateClientSettings,
@@ -136,6 +137,7 @@ function useRowLayoutDefaults() {
 function saveLayout(layout: SidebarRowLayout) {
   updateClientSettings({
     sidebarRowLayout: storedSidebarRowLayout(layout, rowLayoutDefaults(getClientSettings())),
+    sidebarRowLayoutSetAt: localSidebarRowLayoutSetAt(),
   });
 }
 
@@ -156,7 +158,11 @@ export function SidebarRowLayoutRow() {
     ),
     defaults,
   );
-  const reset = () => updateClientSettings({ sidebarRowLayout: {} });
+  const reset = () =>
+    updateClientSettings({
+      sidebarRowLayout: {},
+      sidebarRowLayoutSetAt: localSidebarRowLayoutSetAt(),
+    });
   const doneRef = useRef<HTMLButtonElement>(null);
   const sensorRef = useRef<SidebarPointerSensor | null>(null);
   return (
@@ -841,7 +847,6 @@ function PreviewSidebar(props: { layout: SidebarRowLayout }) {
                 sweepAction={null}
                 snoozeWakeLabelText={null}
                 wokeAt={sample.wokeAt}
-                wokeOnFinishedWork={false}
                 splitPaneMarker={null}
                 isActive={sample.thread.id === selectedId}
                 isRouteThread={false}

@@ -7,10 +7,9 @@ import type {
   ArchiveQueuedMessageDiscard,
   BulkArchiveConfirmation,
 } from "@t3tools/client-runtime/state/thread-settled";
-import { msg, part, plural } from "gt-react-native";
+import { type M, msg, part, plural } from "gt-react-native";
 
 import * as Dialog from "../../components/ui/Dialog";
-import { m } from "../../i18n/messages";
 
 export function threadCanArchive(runtime: ThreadRuntimeSummary | null | undefined): boolean {
   return threadRuntimeCanArchive(runtime);
@@ -44,11 +43,14 @@ export function confirmQueuedMessageDiscard(input: {
 }
 
 /** Fork: asks once before a bulk archive discards the queued messages of several threads. */
-export function confirmBulkQueuedMessageDiscard(input: {
-  readonly confirm: ReadonlyArray<BulkArchiveConfirmation<unknown>>;
-  readonly onConfirm: () => void;
-  readonly onCancel: () => void;
-}): void {
+export function confirmBulkQueuedMessageDiscard(
+  m: M,
+  input: {
+    readonly confirm: ReadonlyArray<BulkArchiveConfirmation<unknown>>;
+    readonly onConfirm: () => void;
+    readonly onCancel: () => void;
+  },
+): void {
   const count = input.confirm.length;
   let total = 0;
   let inSideChats = 0;

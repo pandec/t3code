@@ -16,7 +16,7 @@ import {
   TextGeneration,
 } from "../textGeneration/TextGeneration.ts";
 import { make } from "./MessageSpeechScript.ts";
-import { seedMessage, setMessageText } from "./testFixtures.ts";
+import { seedMessage, setMessageText, testTextGeneration } from "./testFixtures.ts";
 
 const providerModel: ModelSelection = {
   instanceId: ProviderInstanceId.make("codex"),
@@ -37,13 +37,7 @@ const makeScriptService = Effect.fn("makeScriptService")(function* (
     Effect.provideService(
       TextGeneration,
       TextGeneration.of({
-        generateCommitMessage: () => Effect.die("unused"),
-        generatePrContent: () => Effect.die("unused"),
-        generateBranchName: () => Effect.die("unused"),
-        generateThreadTitle: () => Effect.die("unused"),
-        generateReviewGuide: () => Effect.die("unused"),
-        generateTranscriptionPostProcessing: () => Effect.die("unused"),
-        generateMessageSummary: () => Effect.die("unused"),
+        ...testTextGeneration,
         generateSpeechScript: (input) =>
           Ref.update(calls, (current) => [...current, input]).pipe(Effect.andThen(generate(input))),
       }),

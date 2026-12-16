@@ -32,6 +32,16 @@ describe("KEYBINDINGS_DEFAULTS_DIGEST", () => {
 });
 
 describe("extractKeybindingOverrides", () => {
+  it("keeps a legacy recent-thread shortcut in place of the forward default", () => {
+    const custom = compileResolvedKeybindingsConfig([
+      { key: "ctrl+j", command: "thread.lastVisited" },
+    ]);
+    const resolved = mergeWithDefaultKeybindings(custom);
+    expect(resolved.some((binding) => binding.command === "thread.recent.next")).toBe(false);
+    expect(resolved.some((binding) => binding.command === "thread.lastVisited")).toBe(true);
+    expect(mergeWithDefaultKeybindings(extractKeybindingOverrides(resolved))).toEqual(resolved);
+  });
+
   it("returns an empty override list for default keybindings", () => {
     const overrides = extractKeybindingOverrides(DEFAULT_RESOLVED_KEYBINDINGS);
 

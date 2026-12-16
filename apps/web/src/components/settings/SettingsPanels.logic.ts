@@ -19,11 +19,18 @@ import {
   normalizeServerBackgroundActivitySettings,
   resolveServerBackgroundActivitySettings,
 } from "@t3tools/shared/backgroundActivitySettings";
+import { threadSearchSubject } from "@t3tools/client-runtime/state/thread-search";
+import {
+  foldSearchQuery,
+  projectSearchPathTerm,
+  scoreThreadSearch,
+} from "@t3tools/shared/paletteSearch";
 import * as Duration from "effect/Duration";
 import * as Equal from "effect/Equal";
-import { msg } from "gt-react";
+import { mSource, msg } from "gt-react";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { ArchivedThreadListItem } from "../../archivedThreadGrouping";
+import type { MessageResolver } from "../../i18n/messages";
 
 export interface ArchivedThreadSearchCandidate {
   readonly environmentLabel: string;
@@ -52,6 +59,47 @@ export function archivedThreadMatchesSearch(
     .join("\n")
     .toLowerCase();
   return searchTerms.every((term) => searchableText.includes(term));
+}
+
+export function searchArchivedThreads(
+  rows: readonly ArchivedThreadListItem[],
+  groupTitle: string,
+  query: string,
+): readonly ArchivedThreadListItem[] {
+  if (!query.trim()) return rows;
+  const folded = foldSearchQuery(query);
+  // Try typos only when the scoped group has no strong match. Keep archive order.
+  for (const typos of [false, true]) {
+    let strong = false;
+    const matches = rows.filter(({ environmentLabel, project, thread }) => {
+      if (
+        archivedThreadMatchesSearch(
+          {
+            environmentLabel,
+            modelName: thread.modelSelection.model,
+            projectName: `${groupTitle} ${project.title}`,
+            projectCwd: projectSearchPathTerm(project.workspaceRoot),
+            threadTitle: thread.title,
+          },
+          query,
+        )
+      ) {
+        strong = true;
+        return true;
+      }
+      if (!folded) return false;
+      const match = scoreThreadSearch(
+        folded,
+        threadSearchSubject(thread, groupTitle, environmentLabel),
+        0,
+        { typos, picks: false },
+      );
+      if (match?.strong) strong = true;
+      return match !== null;
+    });
+    if (strong || !folded || typos) return matches;
+  }
+  return [];
 }
 
 export function isProjectGroupingEnabled(mode: SidebarProjectGroupingMode): boolean {
@@ -125,7 +173,7 @@ type TypographySettings = Pick<
 
 export function getChangedTypographySettingLabels(
   settings: TypographySettings,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string[] {
   return [
     ...(settings.fontFamilySans !== DEFAULT_UNIFIED_SETTINGS.fontFamilySans ||
@@ -183,7 +231,7 @@ function isSamePreviewViewport(
 
 export function getChangedBrowserSettingLabels(
   settings: BrowserDefaultSettings,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string[] {
   return [
     ...(isSamePreviewViewport(

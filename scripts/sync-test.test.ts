@@ -6,6 +6,7 @@ it("parses failing test IDs from vitest output, with project labels, colors and 
   const output = [
     " \u001b[31mFAIL\u001b[39m  src/storageCleanup.test.ts > storage cleanup > aggregates expired artifacts",
     " FAIL  |browser (chromium)| src/components/ChatView.browser.test.tsx > opens the panel",
+    " FAIL  stories/ThreadSync.story.ts > Spec: Thread Sync > retains warm thread data",
     " FAIL  |unit| src/state/a.test.ts > a > b",
     " FAIL  |unit| src/state/a.test.ts > a > b",
     " FAIL  src/broken.test.ts [ src/broken.test.ts ]",
@@ -18,6 +19,7 @@ it("parses failing test IDs from vitest output, with project labels, colors and 
   assert.deepStrictEqual(ids, [
     "pkg/src/storageCleanup.test.ts > storage cleanup > aggregates expired artifacts",
     "pkg/src/components/ChatView.browser.test.tsx > opens the panel",
+    "pkg/stories/ThreadSync.story.ts > Spec: Thread Sync > retains warm thread data",
     "pkg/src/state/a.test.ts > a > b",
     "pkg/src/broken.test.ts",
     "pkg/src/preview/LoopbackTunnel.test.ts (unhandled error)",

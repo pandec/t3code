@@ -1,7 +1,7 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { ContextMenuSource } from "@t3tools/contracts";
 import { contextMenuSourceOf } from "../../contextMenuSource";
-import { m as resolveMessage } from "~/i18n/messages";
+
 import { settingsScopeEnvironmentLabels } from "./settingsScopeAxis";
 import { Spinner } from "~/components/ui/spinner";
 import {
@@ -27,8 +27,14 @@ import { readLocalApi } from "../../localApi";
 import { useArchivedThreadSnapshots } from "../../lib/archivedThreadsState";
 import { RelativeTime } from "../RelativeTime";
 import { Button } from "../ui/button";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
 import { stackedThreadToast, toastManager } from "../ui/toast";
-import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
+import {
+  SettingsPageContainer,
+  SettingsRow,
+  SettingsSearchTarget,
+  SettingsSection,
+} from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 import { PageEmptyState, PageEmptyTile, PageEmptyTiles } from "../PageEmptyState";
 import { ProjectFavicon } from "../ProjectFavicon";
@@ -38,7 +44,7 @@ import {
   resolveArchivedThreadScopeFilter,
   shouldDeferArchivedEmptyState,
 } from "../../archivedProjectFilter";
-import { archivedThreadMatchesSearch } from "./SettingsPanels.logic";
+import { searchArchivedThreads } from "./SettingsPanels.logic";
 import { buildArchivedThreadGroups } from "../../archivedThreadGrouping";
 import { deriveProviderInstanceEntries } from "../../providerInstances";
 import { projectAccentTintStyle } from "../../projectAccentTint";
@@ -206,19 +212,10 @@ export function ArchivedThreadsPanel() {
     if (!archivedThreadGroupMatchesScope(group, scopeFilter)) {
       return [];
     }
-    const matchingThreads = group.threads.filter(
-      ({ environmentLabel, project, thread }) =>
-        archivedThreadMatchesScope({ project, thread }, scopeFilter) &&
-        archivedThreadMatchesSearch(
-          {
-            environmentLabel,
-            modelName: thread.modelSelection.model,
-            projectName: `${group.displayName} ${project.title}`,
-            projectCwd: project.workspaceRoot,
-            threadTitle: thread.title,
-          },
-          searchQuery,
-        ),
+    const matchingThreads = searchArchivedThreads(
+      group.threads.filter((item) => archivedThreadMatchesScope(item, scopeFilter)),
+      group.displayName,
+      searchQuery,
     );
     return matchingThreads.length > 0 ? [{ ...group, threads: matchingThreads }] : [];
   });
@@ -265,6 +262,11 @@ export function ArchivedThreadsPanel() {
 
   type ArchivedThread = EnvironmentThreadShell;
 
+  const clearSearch = () => {
+    setSearchQuery("");
+    searchInputRef.current?.focus();
+  };
+
   const reportFailure = (result: AtomCommandResult<unknown, unknown> | null, title: string) => {
     if (result?._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
     const error = squashAtomCommandFailure(result);
@@ -274,7 +276,7 @@ export function ArchivedThreadsPanel() {
         title,
         description:
           error instanceof Error
-            ? (thrownErrorMessage(error, resolveMessage) ?? error.message)
+            ? (thrownErrorMessage(error, m) ?? error.message)
             : gt`An error occurred.`,
       }),
     );
@@ -407,45 +409,55 @@ export function ArchivedThreadsPanel() {
   return (
     <SettingsPageContainer className={empty ? "min-h-full" : ""}>
       <div className="space-y-1.5">
-        <div className="relative">
-          <SearchIcon
-            className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground"
-            aria-hidden
-          />
-          <input
-            ref={searchInputRef}
-            type="search"
-            dir={textDirection(searchQuery) ?? "auto"}
-            value={searchQuery}
-            onChange={(event) => setSearchQuery(event.currentTarget.value)}
+        <SettingsSearchTarget {...searchableSetting("archive")}>
+          <InputGroup
             onKeyDown={(event) => {
-              if (event.key === "Escape" && searchQuery.length > 0) {
-                event.preventDefault();
+              if (event.key !== "Escape" || event.defaultPrevented) return;
+              if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+              const composing = event.nativeEvent.isComposing || event.keyCode === 229;
+              if (composing) {
                 event.stopPropagation();
-                setSearchQuery("");
+                return;
               }
+              if (searchQuery.length === 0 && !event.repeat) return;
+              event.preventDefault();
+              event.stopPropagation();
+              clearSearch();
             }}
-            placeholder="Search archived threads"
-            aria-label="Search archived threads"
-            aria-describedby="archived-thread-search-status"
-            className="h-9 w-full rounded-lg border border-input bg-background pr-9 pl-9 text-sm text-foreground shadow-xs/5 outline-none placeholder:text-muted-foreground/72 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-inset focus-visible:ring-ring/24 [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none"
-          />
-          {searchQuery.length > 0 ? (
-            <Button
-              type="button"
-              size="icon-xs"
-              variant="ghost"
-              className="absolute top-1/2 right-2 size-6 -translate-y-1/2"
-              onClick={() => {
-                setSearchQuery("");
-                searchInputRef.current?.focus({ preventScroll: true });
-              }}
-              aria-label="Clear archived thread search"
-            >
-              <XIcon className="size-3.5" />
-            </Button>
-          ) : null}
-        </div>
+          >
+            <InputGroupAddon>
+              <SearchIcon aria-hidden />
+            </InputGroupAddon>
+            {/* Native search inputs clear on Escape even during IME composition. */}
+            <InputGroupInput
+              ref={searchInputRef}
+              type="text"
+              dir={textDirection(searchQuery) ?? "auto"}
+              aria-describedby="archived-thread-search-status"
+              role="searchbox"
+              enterKeyHint="search"
+              spellCheck={false}
+              autoComplete="off"
+              aria-label={gt`Search archived threads`}
+              placeholder={gt`Search archived threads`}
+              value={searchQuery}
+              onChange={(event) => setSearchQuery(event.currentTarget.value)}
+            />
+            {searchQuery.length > 0 ? (
+              <InputGroupAddon align="inline-end">
+                <Button
+                  type="button"
+                  size="icon-micro"
+                  variant="ghost-muted"
+                  aria-label={gt`Clear search`}
+                  onClick={clearSearch}
+                >
+                  <XIcon className="size-3" />
+                </Button>
+              </InputGroupAddon>
+            ) : null}
+          </InputGroup>
+        </SettingsSearchTarget>
         <p
           id="archived-thread-search-status"
           className="min-h-4 px-1 text-2xs text-muted-foreground"
@@ -474,7 +486,6 @@ export function ArchivedThreadsPanel() {
 
       {empty ? (
         <SettingsSection
-          id={searchableSetting("archive").id}
           title={searchableSetting("archive").title}
           hideTitle
           variant="plain"
@@ -501,7 +512,6 @@ export function ArchivedThreadsPanel() {
         </SettingsSection>
       ) : archivedGroups.length === 0 ? (
         <SettingsSection
-          id={isLoadingArchiveSources ? undefined : searchableSetting("archive").id}
           title={searchableSetting("archive").title}
           role={archiveError ? "alert" : "status"}
         >
@@ -554,12 +564,12 @@ export function ArchivedThreadsPanel() {
             title={
               hasProjectFilter
                 ? `No archived threads in ${selectedProjectLabel}`
-                : "No matching archived threads"
+                : gt`No matching archived threads`
             }
             description={
               hasProjectFilter && !hasSearchQuery
                 ? "Widen the scope above or choose another project or environment."
-                : "Try a different thread title, project, or workspace path."
+                : gt`Try another title, project, or environment.`
             }
           />
         </SettingsSection>
@@ -576,7 +586,6 @@ export function ArchivedThreadsPanel() {
           return (
             <SettingsSection
               key={group.key}
-              id={index === 0 ? searchableSetting("archive").id : undefined}
               title={group.displayName}
               collapsed={isCollapsed}
               onToggleCollapsed={

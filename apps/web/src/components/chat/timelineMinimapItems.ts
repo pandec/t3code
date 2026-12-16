@@ -3,7 +3,7 @@ import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
 import type { Nodes } from "hast";
 
 import { renderCodexDirectivesForCopy } from "~/markdown/markdownText";
-import { markdownTree } from "~/markdown/wordsHast";
+import { isMarkdownHardBreak, markdownTree } from "~/markdown/wordsHast";
 
 // Elements whose children run together; every other element is separated by a space.
 // A tight list item holds its text bare, without the paragraph a loose one wraps it in.
@@ -92,7 +92,9 @@ function markdownNodeText(node: Nodes): string {
     if (
       opening?.type === "text" &&
       alert &&
-      (alert[0].endsWith("\n") || first?.children.length === 1)
+      (alert[0].endsWith("\n") ||
+        first?.children.length === 1 ||
+        isMarkdownHardBreak(first?.children[1]))
     ) {
       opening.value = opening.value.slice(alert[0].length);
     }

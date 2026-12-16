@@ -69,6 +69,7 @@ const SKIPPED: ReadonlySet<ThreadActionMenuId> = new Set([
   "project-settings",
   "snooze",
   "unsnooze",
+  "copy-thread",
 ]);
 
 const SEARCH_TERMS: Partial<Record<ThreadActionMenuId, ReadonlyArray<string>>> = {

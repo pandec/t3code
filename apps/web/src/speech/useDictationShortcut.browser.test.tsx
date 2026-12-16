@@ -1,7 +1,13 @@
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
-import { createRef, type RefObject } from "react";
+import { createRef, useRef, useState, type RefObject } from "react";
 import { expect, it, vi } from "vite-plus/test";
-import { render } from "../../test/render";
+import { userEvent } from "vite-plus/test/browser";
+import { act, render } from "../../test/render";
+import { ComposerStashMenu } from "../components/chat/ComposerStashMenu";
+import { ThreadPaneContext, useThreadPaneId } from "../components/thread-split/threadPaneContext";
+import { useThreadSplitStore } from "../components/thread-split/threadSplitStore";
+import { OwnerWindowContext } from "../lib/ownerWindow";
+import { useDictationSubmissionShortcut } from "./useDictationSubmissionShortcut";
 import { useDictationShortcut } from "./useDictationShortcut";
 
 const settings = vi.hoisted(() => ({ mode: "hold" as "hold" | "auto" | "toggle" }));
@@ -13,12 +19,20 @@ function Probe({
   speech,
   targetRef,
   subscribeKeys,
+  onSubmitKey,
 }: {
   speech: ShortcutInput["speech"];
   targetRef?: RefObject<HTMLElement | null>;
   subscribeKeys?: ShortcutInput["subscribeKeys"];
+  onSubmitKey?: (event: KeyboardEvent) => void;
 }) {
+  useDictationSubmissionShortcut({
+    enabled: !!onSubmitKey,
+    onKeyDown: (event) => onSubmitKey?.(event),
+  });
+  const threadPaneId = useThreadPaneId();
   useDictationShortcut({
+    threadPaneId,
     keybindings: DEFAULT_RESOLVED_KEYBINDINGS,
     speech,
     disabled: false,
@@ -172,4 +186,144 @@ it("cancels the recording on Escape outside other shown dictation editors", asyn
     control.dispatchEvent(escape());
   }
   expect(speech.cancel).toHaveBeenCalledTimes(2);
+});
+
+function StashComposer({ speech }: { speech: ShortcutInput["speech"] }) {
+  const formRef = useRef<HTMLFormElement>(null);
+  const [open, setOpen] = useState(true);
+  return (
+    <>
+      <Probe speech={speech} />
+      <button type="button">Thread row</button>
+      <form ref={formRef}>
+        <textarea aria-label="Composer" />
+        <button type="button">Stop voice input</button>
+      </form>
+      {open && (
+        <ComposerStashMenu
+          composerFormRef={formRef}
+          entries={[]}
+          stashShortcutLabel={null}
+          onClose={() => setOpen(false)}
+          onRestore={() => {}}
+          onDelete={() => {}}
+        />
+      )}
+    </>
+  );
+}
+
+it.each([
+  ["textbox", "Composer"],
+  ["button", "Stop voice input"],
+] as const)(
+  "closes the open stash drawer on Escape from the %s %s before cancelling dictation",
+  async (role, name) => {
+    const speech = recording();
+    await using screen = await render(<StashComposer speech={speech} />);
+    const control = screen.getByRole(role, { name }).element() as HTMLElement;
+    await act(async () => control.focus());
+    await userEvent.keyboard("{Escape}");
+    await expect
+      .element(screen.getByRole("list", { name: "Stashed prompts" }))
+      .not.toBeInTheDocument();
+    expect(speech.cancel).not.toHaveBeenCalled();
+    await act(async () => control.focus());
+    await userEvent.keyboard("{Escape}");
+    expect(speech.cancel).toHaveBeenCalledOnce();
+  },
+);
+
+it("cancels dictation on Escape from a control the open stash drawer does not serve", async () => {
+  const speech = recording();
+  await using screen = await render(<StashComposer speech={speech} />);
+  const row = screen.getByRole("button", { name: "Thread row" }).element() as HTMLElement;
+  await act(async () => row.focus());
+  await userEvent.keyboard("{Escape}");
+  expect(speech.cancel).toHaveBeenCalledOnce();
+  await expect.element(screen.getByRole("list", { name: "Stashed prompts" })).toBeInTheDocument();
+});
+
+it("leaves Escape to an open find bar unless the terminal has focus", async () => {
+  const speech = recording();
+  await using screen = await render(
+    <>
+      <Probe speech={speech} />
+      <div data-thread-find-bar>
+        <input aria-label="Find in thread" />
+      </div>
+      <input aria-label="Thread row" />
+      <div data-terminal-owner="drawer">
+        <textarea aria-label="Terminal" />
+      </div>
+    </>,
+  );
+  for (const [name, cancels] of [
+    ["Thread row", 0],
+    ["Terminal", 1],
+  ] as const) {
+    const control = screen.getByLabelText(name).element() as HTMLElement;
+    control.focus();
+    control.dispatchEvent(escape());
+    expect(speech.cancel).toHaveBeenCalledTimes(cancels);
+  }
+});
+
+it("keeps Enter and Escape in the active split pane during dictation", async () => {
+  const initial = useThreadSplitStore.getState();
+  using _restore = { [Symbol.dispose]: () => useThreadSplitStore.setState(initial, true) };
+  useThreadSplitStore.setState({ splitMounted: true, activePaneId: "primary" });
+  const speech = recording();
+  const submit = vi.fn();
+  await using _screen = await render(
+    <>
+      <section data-thread-pane-id="primary" data-active="false">
+        <div data-thread-find-bar />
+      </section>
+      <ThreadPaneContext value="secondary">
+        <Probe speech={speech} onSubmitKey={submit} />
+      </ThreadPaneContext>
+    </>,
+  );
+  const enter = () =>
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  enter();
+  document.body.dispatchEvent(escape());
+  expect(submit).not.toHaveBeenCalled();
+  expect(speech.cancel).not.toHaveBeenCalled();
+  useThreadSplitStore.setState({ activePaneId: "secondary" });
+  enter();
+  expect(submit).toHaveBeenCalledOnce();
+  document.body.dispatchEvent(escape());
+  expect(speech.cancel).toHaveBeenCalledOnce();
+});
+
+it("routes pop-out Escape to dictation and leaves Enter to the focused editor", async () => {
+  const view = window.open("about:blank", "", "popup,width=480,height=320");
+  if (!view) throw new Error("expected a pop-out window");
+  using _popout = { [Symbol.dispose]: () => view.close() };
+  const submit = vi.fn();
+  const speech = recording();
+  const mainSpeech = actions(true);
+  await using _screen = await render(
+    <>
+      <Probe speech={mainSpeech} />
+      <OwnerWindowContext value={view}>
+        <Probe speech={speech} onSubmitKey={submit} />
+      </OwnerWindowContext>
+    </>,
+  );
+  const field = view.document.createElement("textarea");
+  view.document.body.append(field);
+  const Key = (view as typeof window).KeyboardEvent;
+  view.document.body.dispatchEvent(new Key("keydown", { key: "Enter", bubbles: true }));
+  expect(submit).toHaveBeenCalledTimes(1);
+  field.focus();
+  field.dispatchEvent(new Key("keydown", { key: "Enter", bubbles: true }));
+  expect(submit).toHaveBeenCalledTimes(1);
+  window.dispatchEvent(escape());
+  expect(speech.cancel).not.toHaveBeenCalled();
+  const cancel = new Key("keydown", { key: "Escape", bubbles: true, cancelable: true });
+  expect(field.dispatchEvent(cancel)).toBe(false);
+  expect(speech.cancel).toHaveBeenCalledOnce();
 });

@@ -34,7 +34,7 @@ export interface ParsedFailure {
 }
 
 const FAIL_LINE =
-  /^\s*FAIL\s+(?:\|[^|]*\|\s+)?(\S+?\.(?:test|spec)\.[cm]?[jt]sx?)(?:\s+\[[^\]]*\])?(?:\s+>\s+(.+?))?\s*$/;
+  /^\s*FAIL\s+(?:\|[^|]*\|\s+)?(\S+?\.(?:test|spec|story)\.[cm]?[jt]sx?)(?:\s+\[[^\]]*\])?(?:\s+>\s+(.+?))?\s*$/;
 const UNHANDLED_LINE = /This error originated in "([^"]+)" test file/;
 
 export function parseVitestFailures(output: string): ParsedFailure[] {

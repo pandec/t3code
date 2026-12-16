@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vite-plus/test";
+import { mSource } from "gt-react-native";
 import { Atom } from "effect/reactivity";
 import {
   ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
@@ -342,6 +343,7 @@ describe("beginQueuedRunEdit", () => {
     const draft = getComposerDraftSnapshot(threadKey);
     expect(draft.text).toContain("other work");
     expect(draft.text).toContain("changed");
+    expect(draft.inputOrigin).toBe("voice-transcription");
     expect(getStagedThreadSettings(threadKey)?.modelSelection).toEqual({
       value: runModel,
       baseline: threadModel,
@@ -464,10 +466,10 @@ it("blocks model and option picks while a queued edit save is in flight", () => 
     runtimeMode: "full-access",
     interactionMode: "default",
   } as const;
-  selectThreadModel({ ...ref, draftKey }, changed, thread);
+  selectThreadModel({ ...ref, draftKey }, changed, thread, mSource);
   expect(getComposerDraftSnapshot(draftKey).modelSelection).toEqual(originalSelection);
   finishSave(false);
-  selectThreadModel({ ...ref, draftKey }, changed, thread);
+  selectThreadModel({ ...ref, draftKey }, changed, thread, mSource);
   expect(getComposerDraftSnapshot(draftKey).modelSelection).toEqual(changed);
 });
 
@@ -484,7 +486,7 @@ it("stages a confirmed model pick on an existing thread without giving its draft
   } as const;
   const picked = { instanceId: ProviderInstanceId.make("claude"), model: "claude-opus-4-1" };
 
-  selectThreadModel(ref, picked, thread);
+  selectThreadModel(ref, picked, thread, mSource);
 
   expect(getStagedThreadSettings(threadKey)?.modelSelection).toEqual({
     value: picked,

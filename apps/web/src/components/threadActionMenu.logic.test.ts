@@ -96,6 +96,7 @@ describe("buildThreadActionMenuItems", () => {
       "mark-unread",
       "fork",
       "auto-settle",
+      "copy-thread",
       "copy",
       "project-settings",
       "archive",
@@ -111,7 +112,6 @@ describe("buildThreadActionMenuItems", () => {
     }).find((item) => item.id === "copy");
     expect(copyItem?.children?.map((child) => child.id)).toEqual([
       "copy-thread-id",
-      "copy-thread",
       "copy-branch",
       "copy-path",
     ]);

@@ -20,7 +20,7 @@ export function resolveKnownContextWindowMaxTokens(
 ): number | null {
   if (!model || model.isCustom) return null;
   // Pre-report fallback only. Keep in sync with claudeContextWindow in
-  // apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts until fixed
+  // apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts until fixed
   // capacity moves into shared model capability metadata; once a turn reports,
   // the server's reading (measured against the serving model) wins.
   if (model.slug === "claude-opus-4-8" || model.slug === "claude-opus-4-7") {

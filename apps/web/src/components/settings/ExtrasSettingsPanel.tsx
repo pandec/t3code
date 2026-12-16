@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react";
 import { useRef, type CSSProperties } from "react";
 import {
   clampArchivedSectionVisibleCount,
@@ -498,6 +499,7 @@ function LinearEnvironmentStatus({
 }
 
 function LinearExtrasSection() {
+  const messages = useMessages();
   const searchableSetting = useSearchableSetting();
   const settings = usePrimarySettings();
   const updateSettings = useUpdatePrimarySettings();
@@ -548,7 +550,9 @@ function LinearExtrasSection() {
       type: "warning",
       title: removed ? "Could not remove the key everywhere" : "Could not save the key everywhere",
       description: `Failed for: ${failed.map(({ label }) => label).join(", ")}.${
-        firstFailure._tag === "Failure" ? ` ${formatEnvironmentQueryError(firstFailure.cause)}` : ""
+        firstFailure._tag === "Failure"
+          ? ` ${formatEnvironmentQueryError(firstFailure.cause, messages)}`
+          : ""
       }`,
     });
   };

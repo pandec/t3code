@@ -1,4 +1,5 @@
 import { EnvironmentId, type ServerConfig } from "@t3tools/contracts";
+import { mSource } from "gt-react";
 import * as NodeAssert from "node:assert/strict";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -9,7 +10,6 @@ import {
   revealInFileManagerLabel,
   useFileContextMenu,
 } from "./fileContextMenu";
-import { m } from "./i18n/messages";
 import type { RemoteOpenResolution } from "./remoteOpen";
 
 const state = vi.hoisted(() => ({
@@ -28,7 +28,7 @@ vi.mock("@effect/atom-react", () => ({
 }));
 vi.mock("gt-react", async (importOriginal) => {
   const gt = await importOriginal<typeof import("gt-react")>();
-  return { ...gt, useMessages: () => gt.mFallback };
+  return { ...gt, useMessages: () => gt.mSource };
 });
 vi.mock(import("./state/session"), async (original) => ({
   ...(await original()),
@@ -113,7 +113,7 @@ describe("buildFileContextMenuItems", () => {
       hasAbsolutePath: true,
       hasRelativePath: true,
       editorIcons: NO_EDITOR_ICONS,
-      resolve: m,
+      resolve: mSource,
       capabilities: {
         revealLabel: "Reveal in Finder",
         canOpenDefault: true,
@@ -145,7 +145,7 @@ describe("buildFileContextMenuItems", () => {
       hasRelativePath: true,
       capabilities: EMPTY_CAPABILITIES,
       editorIcons: NO_EDITOR_ICONS,
-      resolve: m,
+      resolve: mSource,
     });
 
     expect(items.map((item) => item.id)).toEqual(["copy-relative-path", "copy-full-path"]);
@@ -158,7 +158,7 @@ describe("buildFileContextMenuItems", () => {
       hasRelativePath: false,
       capabilities: { ...EMPTY_CAPABILITIES, revealLabel: "Reveal in Finder" },
       editorIcons: NO_EDITOR_ICONS,
-      resolve: m,
+      resolve: mSource,
     });
 
     expect(items.map((item) => item.id)).toEqual(["reveal-in-folder", "copy-full-path"]);

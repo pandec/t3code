@@ -19,18 +19,18 @@ import * as Fiber from "effect/Fiber";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
-import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapter.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import {
   ProviderAdapterCapabilitiesError,
-  type ProviderAdapterV2Event,
-  type ProviderAdapterV2,
-  type ProviderAdapterV2TurnInput,
+  type ProviderAdapterEvent,
+  type ProviderAdapter,
+  type ProviderAdapterTurnInput,
 } from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import { STEER_RECALL_TAIL_MS } from "./SteerRecallWindow.ts";
-import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
 
 const driver = ProviderDriverKind.make("codex");
@@ -41,7 +41,7 @@ const GRACE_MS = 5_000;
 const RELEASE_MS = GRACE_MS + STEER_RECALL_TAIL_MS;
 
 const providerTurnFor = (
-  turn: ProviderAdapterV2TurnInput,
+  turn: ProviderAdapterTurnInput,
   now: DateTime.Utc,
 ): OrchestrationV2ProviderTurn => ({
   id: ProviderTurnId.make(`provider-turn:${turn.attemptId}`),
@@ -59,20 +59,20 @@ const providerTurnFor = (
 const makeHarness = (name: string) =>
   Effect.gen(function* () {
     const cwd = yield* checkpointWorkspace(name);
-    const events = yield* Queue.unbounded<ProviderAdapterV2Event>();
-    const started: Array<ProviderAdapterV2TurnInput> = [];
+    const events = yield* Queue.unbounded<ProviderAdapterEvent>();
+    const started: Array<ProviderAdapterTurnInput> = [];
     const steered: Array<string> = [];
     // Runs once in place of the next capabilities read, e.g. to fail a queued start.
     const nextCapabilities: {
       current: Effect.Effect<void, ProviderAdapterCapabilitiesError> | null;
     } = { current: null };
-    const adapter: ProviderAdapterV2["Service"] = {
+    const adapter: ProviderAdapter["Service"] = {
       instanceId,
       driver,
       getCapabilities: () => {
         const hook = nextCapabilities.current;
         nextCapabilities.current = null;
-        return (hook ?? Effect.void).pipe(Effect.as(CodexProviderCapabilitiesV2));
+        return (hook ?? Effect.void).pipe(Effect.as(CodexProviderCapabilities));
       },
       planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
       openSession: (input) =>
@@ -89,7 +89,7 @@ const makeHarness = (name: string) =>
               status: "ready",
               cwd,
               model: modelSelection.model,
-              capabilities: CodexProviderCapabilitiesV2,
+              capabilities: CodexProviderCapabilities,
               createdAt: now,
               updatedAt: now,
               lastError: null,

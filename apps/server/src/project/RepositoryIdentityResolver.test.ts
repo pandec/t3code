@@ -2,19 +2,16 @@
 import * as NodeFS from "node:fs";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
-import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as TestClock from "effect/testing/TestClock";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import { TestClock } from "effect/testing";
 
 import * as ProcessRunner from "../processRunner.ts";
 import * as RepositoryIdentityResolver from "./RepositoryIdentityResolver.ts";
 
-const normalizePathSeparators = (value: string) => value.replaceAll("\\", "/");
-const normalizeResolvedPath = (value: string) => normalizePathSeparators(value);
+const normalizeResolvedPath = (value: string) => value.replaceAll("\\", "/");
 
 const git = (cwd: string, args: ReadonlyArray<string>) =>
   Effect.gen(function* () {
@@ -25,65 +22,7 @@ const git = (cwd: string, args: ReadonlyArray<string>) =>
     });
   }).pipe(Effect.provide(ProcessRunner.layer));
 
-const layerRepositoryIdentityResolverTest = (options: {
-  readonly positiveCacheTtl?: Duration.Input;
-  readonly negativeCacheTtl?: Duration.Input;
-}) =>
-  Layer.effect(
-    RepositoryIdentityResolver.RepositoryIdentityResolver,
-    RepositoryIdentityResolver.make({
-      cacheCapacity: 16,
-      ...options,
-    }),
-  ).pipe(Layer.provide(ProcessRunner.layer));
-
 it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
-  it.effect("bypasses the cached Git root when fresh resolution is requested", () =>
-    Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const repoRoot = yield* fileSystem.makeTempDirectoryScoped({
-        prefix: "t3-repository-identity-fresh-test-",
-      });
-      const nestedWorkspace = path.join(repoRoot, "packages", "web");
-      yield* fileSystem.makeDirectory(nestedWorkspace, { recursive: true });
-      let rootPath = repoRoot;
-      const layerResolver = Layer.effect(
-        RepositoryIdentityResolver.RepositoryIdentityResolver,
-        RepositoryIdentityResolver.make(),
-      ).pipe(
-        Layer.provide(
-          Layer.succeed(ProcessRunner.ProcessRunner, {
-            run: (input) =>
-              Effect.sync(() => ({
-                stdout: input.args.includes("rev-parse")
-                  ? `${rootPath}\n`
-                  : "origin\tgit@github.com:T3Tools/t3code.git (fetch)\n",
-                stderr: "",
-                code: ChildProcessSpawner.ExitCode(0),
-                timedOut: false,
-                stdoutTruncated: false,
-                stderrTruncated: false,
-                stdoutInvalidUtf8: false,
-                stderrInvalidUtf8: false,
-              })),
-          }),
-        ),
-      );
-
-      yield* Effect.gen(function* () {
-        const resolver = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
-        const first = yield* resolver.resolve(nestedWorkspace);
-        expect(first?.rootPath).toBe(repoRoot);
-        rootPath = nestedWorkspace;
-
-        const fresh = yield* resolver.resolve(nestedWorkspace, { fresh: true });
-        expect(fresh?.rootPath).toBe(nestedWorkspace);
-        expect(yield* resolver.resolve(nestedWorkspace)).toEqual(first);
-      }).pipe(Effect.provide(layerResolver));
-    }),
-  );
-
   it.effect("normalizes equivalent GitHub remotes into a stable repository identity", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -188,34 +127,73 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
     }).pipe(Effect.provide(RepositoryIdentityResolver.layer)),
   );
 
-  it.effect.each(["repo"])(
-    "returns the git top-level root path when resolving from a nested workspace in %j",
-    (rootName) =>
-      Effect.gen(function* () {
-        const fileSystem = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const tempDir = yield* fileSystem.makeTempDirectoryScoped({
-          prefix: "t3-repository-identity-nested-root-test-",
-        });
-        const repoRoot = path.join(tempDir, rootName);
-        const nestedWorkspace = path.join(repoRoot, "packages", "web");
+  it.effect("follows Git past remote URLs that an empty url value cleared", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const cwd = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "t3-repository-identity-cleared-url-test-",
+      });
 
-        yield* fileSystem.makeDirectory(nestedWorkspace, { recursive: true });
-        yield* git(repoRoot, ["init"]);
-        yield* git(repoRoot, ["remote", "add", "origin", "git@github.com:T3Tools/t3code.git"]);
+      yield* git(cwd, ["init"]);
+      yield* git(cwd, ["remote", "add", "origin", "https://github.com/old-owner/old-repo.git"]);
+      yield* git(cwd, ["config", "--add", "remote.origin.url", ""]);
+      yield* git(cwd, [
+        "config",
+        "--add",
+        "remote.origin.url",
+        "https://github.com/T3Tools/t3code.git",
+      ]);
+      yield* git(cwd, ["config", "url.https://mirror.example/.insteadOf", "https://github.com/"]);
+      // Git 2.46+ treats the empty value as a reset; older Git still fetches from the first URL.
+      const fetchUrl = (yield* git(cwd, ["remote", "get-url", "origin"])).stdout;
 
-        const resolver = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
-        const identity = yield* resolver.resolve(nestedWorkspace);
-        const resolvedIdentityRoot =
-          identity?.rootPath === undefined ? "" : NodeFS.realpathSync.native(identity.rootPath);
-        const resolvedRepoRoot = NodeFS.realpathSync.native(repoRoot);
+      const resolver = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
+      const identity = yield* resolver.resolve(cwd);
+      expect(identity?.canonicalKey).toBe(
+        fetchUrl.includes("/old-owner/")
+          ? "github.com/old-owner/old-repo"
+          : "github.com/t3tools/t3code",
+      );
+    }).pipe(Effect.provide(RepositoryIdentityResolver.layer)),
+  );
 
-        expect(identity).not.toBeNull();
-        expect(identity?.canonicalKey).toBe("github.com/t3tools/t3code");
-        expect(normalizeResolvedPath(resolvedIdentityRoot)).toBe(
-          normalizeResolvedPath(resolvedRepoRoot),
-        );
-      }).pipe(Effect.provide(RepositoryIdentityResolver.layer)),
+  it.effect("returns the git top-level root path when resolving from a nested workspace", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const tempDir = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "t3-repository-identity-nested-root-test-",
+      });
+      const repoRoot = path.join(tempDir, "repo");
+      const nestedWorkspace = path.join(repoRoot, "packages", "web");
+
+      yield* fileSystem.makeDirectory(nestedWorkspace, { recursive: true });
+      yield* git(repoRoot, ["init"]);
+      yield* git(repoRoot, ["remote", "add", "origin", "git@github.com:T3Tools/t3code.git"]);
+
+      const resolver = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
+      const identity = yield* resolver.resolve(nestedWorkspace);
+      const resolvedIdentityRoot =
+        identity?.rootPath === undefined ? "" : NodeFS.realpathSync.native(identity.rootPath);
+      const resolvedRepoRoot = NodeFS.realpathSync.native(repoRoot);
+
+      expect(identity).not.toBeNull();
+      expect(identity?.canonicalKey).toBe("github.com/t3tools/t3code");
+      expect(normalizeResolvedPath(resolvedIdentityRoot)).toBe(
+        normalizeResolvedPath(resolvedRepoRoot),
+      );
+
+      yield* git(nestedWorkspace, ["init"]);
+      yield* git(nestedWorkspace, ["remote", "add", "origin", "git@github.com:acme/nested.git"]);
+      const fresh = yield* resolver.resolve(nestedWorkspace, { fresh: true });
+      expect(fresh?.canonicalKey).toBe("github.com/acme/nested");
+      const freshRoot =
+        fresh?.rootPath === undefined ? "" : NodeFS.realpathSync.native(fresh.rootPath);
+      expect(normalizeResolvedPath(freshRoot)).toBe(
+        normalizeResolvedPath(NodeFS.realpathSync.native(nestedWorkspace)),
+      );
+      expect(yield* resolver.resolve(nestedWorkspace)).toEqual(identity);
+    }).pipe(Effect.provide(RepositoryIdentityResolver.layer)),
   );
 
   it.effect(
@@ -255,6 +233,120 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
 
         expect(yield* resolver.resolve(gitDir)).toBeNull();
       }).pipe(Effect.provide(ProcessRunner.layer)),
+  );
+
+  it.effect("keeps a no-remote miss across sweeps until a config file behind it changes", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const makeRepository = Effect.fnUntraced(function* (name: string) {
+        const dir = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: `t3-repository-identity-${name}-`,
+        });
+        yield* git(dir, ["init"]);
+        return dir;
+      });
+      const localDir = yield* makeRepository("local");
+      const worktreeConfigDir = yield* makeRepository("worktree-config");
+      yield* git(worktreeConfigDir, ["config", "extensions.worktreeConfig", "true"]);
+      const globalDir = yield* makeRepository("global");
+      const includedDir = yield* makeRepository("included");
+      const includedConfig = path.join(includedDir, "remotes.gitconfig");
+      yield* fileSystem.writeFileString(includedConfig, "");
+      yield* git(includedDir, ["config", "include.path", includedConfig]);
+      // Keeps the developer's own Git config out; the global file starts out missing.
+      const globalConfig = path.join(globalDir, "home.gitconfig");
+
+      const runner = yield* ProcessRunner.ProcessRunner;
+      const runs: Array<ReadonlyArray<string>> = [];
+      const resolver = yield* RepositoryIdentityResolver.make().pipe(
+        Effect.provideService(ProcessRunner.ProcessRunner, {
+          run: (input) =>
+            Effect.suspend(() => {
+              runs.push(input.args);
+              return runner.run({
+                ...input,
+                env: { ...input.env, GIT_CONFIG_GLOBAL: globalConfig, GIT_CONFIG_NOSYSTEM: "1" },
+              });
+            }),
+        }),
+      );
+      const repositories = [localDir, worktreeConfigDir, globalDir, includedDir];
+      const sweep = Effect.forEach(repositories, (dir) => resolver.resolve(dir));
+
+      expect(yield* sweep).toEqual([null, null, null, null]);
+
+      // The stamp cannot cover an included file, so that repository alone asks Git again, with
+      // the same two processes as before.
+      runs.length = 0;
+      yield* TestClock.adjust("2 minutes");
+      expect(yield* sweep).toEqual([null, null, null, null]);
+      expect(runs.map((args) => args[2])).toEqual(["remote", "config"]);
+
+      yield* git(localDir, ["remote", "add", "origin", "git@github.com:T3Tools/local.git"]);
+      yield* git(worktreeConfigDir, [
+        "config",
+        "--worktree",
+        "remote.origin.url",
+        "git@github.com:T3Tools/worktree.git",
+      ]);
+      yield* git(globalDir, [
+        "config",
+        "--file",
+        globalConfig,
+        `includeIf.gitdir:${path.join(yield* fileSystem.realPath(globalDir), ".git")}.path`,
+        includedConfig,
+      ]);
+      yield* git(includedDir, [
+        "config",
+        "--file",
+        includedConfig,
+        "remote.origin.url",
+        "git@github.com:T3Tools/included.git",
+      ]);
+      yield* TestClock.adjust("2 minutes");
+      expect((yield* sweep).map((identity) => identity?.canonicalKey)).toEqual([
+        "github.com/t3tools/local",
+        "github.com/t3tools/worktree",
+        "github.com/t3tools/included",
+        "github.com/t3tools/included",
+      ]);
+    }).pipe(Effect.provide(ProcessRunner.layer)),
+  );
+
+  it.effect("retries a no-remote miss when Git names a relative global config file", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const cwd = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "t3-repository-identity-relative-global-",
+      });
+      yield* git(cwd, ["init"]);
+
+      // Git reads a relative path from the folder it runs in, not from the server's.
+      const env = { GIT_CONFIG_GLOBAL: "custom.gitconfig", GIT_CONFIG_NOSYSTEM: "1" };
+      const runner = yield* ProcessRunner.ProcessRunner;
+      const resolver = yield* RepositoryIdentityResolver.make().pipe(
+        Effect.provideService(ProcessRunner.ProcessRunner, {
+          run: (input) => runner.run({ ...input, env: { ...input.env, ...env } }),
+        }),
+      );
+      expect(yield* resolver.resolve(cwd)).toBeNull();
+
+      yield* runner.run({
+        command: "git",
+        args: [
+          "-C",
+          cwd,
+          "config",
+          "--global",
+          "remote.origin.url",
+          "git@github.com:T3Tools/t3code.git",
+        ],
+        env: { ...process.env, ...env },
+      });
+      yield* TestClock.adjust("2 minutes");
+      expect((yield* resolver.resolve(cwd))?.canonicalKey).toBe("github.com/t3tools/t3code");
+    }).pipe(Effect.provide(ProcessRunner.layer)),
   );
 
   it.effect.each(["add", "replace"] as const)(
@@ -384,16 +476,9 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
       expect(yield* resolver.resolve(cwd)).toEqual(initialIdentity);
       expect(yield* resolver.resolve(cwd, { fresh: true, refresh: true })).toEqual(freshIdentity);
       expect(yield* resolver.resolve(cwd)).toEqual(initialIdentity);
-    }).pipe(
-      Effect.provide(
-        Layer.merge(
-          TestClock.layer(),
-          layerRepositoryIdentityResolverTest({
-            negativeCacheTtl: Duration.minutes(1),
-            positiveCacheTtl: Duration.minutes(1),
-          }),
-        ),
-      ),
-    ),
+      yield* git(cwd, ["remote", "remove", "origin"]);
+      expect(yield* resolver.resolve(cwd, { fresh: true })).toBeNull();
+      expect(yield* resolver.resolve(cwd)).toEqual(initialIdentity);
+    }).pipe(Effect.provide(RepositoryIdentityResolver.layer)),
   );
 });

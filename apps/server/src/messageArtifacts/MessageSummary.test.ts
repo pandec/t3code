@@ -27,7 +27,7 @@ import {
   TextGeneration,
 } from "../textGeneration/TextGeneration.ts";
 import { make, withLowSummaryEffort } from "./MessageSummary.ts";
-import { seedMessage, setMessageText } from "./testFixtures.ts";
+import { seedMessage, setMessageText, testTextGeneration } from "./testFixtures.ts";
 import { readThreadSummaries } from "./threadSummaries.ts";
 
 describe("message summary model selection", () => {
@@ -122,13 +122,7 @@ const makeSummaryService = Effect.fn("makeSummaryService")(function* (
 ) {
   const calls = yield* Ref.make<ReadonlyArray<MessageSummaryGenerationInput>>([]);
   const textGeneration = TextGeneration.of({
-    generateCommitMessage: () => Effect.die("unused"),
-    generatePrContent: () => Effect.die("unused"),
-    generateBranchName: () => Effect.die("unused"),
-    generateThreadTitle: () => Effect.die("unused"),
-    generateReviewGuide: () => Effect.die("unused"),
-    generateTranscriptionPostProcessing: () => Effect.die("unused"),
-    generateSpeechScript: () => Effect.die("unused"),
+    ...testTextGeneration,
     generateMessageSummary: (input) =>
       Ref.update(calls, (current) => [...current, input]).pipe(Effect.andThen(generate(input))),
   });

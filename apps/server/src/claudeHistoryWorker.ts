@@ -36,7 +36,7 @@ export async function runClaudeHistoryWorker(
               .catch(() => undefined);
             return headMessageId === undefined ? forked : { ...forked, headMessageId };
           })
-        : method === "getSubagentMessages" && agentId
+        : method === "getSubagentMessages" && agentId !== undefined
           ? await getSubagentMessages(sessionId, agentId, options)
           : (() => {
               throw new Error("Unknown Claude history operation.");

@@ -258,7 +258,7 @@ describe("composer file attachments", () => {
     );
   });
 
-  describe("photo library videos", () => {
+  describe("composer videos", () => {
     const image: ImagePickerAsset = {
       uri: "file:///picker/photo.png",
       type: "image",
@@ -282,6 +282,48 @@ describe("composer file attachments", () => {
       width: 1920,
       height: 1080,
     };
+
+    it("waits for the photo library to close before a second composer opens the camera", async () => {
+      const opened = Promise.withResolvers<void>();
+      const closed = Promise.withResolvers<void>();
+      mocks.pickMedia.mockImplementationOnce(async () => {
+        opened.resolve();
+        await closed.promise;
+        return { canceled: true, assets: null };
+      });
+      const library = pickComposerMedia({ existingCount: 0 });
+      await opened.promise;
+      const captureMedia = vi.fn(async () => null);
+      const camera = pickComposerMedia({ existingCount: 0, source: { captureMedia } });
+      try {
+        const duplicate = await pickComposerMedia({ existingCount: 0 });
+        expect(duplicate.attachments).toEqual([]);
+        expect(mocks.pickMedia).toHaveBeenCalledOnce();
+        expect(captureMedia).not.toHaveBeenCalled();
+      } finally {
+        closed.resolve();
+        await Promise.all([library, camera]);
+      }
+      expect(captureMedia).toHaveBeenCalledOnce();
+    });
+
+    it("passes the upload limit to the camera and keeps the clip before removing the capture", async () => {
+      mocks.pickMedia.mockResolvedValue({ canceled: false, assets: [video] });
+      mocks.size.mockReturnValue(video.fileSize);
+
+      const result = await pickComposerMedia({
+        existingCount: 0,
+        source: { captureMedia: mocks.pickMedia },
+        maxVideoBytes: 25 * 1024 * 1024,
+      });
+
+      expect(mocks.pickMedia).toHaveBeenCalledWith(25 * 1024 * 1024);
+      expect(result.attachments).toMatchObject([
+        { type: "file", fileUri: `${STORED}-clip.mov`, sizeBytes: video.fileSize },
+      ]);
+      expect(mocks.copy).toHaveBeenCalledBefore(mocks.delete);
+      expect(mocks.delete).toHaveBeenCalledWith(video.uri);
+    });
 
     it("retains mixed photos and videos, keeping video bytes in durable file storage", async () => {
       mocks.pickMedia.mockResolvedValue({ canceled: false, assets: [image, video] });

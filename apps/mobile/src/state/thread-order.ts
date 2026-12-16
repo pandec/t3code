@@ -8,11 +8,11 @@ import {
   type PendingThreadOrder,
 } from "../features/threads/threadOrder";
 import {
-  getThreadListV2OrderedSection,
+  getThreadListOrderedSection,
   nextSnoozeWakeAfter,
-  threadListV2MovableThreads,
-  type ThreadListV2Scope,
-} from "../features/threads/threadListV2";
+  threadListMovableThreads,
+  type ThreadListScope,
+} from "../features/threads/threadList";
 import { appAtomRegistry } from "./atom-registry";
 import { environmentServerConfigsAtom } from "./server";
 import { steadyListedThreadShellsAtom, steadyNavigationThreadShellsAtom } from "./threads";
@@ -39,10 +39,10 @@ let teardownPendingOrder: (() => void) | undefined;
  * Fork: the rows a move plans and its hold reconciles against. A list filtered to `scope` keeps
  * the moved copies it shows; without one, as the unfiltered arrangement sheet lists them.
  */
-export function threadMoveRows(scope?: ThreadListV2Scope) {
+export function threadMoveRows(scope?: ThreadListScope) {
   return scope === undefined
     ? appAtomRegistry.get(steadyNavigationThreadShellsAtom)
-    : threadListV2MovableThreads(appAtomRegistry.get(steadyListedThreadShellsAtom), scope);
+    : threadListMovableThreads(appAtomRegistry.get(steadyListedThreadShellsAtom), scope);
 }
 
 export function getPendingThreadOrder(): PendingThreadOrder | null {
@@ -50,7 +50,7 @@ export function getPendingThreadOrder(): PendingThreadOrder | null {
   return appAtomRegistry.get(pendingThreadOrderAtom);
 }
 
-export function beginPendingThreadOrder(pending: PendingThreadOrder, scope?: ThreadListV2Scope) {
+export function beginPendingThreadOrder(pending: PendingThreadOrder, scope?: ThreadListScope) {
   const unsubscribers: (() => void)[] = [];
   // A timed wake can change section membership without a shell event, so the
   // hold also re-checks on each minute and at the next snooze expiry.
@@ -79,7 +79,7 @@ export function beginPendingThreadOrder(pending: PendingThreadOrder, scope?: Thr
     const configs = appAtomRegistry.get(environmentServerConfigsAtom);
     const threads = threadMoveRows(scope);
     const nowMs = Date.now();
-    const ordered = getThreadListV2OrderedSection({
+    const ordered = getThreadListOrderedSection({
       threads,
       section: current.section,
       now: new Date(nowMs).toISOString(),

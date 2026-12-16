@@ -101,7 +101,10 @@ function toLabOwnerView(owner: EnvironmentThreadShell): LabOwnerView {
     title: owner.title,
     working: status === "working" || status === "monitoring",
     needsYou:
-      status === "approval" || status === "input" || (owner.pendingGuestMessageCount ?? 0) > 0,
+      status === "approval" ||
+      status === "input" ||
+      status === "action" ||
+      (owner.pendingGuestMessageCount ?? 0) > 0,
     archived: owner.archivedAt !== null,
     // The latest run, not `updatedAt`: pull request syncs and settling bump that without work.
     lastActivityAt:

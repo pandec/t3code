@@ -46,7 +46,8 @@ If a turn fails because its workspace folder is missing, T3 pauses sending and s
 - **Pin and reorder**: Pin a thread from its menu (on web and desktop, also from the pin button that appears when you hover or focus its card, or `Cmd/Ctrl+Shift+P` for the open thread), or drag threads between **Pinned**, **Active**, and **Settled** (or drag out of **Snoozed** to wake). On mobile, use **Arrange threads** or **Move up / Move down** in the thread menu. Custom order syncs across devices (requires an up-to-date server). Pinned threads don't settle automatically; settling removes the pin.
 - **Fold sections**: **Pinned** and **Active** fold to a thread count; each device remembers the fold state and keeps the open thread visible. On web and desktop, unsent drafts get their own foldable **Drafts** section at the top.
 - **Undo** (web/desktop): Unpinning, settling, snoozing, archiving, or discarding a draft shows a 5-second **Undo** toast (`mod+z`). Undo also restores a snooze that settling cleared, but a thread snoozed **Until it's done** stays awake, because settling stopped its work. With **Archive confirmation** on, every archive path (menus, command palette, shortcut) asks first.
-- **Return to previous thread** (web/desktop): Snoozing or archiving the open thread yourself takes you to the thread you viewed before it (the one `Ctrl+Tab` opens on desktop). Turn this off with **Return to previous thread** in **Settings → Extras**.
+- **Mobile swipes** — Customize the left swipe in **Settings → Thread rows → Swipe actions**. Swipe right for Pin or Unpin, Fork, and Archive. A full swipe right triggers the [archive action](#archive-when-done) regardless of your left-swipe settings.
+- **Return to previous thread** (web/desktop): Snoozing or archiving the open thread yourself takes you back to the previous thread or unsent draft. Turn this off with **Return to previous thread** in **Settings → Extras**.
 - **Row layout** (web/desktop): Arrange what each thread card shows in **Settings → Appearance → Sidebar row layout**. Until you save a layout, the **Compact thread cards** and **Provider icon** choices in **Settings → Extras** pick the default; **Hover** shows a placed provider icon only while you hover the row.
 - **Titles**: Choose **Regenerate title** from a thread's menu, or customize title style in **Settings → Threads → Text generation → Thread title instructions** (global or per-project).
 
@@ -68,11 +69,11 @@ Enable **Settings → Labs → Thread groups** for each machine. The setting bel
 - **Start a thread in a group** (web/desktop): Choose **New thread in group** in the group's **⋯** menu. It opens a draft that joins the group when you send it. When the group's threads are in more than one project or on more than one machine, pick where the thread starts. The draft is separate from the project's normal new-thread draft.
 - **Drag** (web/desktop): In **Pinned** and **Active**, drop a thread on a group's heading or between its threads to add it. Drag a thread out of the group to remove it. Drag the heading to move the whole group. In **Active**, groups list above ungrouped threads.
 - **Threads an agent starts**: When a thread starts another thread, the new thread joins its group. If the first thread has no group, both join a new group named after it. This also applies to a thread started on a linked machine when both machines have the setting on. A fork joins the group of the thread you forked, and a thread with no group joins a new group with its first fork. Subagents, side chats, delegated tasks, and workflow steps do not join groups, and a thread one of them starts gets no new group. A thread you take out of a group stays out. If you take the first thread out, the next thread it starts joins a new group with it.
-- **Ask an agent**: Agents can read each thread's group and add or remove threads, on this machine and on linked machines. Ask one to organize your threads, or schedule a task that keeps them organized.
+- **Ask an agent**: Agents can read each thread's group and add or remove threads, on this machine and on linked machines. Ask one to organize your threads, or schedule a task that keeps them organized. Agents can also choose an icon for a group.
 - **What each row shows**: On web and desktop, grouped rows follow your sidebar row settings and show the provider icon without the model name. On mobile, rows show only the details that differ between the group's threads.
-- **Collapse a group**: Click or tap its heading. Groups in **Snoozed** and **Settled** start collapsed. A collapsed heading shows a dot when one of its threads needs you, failed, finished unread, or is working, and still lists the thread you have open. Each device remembers which groups you opened or closed.
+- **Collapse a group**: Click or tap its heading. Groups in **Snoozed** and **Settled** start collapsed. On web and desktop, a collapsed group shows its most urgent thread status in place of the count. Mobile shows a status dot. Working and waiting threads take priority over unread results. The thread you have open stays visible. Each device remembers which groups you opened or closed.
 - **Act on the group on mobile**: Long press the group's heading or tap its **⋯** to rename the group or ungroup its threads.
-- **Act on the group** (web/desktop): Right-click the group's heading or open its **⋯** menu. It renames or ungroups the group's threads. Pin, settle, reopen, snooze, and wake act on the threads under that heading. **Unpin group** in **Pinned** unpins every pinned thread in the group, also threads in other projects and snoozed threads. Snoozed threads stay snoozed. A group with threads in more than one section has a heading in each. Each thread still has its own menu and hover controls. **Settled** lists a large group one page at a time: a count such as **10+** means more of the group's settled threads are below **Show more**.
+- **Act on the group** (web/desktop): Right-click the group's heading or open its **⋯** menu. It ungroups the group's threads, or opens **Edit group** to change its name and icon. Pin, settle, reopen, snooze, and wake act on the threads under that heading. **Unpin group** in **Pinned** unpins every pinned thread in the group, also threads in other projects and snoozed threads. Snoozed threads stay snoozed. A group with threads in more than one section has a heading in each. Each thread still has its own menu and hover controls. **Settled** lists a large group one page at a time: a count such as **10+** means more of the group's settled threads are below **Show more**.
 - **Order**: A group stays in place while its threads run, ask for input, or finish, also with the **Working** section on. The first thread in the group lists first, and new threads join below the others. Snoozed and settled threads stay in their sections.
 - **Snoozed groups**: A thread you add to a group whose open threads on that machine are all snoozed is snoozed with them, until the latest wake time set when it joins. Settled and archived threads do not count, and a thread that waits on you stays awake.
 
@@ -83,6 +84,8 @@ Mobile cannot start a thread in a group, drag threads, add several selected thre
 ### Group threads by project (beta)
 
 Enable **Settings → Labs → Boring sidebar (group by project)** on web, desktop, or mobile (per device) to group active threads into collapsible project folders. Pinned threads stay above; Snoozed and Settled stay below. In this mode, the Working section, Thread groups (BD), and active thread reordering are disabled (dragging a thread onto the composer on web/desktop still works); grouped threads appear in their project's folder. On web and desktop, drop one idle thread on another project's folder on the same machine to open **Move to project…** with that project chosen.
+
+On web and desktop, set **Settings → General → Project order** to **Manual**, then drag a project heading onto another heading to move the folder and its threads. Pinned projects stay above unpinned projects.
 
 ### Thread groups (BD)
 
@@ -112,11 +115,13 @@ Organize threads from any project or connected environment into named groups. On
 
 ### Settlement rules and hooks
 
-- **Automatic settlement**: By default, environments settle threads after 7 days of inactivity or when their linked PR merges/closes (even while your apps are closed). Active work, queued messages, pending questions/approvals, waited-on background work, and unsynced PR links block auto-settlement; an open PR blocks it only with **Keep threads with a PR**. Configure rules in **Settings → Threads** (per environment or **All environments**; select a project to override its rules).
+- **Automatic settlement** runs even while your apps are closed. By default, the server settles a thread after 7 days of inactivity or when [its PR](#link-a-pull-request) merges or closes. Change these rules in **Settings → Threads** for one environment or **All environments**, or select a project to override them.
+  - Pinned threads and threads marked active never settle automatically. Active work, queued messages, pending questions, approvals or guest requests, background work the agent is waiting for, PR watches, and PR links that haven't synced yet also block automatic settlement.
+  - An open PR blocks settlement by inactivity only with **Keep threads with a PR**. A snoozed thread can settle automatically only when its PR merges and the project allows settlement on merge.
 - **Per-thread override**: Click the thread's title above the chat → **Auto-settle behavior → Never** to exempt a single thread. **Follow settings** returns it to the environment and project rules.
 - **Drag-to-settle** (web/desktop): Press and drag down/up from a thread's **Settle**, **Un-settle**, or **Wake** button to act on a contiguous range (press `Esc` or release outside the list to cancel).
 - **Offline settle/snooze**: Queues locally (**Pending** / **Waiting to sync**) and syncs on reconnect; remote changes take precedence if the thread changed in the meantime.
-- **Worktree cleanup on settle**: Enable **Run in the thread's worktree when the thread settles** on a project action (or `"runOnSettle": true` in `t3.json`), e.g. `cargo clean`, to reclaim disk space automatically in worktree threads.
+- **Worktree cleanup on settle**: Enable **Run in the thread's worktree when the thread settles** on a project action (or `"runOnSettle": true` in `t3.json`), e.g. `cargo clean`, to reclaim disk space automatically in worktree threads. If another thread is using the worktree, cleanup waits and retries. Threads that settle together in the same worktree share one cleanup run.
 
 ![Dragging down from one thread's Settle button selects the threads below it; releasing settles all of them and the Settled count goes up](./images/drag-to-settle.webp)
 
@@ -126,6 +131,7 @@ Customize presets in **Settings → Threads → Snooze options** (durations like
 
 - **Until it's done**: While the agent is mid-turn or its subagents still work, **Snooze → Until it's done** hides the thread until that work finishes, including the agent's follow-up on subagent results. Watch loops such as a dev server or a monitor don't hold it. These threads sit at the top of **Snoozed** and come back on their own, or earlier if they need attention (web, desktop, and mobile; requires server support).
 - **Queued messages**: You can snooze a thread with queued messages; **Until it's done** waits for the last one. Removing, reordering, editing, or resuming queued messages wakes the thread.
+- **Woke** (web/desktop) is green when work finishes and orange when a timer expires. Click **Woke** to dismiss it without opening the thread, or choose **Dismiss Woke notification** from the snooze menu.
 - **Leaving the thread** (web/desktop): Snoozing the open thread returns you to the previous thread. If there is none or it is snoozed too, a sidebar snooze moves to the next thread in the list.
 
 ### Archive when done
@@ -142,17 +148,19 @@ Archiving a working thread schedules the archive for when it is done. Thread men
 
 The thread list ends with an **Archived** shelf of recently archived threads, folded to a count by default. Open one to read it; sending a message or choosing **Unarchive** restores it. Unarchive a row directly, or delete it from its context menu (long-press on mobile). **View all archived threads** opens the full archive in Settings. Neither lists archived subagent threads.
 
-- On web and desktop, the full archive groups threads like sidebar projects and follows the Settings scope. Search by title, project, path, environment, or model (`Cmd/Ctrl+F`).
+- On web and desktop, the full archive groups threads like sidebar projects and follows the Settings scope. Use `Cmd/Ctrl+F` for fuzzy search by title, project, path, environment, or model. If an environment is unavailable, you can still search the others.
 - The shelf follows the sidebar's environment and project filters on web and desktop, and hides during a search or filter on mobile. Set its size with **Recent archived threads** in **Settings → Extras** (web and desktop) or **Settings → General** (mobile).
 
 ## Link a pull request
 
-The server automatically links open PRs matching an unsettled thread's branch. On web/desktop, right-click any PR link in a thread and choose **Link to thread** or **Unlink from thread** to override it. Linked PRs participate in auto-settlement.
+The server automatically links open PRs matching an unsettled thread's branch. On web/desktop, right-click any PR link in a thread and choose **Link to thread** or **Unlink from thread** to override it.
+
+Merging or closing a PR can settle the thread if you opened it there, checked it out there, or linked it yourself. This also applies to other PRs in the same stack. If the agent links an unrelated PR, you can track its status without its merge or closure settling the thread. While any linked PR is open, merging or closing another PR cannot settle the thread.
 
 ## Find and reference work
 
 - **Command palette** (`Cmd/Ctrl+K`): Searches threads across connected environments by title, branch, PR, project, and message contents (use `"exact phrase"` for exact matches). On mobile, use the thread list search (or `Cmd+K` on iPad with a keyboard).
-- **Copy reference**: Copies the linked PR URL if one exists, otherwise a thread link that pastes into any composer as a thread chip. Use **Copy → Thread link** (or **Copy thread** on mobile) to force a thread link, or **Thread ID** for scripts and the `t3` CLI.
+- **Copy reference**: Copies the linked PR URL if one exists, otherwise a thread link that pastes into any composer as a thread chip. Use **Copy link** in the thread menu (or **Copy thread** on mobile) to force a thread link, or **Copy other → Thread ID** for scripts and the `t3` CLI.
 
 ## View two threads side by side
 
@@ -162,7 +170,7 @@ In a wide web or desktop window, choose **Open split view** in the thread header
 
 - **Usage limits**: When a provider hits a rate/usage limit (**Limited**), press **Resume** in an empty composer after reset (or send a message). If the provider reports a reset time, choose **Resume at reset** or **Snooze until reset**—or enable defaults in **Settings → Threads** (**Resume after usage limits** / **Snooze until limits reset**).
 - **Subagents**: Follow delegated work in the conversation or tap the agent count beside the collapsed work duration on mobile. On web and desktop, you can also use **Lineage** or the right panel's **Subagents** tab. With proactive panels enabled, the tab opens automatically when a new subagent starts. After you dismiss it, it stays closed until another subagent starts or you reopen it. Stopping a parent thread also stops its delegated subagents. Archiving it while they run [archives it when they finish](#archive-when-done). Subagents started internally by the provider are read-only. Message the parent thread instead.
-- **Working and Monitoring**: When a turn ends while work it started keeps running, the thread list shows **Working** for live subagents and workflows, and **Monitoring** when only watch loops remain (a monitor, a PR watch, or a command left running such as a test run or dev server). Such work still lets the thread complete and notify unless the agent says it waits on it. The conversation lists it with a **Stop** button; settling or archiving also stops it.
+- **Working and Monitoring**: When a turn ends while work it started keeps running, the thread list shows **Working** for live subagents and workflows, and **Monitoring** when only watch loops remain (a monitor, a PR watch, or a command left running such as a test run or dev server). A PR watch holds completion until the PR merges or closes, or the agent stops watching. Other commands and monitors hold completion only if the agent waits for them. The conversation lists it with a **Stop** button; settling or archiving also stops it.
 - **Running dev servers** (web/desktop): The thread details card lists local servers started by the thread's terminals or Claude agent with their ports. Click one to open it in the browser panel, or **Stop** to end it (macOS/Linux only).
 - **Customize thread details**: Right-click the thread details card or open **Settings → Appearance → Thread details** to show/hide rows.
 

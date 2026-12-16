@@ -30,7 +30,11 @@ import {
   messageArtifactTextHash,
 } from "../messageArtifacts/identity.ts";
 import * as MessageSpeechScript from "../messageArtifacts/MessageSpeechScript.ts";
-import { seedMessage, setMessageText } from "../messageArtifacts/testFixtures.ts";
+import {
+  seedMessage,
+  setMessageText,
+  testTextGeneration,
+} from "../messageArtifacts/testFixtures.ts";
 import { resolveSummaryProvenance } from "../messageArtifacts/threadSummaries.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -65,13 +69,7 @@ const makeSpeech = Effect.fn("makeSpeech")(function* (
   const voices = yield* Ref.make<ReadonlyArray<RecordingVoice>>([]);
   const replyVoice = yield* Ref.make<RecordingVoice | null>(STORED_VOICE);
   const textGeneration = TextGeneration.of({
-    generateCommitMessage: () => Effect.die("unused"),
-    generatePrContent: () => Effect.die("unused"),
-    generateBranchName: () => Effect.die("unused"),
-    generateThreadTitle: () => Effect.die("unused"),
-    generateReviewGuide: () => Effect.die("unused"),
-    generateTranscriptionPostProcessing: () => Effect.die("unused"),
-    generateMessageSummary: () => Effect.die("unused"),
+    ...testTextGeneration,
     generateSpeechScript: (input) =>
       Effect.succeed({ script: `Spoken: ${input.message}`.slice(0, input.maxScriptChars) }),
   });

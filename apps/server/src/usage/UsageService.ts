@@ -40,7 +40,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import { HttpClient, HttpClientResponse } from "effect/http";
 
-import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
+import { ATOMIC_WRITE_TEMP_PREFIX, writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import { formatMalformedUsageWarning } from "@t3tools/shared/usageFormat";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -84,6 +84,7 @@ import {
   LEGACY_SCAN_CACHE_FILE_NAMES,
   makeScanCacheWriter,
   SCAN_CACHE_FILE_NAME,
+  scanCacheBase,
   type CachedFile,
   type ScanCache,
 } from "./usageScanCache.ts";
@@ -134,6 +135,7 @@ interface TranscriptSource {
   readonly format: TranscriptUsageFormat<unknown>;
   readonly dir: string;
   readonly volumeId: string;
+  readonly transcriptDirs: readonly string[];
   readonly physicalSourceId?: string;
   readonly fileName?: string;
 }
@@ -148,10 +150,7 @@ const encodeRatesCache = Schema.encodeEffect(Schema.fromJsonString(RatesCacheFil
 const PersistedSummaryCacheFile = Schema.Struct({
   version: Schema.Literal(1),
   contractVersion: Schema.Number,
-  scanCacheSize: Schema.Number,
-  scanCacheMtimeMs: Schema.Number,
-  ratesCacheSize: Schema.Number,
-  ratesCacheMtimeMs: Schema.Number,
+  fingerprint: Schema.String,
   entries: Schema.Array(
     Schema.Struct({
       key: Schema.String,
@@ -168,8 +167,27 @@ const encodePersistedSummaryCache = Schema.encodeEffect(
 
 const ScanCacheJson = Schema.fromJsonString(Schema.Unknown);
 const decodeScanCacheFile = Schema.decodeUnknownEffect(ScanCacheJson);
+
+function decodeSnapshot(document: unknown) {
+  const files = decodeScanCache(document, transcriptFormats);
+  const saved = document as { readonly baseId?: unknown; readonly files?: unknown } | null;
+  return {
+    files,
+    id: typeof saved?.baseId === "string" ? saved.baseId : undefined,
+    complete:
+      typeof saved?.files === "object" &&
+      saved.files !== null &&
+      Object.keys(saved.files).length === files.size,
+  };
+}
+
 const encodeUsageRecordKey = Schema.encodeSync(ScanCacheJson);
-const CachedSource = Schema.Struct({ dir: Schema.String, volumeId: Schema.String });
+const CachedSource = Schema.Struct({
+  dir: Schema.String,
+  volumeId: Schema.String,
+  // Keep canonical roots when a symlink disappears, so its cached files still belong here.
+  transcriptDirs: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+});
 
 const NO_MALFORMED = { malformedRecords: [], undatedMalformedRecords: 0 } as const;
 
@@ -398,7 +416,10 @@ export const make = Effect.gen(function* () {
         for (const key of lastFullScans.keys()) {
           if (
             key.startsWith(prevPrefix) &&
-            isWithinDirectory(filePath, key.slice(prevPrefix.length))
+            key
+              .slice(prevPrefix.length)
+              .split("\0")
+              .some((root) => isWithinDirectory(filePath, root))
           ) {
             lastFullScans.delete(key);
           }
@@ -450,7 +471,10 @@ export const make = Effect.gen(function* () {
     Array<{ readonly scannedAtMs: number; readonly windowStartMs: number }>
   >();
   let lastScanReaderFreshAtMs = 0;
-  const coverageKey = (source: TranscriptSource) => `${source.provider}\0${source.dir}`;
+  const coverageKey = (source: TranscriptSource) =>
+    source.transcriptDirs.length === 1 && source.transcriptDirs[0] === source.dir
+      ? `${source.provider}\0${source.dir}`
+      : `${source.provider}\0${source.dir}\0${source.transcriptDirs.join("\0")}`;
   let cacheDirty = false;
   /**
    * One scan at a time: the caches and `cacheDirty` are shared mutable state, and concurrent scans
@@ -497,6 +521,7 @@ export const make = Effect.gen(function* () {
   const legacyScanCachePaths = LEGACY_SCAN_CACHE_FILE_NAMES.map((name) =>
     path.join(config.stateDir, name),
   );
+  const changesPath = `${scanCachePath}.changes`;
   const summaryCachePath = path.join(config.stateDir, SUMMARY_DISK_CACHE_FILE_NAME);
   const statFingerprint = (filePath: string) =>
     fileSystem.stat(filePath).pipe(
@@ -766,7 +791,7 @@ export const make = Effect.gen(function* () {
         const paths =
           reader.kind === "transcripts"
             ? (yield* reader.directories(instance, { awaitRefresh: false })).flatMap((entry) =>
-                entry.refreshing ? [] : [entry.dir],
+                entry.refreshing ? [] : (entry.transcriptDirs ?? [entry.dir]),
               )
             : [];
         requests.push({
@@ -788,6 +813,20 @@ export const make = Effect.gen(function* () {
     const dirs: Array<TranscriptSource> = [];
     const pending: Array<ScannedDir> = [];
     const seen = new Set<string>();
+    const seenRoots = new Set<string>();
+    const sourceIndexByKey = new Map<string, number>();
+    const resolvePathWithFallback = (targetPath: string, cachedPath: string | undefined) =>
+      fileSystem.realPath(targetPath).pipe(
+        Effect.catch(() => {
+          if (cachedPath !== undefined) return Effect.succeed(cachedPath);
+          const parent = path.dirname(targetPath);
+          if (parent === targetPath) return Effect.succeed(targetPath);
+          return fileSystem.realPath(parent).pipe(
+            Effect.map((realParent) => path.join(realParent, path.basename(targetPath))),
+            Effect.orElseSucceed(() => targetPath),
+          );
+        }),
+      );
     const sources = yield* Effect.forEach(transcriptReaders, ({ driver, reader }) =>
       Effect.gen(function* () {
         const directories = yield* Effect.forEach(
@@ -822,7 +861,7 @@ export const make = Effect.gen(function* () {
     );
     sources.push({ provider: "grok", format: grokUsageFormat, directories: grokDirectories });
     for (const { provider, format, directories } of sources) {
-      for (const { dir: directory, fileName, refreshing } of directories) {
+      for (const { dir: directory, transcriptDirs, fileName, refreshing } of directories) {
         if (refreshing) {
           const key = `${provider}\0${directory}`;
           if (seen.has(key)) continue;
@@ -832,9 +871,22 @@ export const make = Effect.gen(function* () {
         }
         const sourceKey = provider + "\0" + directory;
         const previous = sourceCache.get(sourceKey);
-        const dir = yield* fileSystem
-          .realPath(directory)
-          .pipe(Effect.orElseSucceed(() => previous?.dir ?? directory));
+        const dir = yield* resolvePathWithFallback(directory, previous?.dir);
+        const requestedRoots =
+          transcriptDirs !== undefined && transcriptDirs.length > 0 ? transcriptDirs : [directory];
+        const resolvedRoots = Object.fromEntries(
+          yield* Effect.forEach(
+            requestedRoots,
+            Effect.fnUntraced(function* (root) {
+              const canonical =
+                root === directory
+                  ? dir
+                  : yield* resolvePathWithFallback(root, previous?.transcriptDirs?.[root]);
+              return [root, canonical] as const;
+            }),
+          ),
+        );
+        const roots = [...new Set(Object.values(resolvedRoots))];
         const currentVolumeId = yield* Effect.promise(() => readDirectoryVolumeId(dir));
         const needsHistoryCheck =
           previous?.dir === dir &&
@@ -851,25 +903,59 @@ export const make = Effect.gen(function* () {
                 entry.mtimeMs >= retentionCutoffMs &&
                 (entry.records.length + entry.tailRecords.length > 0 ||
                   countMalformed(entry) > 0) &&
-                isWithinDirectory(filePath, dir),
+                roots.some((root) => isWithinDirectory(filePath, root)),
             );
         const volumeId =
           previous?.dir === dir && (hasRetainedHistory || !currentVolumeId)
             ? previous.volumeId || currentVolumeId
             : currentVolumeId;
-        if (previous?.dir !== dir || previous.volumeId !== volumeId) {
-          sourceCache.set(sourceKey, { dir, volumeId });
+        const storedRoots = transcriptDirs === undefined ? undefined : resolvedRoots;
+        const previousRoots = previous?.transcriptDirs;
+        const rootsChanged =
+          storedRoots === undefined
+            ? previousRoots !== undefined
+            : previousRoots === undefined ||
+              Object.keys(previousRoots).length !== Object.keys(storedRoots).length ||
+              Object.entries(storedRoots).some(
+                ([root, canonical]) => previousRoots[root] !== canonical,
+              );
+        if (previous?.dir !== dir || previous.volumeId !== volumeId || rootsChanged) {
+          sourceCache.set(sourceKey, {
+            dir,
+            volumeId,
+            ...(storedRoots === undefined ? {} : { transcriptDirs: storedRoots }),
+          });
           cacheDirty = true;
         }
         const key = `${provider}\0${dir}`;
-        if (seen.has(key)) continue;
+        const uniqueRoots = roots.filter((root) => {
+          const rootKey = `${provider}\0${root}`;
+          if (seenRoots.has(rootKey)) return false;
+          seenRoots.add(rootKey);
+          return true;
+        });
+        // Homes can share an active directory yet keep separate archives; fold those into one source.
+        const sharedIndex = sourceIndexByKey.get(key);
+        if (sharedIndex !== undefined) {
+          const shared = dirs[sharedIndex];
+          if (shared !== undefined && uniqueRoots.length > 0) {
+            dirs[sharedIndex] = {
+              ...shared,
+              transcriptDirs: [...shared.transcriptDirs, ...uniqueRoots],
+            };
+          }
+          continue;
+        }
+        if (seen.has(key) || uniqueRoots.length === 0) continue;
         seen.add(key);
         const sourceId = yield* physicalSourceId(dir);
+        sourceIndexByKey.set(key, dirs.length);
         dirs.push({
           provider,
           format,
           dir,
           volumeId,
+          transcriptDirs: uniqueRoots,
           ...(sourceId === undefined ? {} : { physicalSourceId: sourceId }),
           ...(fileName === undefined ? {} : { fileName }),
         });
@@ -878,6 +964,7 @@ export const make = Effect.gen(function* () {
     return { dirs, pending };
   });
 
+  let base: ReturnType<typeof scanCacheBase> | undefined;
   let scanCacheLoaded = false;
   // Share first loads so concurrent readers cannot scan against a still-empty cache.
   const ensureScanCacheLoaded = yield* Effect.cached(
@@ -887,15 +974,29 @@ export const make = Effect.gen(function* () {
           Effect.flatMap((raw) => decodeScanCacheFile(raw)),
           Effect.catchCause(() => Effect.succeed(null)),
         );
-      const current = yield* readDocument(scanCachePath);
-      // Without a cache of its own, migrate whatever older builds left. Several
-      // legacy files can exist; where two saved one transcript, the later read wins.
-      const documents =
-        current === null ? yield* Effect.forEach(legacyScanCachePaths, readDocument) : [current];
-      for (const document of documents) {
+      // Merge older builds' snapshots only when our own is absent. A matching delta supersedes
+      // its base entries even if a transcript shrank or its timestamp moved backwards.
+      let current = false;
+      for (const filePath of [scanCachePath, ...legacyScanCachePaths]) {
+        let document = yield* readDocument(filePath);
         if (document === null) continue;
-        if (document !== current) cacheDirty = true;
-        const decoded = decodeScanCache(document, transcriptFormats);
+        current = filePath === scanCachePath;
+        if (!current) cacheDirty = true;
+        const snapshot = decodeSnapshot(document);
+        const decoded = snapshot.files;
+        let complete = snapshot.complete;
+        if (snapshot.id !== undefined) {
+          if (current && complete) base = scanCacheBase(snapshot.id, decoded);
+          const changes = yield* readDocument(`${filePath}.changes`);
+          if (changes !== null) {
+            const patch = decodeSnapshot(changes);
+            if (patch.id === snapshot.id) {
+              complete = complete && patch.complete;
+              for (const [path, entry] of patch.files) decoded.set(path, entry);
+              document = changes;
+            }
+          }
+        }
         for (const [path, entry] of decoded) {
           const existing = fileCache.get(path);
           if (existing === undefined || isLaterRead(entry, existing)) setFileCache(path, entry);
@@ -905,18 +1006,14 @@ export const make = Effect.gen(function* () {
           for (const [key, source] of Object.entries(sources.value.sources))
             if (!sourceCache.has(key)) sourceCache.set(key, source);
           // Coverage describes the saved files, so it needs every one, in this version's format.
-          const saved = (document as { readonly files?: unknown }).files;
-          const complete =
-            typeof saved === "object" &&
-            saved !== null &&
-            Object.keys(saved).length === decoded.size;
-          if (document === current && complete && decoded.size > 0) {
+          if (current && complete && decoded.size > 0) {
             for (const [key, since] of Object.entries(sources.value.coveredSince ?? {}))
               coveredSince.set(key, since);
           }
         }
+        if (current) break;
       }
-      if (current !== null && !cacheDirty) persistedFileCacheVersion = fileCacheVersion;
+      if (current && !cacheDirty) persistedFileCacheVersion = fileCacheVersion;
       scanCacheLoaded = true;
     }),
   );
@@ -931,12 +1028,17 @@ export const make = Effect.gen(function* () {
   const persistedSummaries = new Map<string, PersistedSummaryEntry>();
   let summaryCacheDirty = false;
   let scanCacheChangedSinceBoot = false;
-  let persistedSummaryMeta: {
-    readonly scanCacheSize: number;
-    readonly scanCacheMtimeMs: number;
-    readonly ratesCacheSize: number;
-    readonly ratesCacheMtimeMs: number;
-  } | null = null;
+  let persistedFingerprint: string | undefined;
+  const summaryFingerprint = Effect.gen(function* () {
+    const [scan, changes, rates] = yield* Effect.all([
+      statFingerprint(scanCachePath),
+      statFingerprint(changesPath),
+      statFingerprint(ratesCachePath),
+    ]);
+    return scan.size > 0
+      ? [scan, changes, rates].map(({ size, mtimeMs }) => `${size}:${mtimeMs}`).join("/")
+      : undefined;
+  });
 
   const SAFE_USAGE_ENV_KEYS = new Set([
     "CLAUDE_CONFIG_DIR",
@@ -1049,26 +1151,8 @@ export const make = Effect.gen(function* () {
       const raw = yield* fileSystem.readFileString(summaryCachePath);
       const saved = yield* decodePersistedSummaryCache(raw);
       if (saved.contractVersion !== USAGE_CONTRACT_VERSION) return;
-      const [scanStat, ratesStat] = yield* Effect.all([
-        statFingerprint(scanCachePath),
-        statFingerprint(ratesCachePath),
-      ]);
-      // Drop stale disk snapshots on load so a later flush can never re-stamp them as valid.
-      if (
-        scanStat.size === 0 ||
-        scanStat.size !== saved.scanCacheSize ||
-        scanStat.mtimeMs !== saved.scanCacheMtimeMs ||
-        ratesStat.size !== saved.ratesCacheSize ||
-        ratesStat.mtimeMs !== saved.ratesCacheMtimeMs
-      ) {
-        return;
-      }
-      persistedSummaryMeta = {
-        scanCacheSize: saved.scanCacheSize,
-        scanCacheMtimeMs: saved.scanCacheMtimeMs,
-        ratesCacheSize: saved.ratesCacheSize,
-        ratesCacheMtimeMs: saved.ratesCacheMtimeMs,
-      };
+      if (saved.fingerprint !== (yield* summaryFingerprint)) return;
+      persistedFingerprint = saved.fingerprint;
       for (const entry of saved.entries) {
         if (!persistedSummaries.has(entry.key)) {
           persistedSummaries.set(entry.key, {
@@ -1082,7 +1166,6 @@ export const make = Effect.gen(function* () {
     }).pipe(Effect.ignoreCause),
   );
 
-  const writeScanCache = makeScanCacheWriter();
   // Serialize writes so concurrently finished window scans cannot overwrite newer snapshots.
   const persistLock = yield* Semaphore.make(1);
 
@@ -1090,9 +1173,11 @@ export const make = Effect.gen(function* () {
   // write left behind are removed once idle for an hour, so a write in progress from another server survives.
   let staleTempDirectoriesRemoved = false;
   const removeStaleTempDirectories = Effect.gen(function* () {
-    const tempPrefixes = [SCAN_CACHE_FILE_NAME, ...LEGACY_SCAN_CACHE_FILE_NAMES].map(
-      (fileName) => `${fileName}.`,
-    );
+    // Atomic writes share the state dir with settings saves; the idle threshold spares live ones.
+    const tempPrefixes = [
+      ATOMIC_WRITE_TEMP_PREFIX,
+      ...[SCAN_CACHE_FILE_NAME, ...LEGACY_SCAN_CACHE_FILE_NAMES].map((fileName) => `${fileName}.`),
+    ];
     const staleBeforeMs = (yield* Clock.currentTimeMillis) - STALE_TEMP_DIRECTORY_MS;
     for (const name of yield* fileSystem.readDirectory(config.stateDir)) {
       if (!tempPrefixes.some((prefix) => name.startsWith(prefix))) continue;
@@ -1114,18 +1199,20 @@ export const make = Effect.gen(function* () {
     if (cacheDirty) {
       cacheDirty = false;
       const snapshotFileCacheVersion = fileCacheVersion;
-      yield* Effect.sync(() =>
-        writeScanCache(fileCache, {
+      yield* Effect.gen(function* () {
+        const changes = base?.changes(fileCache);
+        const snapshot =
+          changes === undefined ? scanCacheBase(NodeCrypto.randomUUID(), fileCache) : base!;
+        const contents = makeScanCacheWriter()(changes ?? fileCache, {
+          baseId: snapshot.id,
           sources: Object.fromEntries(sourceCache),
           coveredSince: Object.fromEntries(coveredSince),
-        }),
-      ).pipe(
-        Effect.flatMap((contents) => writeCacheFile(scanCachePath, contents)),
-        Effect.tap(() =>
-          Effect.sync(() => {
-            persistedFileCacheVersion = snapshotFileCacheVersion;
-          }),
-        ),
+        });
+        yield* writeCacheFile(changes === undefined ? scanCachePath : changesPath, contents);
+        base = snapshot;
+        persistedFileCacheVersion = snapshotFileCacheVersion;
+        if (changes === undefined) yield* fileSystem.remove(changesPath).pipe(Effect.ignore);
+      }).pipe(
         Effect.andThen(
           Effect.suspend(() => {
             if (staleTempDirectoriesRemoved) return Effect.void;
@@ -1147,17 +1234,14 @@ export const make = Effect.gen(function* () {
       persistedFileCacheVersion === fileCacheVersion &&
       persistedRatesVersion === ratesVersion
     ) {
-      const [scanStat, ratesStat] = yield* Effect.all([
-        statFingerprint(scanCachePath),
-        statFingerprint(ratesCachePath),
-      ]);
+      const fingerprint = yield* summaryFingerprint;
       // Keep summaryCacheDirty set if the scan cache snapshot is not on disk yet or drifted from
       // in-memory state, so the next flush writes both together.
       if (
         !cacheDirty &&
         persistedFileCacheVersion === fileCacheVersion &&
         persistedRatesVersion === ratesVersion &&
-        scanStat.size > 0
+        fingerprint !== undefined
       ) {
         summaryCacheDirty = false;
         const matchingEntries: Array<{ readonly key: string; readonly summary: UsageSummary }> = [];
@@ -1175,10 +1259,7 @@ export const make = Effect.gen(function* () {
           const payload = {
             version: 1 as const,
             contractVersion: USAGE_CONTRACT_VERSION,
-            scanCacheSize: scanStat.size,
-            scanCacheMtimeMs: scanStat.mtimeMs,
-            ratesCacheSize: ratesStat.size,
-            ratesCacheMtimeMs: ratesStat.mtimeMs,
+            fingerprint,
             entries: matchingEntries,
           };
           yield* encodePersistedSummaryCache(payload).pipe(
@@ -1414,6 +1495,7 @@ export const make = Effect.gen(function* () {
     readonly provider: UsageProviderKind;
     readonly dir: string;
     readonly volumeId: string;
+    readonly transcriptDirs?: readonly string[];
     readonly physicalSourceId?: string;
     readonly hostId?: string;
     readonly status?: UsageSource["status"];
@@ -1537,19 +1619,28 @@ export const make = Effect.gen(function* () {
     seenRootIdentities: Set<string>,
     fromMemory: boolean,
   ) {
-    const { provider, format, dir, volumeId, physicalSourceId, fileName } = source;
+    const { provider, format, dir, volumeId, transcriptDirs, physicalSourceId, fileName } = source;
     const identity = {
       provider,
       dir,
       volumeId,
+      transcriptDirs,
       ...(physicalSourceId === undefined ? {} : { physicalSourceId }),
     };
-    const exists = yield* fileSystem
-      .exists(dir)
-      .pipe(Effect.catchCause(() => Effect.succeed(false)));
-    if (!exists) {
-      cover(source, windowStartMs);
-      recordFullScan(source, windowStartMs, yield* Clock.currentTimeMillis);
+    const rootPresence = yield* Effect.forEach(
+      transcriptDirs,
+      Effect.fnUntraced(function* (root) {
+        // Treat existence-check errors (e.g. permission failures) as present so the walk reports unread paths.
+        const exists = yield* fileSystem.exists(root).pipe(Effect.orElseSucceed(() => true));
+        return { root, exists };
+      }),
+    );
+    const presentRoots = rootPresence.filter((entry) => entry.exists);
+    if (presentRoots.length === 0) {
+      if (!fromMemory) {
+        cover(source, windowStartMs);
+        recordFullScan(source, windowStartMs, yield* Clock.currentTimeMillis);
+      }
       return { ...identity, files: null } satisfies ScannedDir;
     }
     if (volumeId.length > 0) {
@@ -1559,9 +1650,14 @@ export const make = Effect.gen(function* () {
     }
     // scanSummary aggregates the saved files, as it does for a deleted directory.
     if (fromMemory) return { ...identity, files: [], fromMemory: true } satisfies ScannedDir;
-    const { files, walked, failedPaths } = yield* Effect.promise(() =>
-      listTranscriptFiles(dir, windowStartMs, fileName === undefined ? undefined : { fileName }),
+    const listings = yield* Effect.forEach(presentRoots, ({ root }) =>
+      Effect.promise(() =>
+        listTranscriptFiles(root, windowStartMs, fileName === undefined ? undefined : { fileName }),
+      ),
     );
+    const files = listings.flatMap((listing) => listing.files);
+    const walked = listings.flatMap((listing) => listing.walked);
+    const failedPaths = listings.reduce((sum, listing) => sum + listing.failedPaths, 0);
     const read = yield* Effect.forEach(
       files,
       (file) =>
@@ -1599,7 +1695,9 @@ export const make = Effect.gen(function* () {
       // A successfully read archive replaces the original's saved records and diagnostics.
       if (!livePaths.has(originalPath) && deleteFileCache(originalPath)) cacheDirty = true;
     }
-    if (failedPaths === 0 && read.every((file) => !file.unreadable)) {
+    // The first root holds active transcripts; without it, other roots alone are not complete.
+    const primaryMissing = rootPresence[0]?.exists === false;
+    if (!primaryMissing && failedPaths === 0 && read.every((file) => !file.unreadable)) {
       cover(source, windowStartMs);
       recordFullScan(source, windowStartMs, yield* Clock.currentTimeMillis);
     }
@@ -1612,6 +1710,12 @@ export const make = Effect.gen(function* () {
       files: parsedFiles,
       walked,
       ...(failedPaths > 0 ? { unreadablePaths: failedPaths } : {}),
+      ...(primaryMissing
+        ? {
+            status: "partial",
+            message: "Active transcript directory is missing; usage may be incomplete.",
+          }
+        : {}),
     } satisfies ScannedDir;
   });
 
@@ -1740,7 +1844,12 @@ export const make = Effect.gen(function* () {
           !dirs.some(
             (other) =>
               other.provider !== dir.provider &&
-              (isWithinDirectory(other.dir, dir.dir) || isWithinDirectory(dir.dir, other.dir)),
+              other.transcriptDirs.some((otherRoot) =>
+                dir.transcriptDirs.some(
+                  (root) =>
+                    isWithinDirectory(otherRoot, root) || isWithinDirectory(root, otherRoot),
+                ),
+              ),
           )
             ? freshFullScanAtMs(dir, windowStartMs, startedAtMs, maxStaleMs)
             : undefined;
@@ -1874,18 +1983,8 @@ export const make = Effect.gen(function* () {
     if (provisional && input.resolution !== "hour" && !scanCacheLoaded) {
       yield* ensurePersistedSummariesLoaded;
       const saved = persistedSummaries.get(persistedSummaryKey(input, settings))?.summary;
-      if (saved !== undefined && persistedSummaryMeta !== null) {
-        const [scanStat, ratesStat] = yield* Effect.all([
-          statFingerprint(scanCachePath),
-          statFingerprint(ratesCachePath),
-        ]);
-        if (
-          scanStat.size > 0 &&
-          scanStat.size === persistedSummaryMeta.scanCacheSize &&
-          scanStat.mtimeMs === persistedSummaryMeta.scanCacheMtimeMs &&
-          ratesStat.size === persistedSummaryMeta.ratesCacheSize &&
-          ratesStat.mtimeMs === persistedSummaryMeta.ratesCacheMtimeMs
-        ) {
+      if (saved !== undefined && persistedFingerprint !== undefined) {
+        if (persistedFingerprint === (yield* summaryFingerprint)) {
           const countedSources = new Set<string>();
           for (const bucket of saved.buckets) {
             countedSources.add(`${bucket.provider}\0${bucket.sourcePath ?? ""}`);
@@ -1964,10 +2063,11 @@ export const make = Effect.gen(function* () {
       );
       // A window no complete scan has read would show partial totals, so every directory must cover it.
       // Saved files are keyed by path, so two providers reading one directory keep only one parse.
+      const allTranscriptDirs = resolved.dirs.flatMap((source) => source.transcriptDirs);
       const fromMemory =
         provisional &&
         resolved.dirs.length > 0 &&
-        new Set(resolved.dirs.map((source) => source.dir)).size === resolved.dirs.length &&
+        new Set(allTranscriptDirs).size === allTranscriptDirs.length &&
         resolved.dirs.every(
           (source) => (coveredSince.get(coverageKey(source)) ?? Infinity) <= windowStartMs,
         );
@@ -2023,12 +2123,17 @@ export const make = Effect.gen(function* () {
       };
     };
 
+    const withinDirs = (roots: readonly string[]) => {
+      const checks = roots.map(withinDir);
+      return (filePath: string) => checks.some((check) => check(filePath));
+    };
+
     interface DirFileEntry extends ScannedFile {
       readonly preFiltered: boolean;
     }
 
     const filesByDir = scannedDirs.map(
-      ({ provider, dir, volumeId, files, fromMemory: dirFromMemory }) => {
+      ({ provider, dir, volumeId, transcriptDirs, files, fromMemory: dirFromMemory }) => {
         if (volumeId.length > 0) {
           const rootIdentity = `${provider}\0${volumeId}`;
           if (seenRootIdentities.has(rootIdentity)) return null;
@@ -2036,7 +2141,7 @@ export const make = Effect.gen(function* () {
         }
         const retainedFiles: ScannedFile[] = [...(files ?? [])];
         const livePaths = new Set(retainedFiles.map((file) => file.path));
-        const isRetained = withinDir(dir);
+        const isRetained = withinDirs(transcriptDirs ?? [dir]);
         const transcriptProvider = transcriptFormats.has(provider);
         // A saved answer did not walk an existing directory, so its saved files are not missing.
         const listed = !(
@@ -2112,9 +2217,9 @@ export const make = Effect.gen(function* () {
     );
     // Usage two transcripts share counts in the first one, so saved files take the order an exact
     // scan reads them in: walked files in walk order, then the directory's deleted files.
-    for (const { provider, dir, walked } of fromMemory ? [] : scannedDirs) {
+    for (const { provider, dir, transcriptDirs, walked } of fromMemory ? [] : scannedDirs) {
       if (walked === undefined) continue;
-      const within = withinDir(dir);
+      const within = withinDirs(transcriptDirs ?? [dir]);
       const saved = [...fileCache.keys()];
       const members = new Set(
         saved.filter(
@@ -2347,7 +2452,7 @@ export const make = Effect.gen(function* () {
       let skippedFiles = 0;
       let unreadableFiles = unreadablePaths;
       let malformedRecords = 0;
-      // Distinct per directory. Buckets carry per-cell session counts, but a
+      // Distinct per source. Buckets carry per-cell session counts, but a
       // session spans days and models, so clients total this figure instead.
       const sessionIds = new Set<string>();
       let counted = false;

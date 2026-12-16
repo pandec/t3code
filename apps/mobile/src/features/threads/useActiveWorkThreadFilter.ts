@@ -11,7 +11,7 @@ import { saveMobilePreferences } from "../../state/preferences";
 import { liveShellEnvironmentIdsAtom } from "../../state/presentation";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useActiveWorkFilter, useMobilePreferences } from "../../state/use-mobile-preferences";
-import { resolveThreadListV2Status, threadHasUnseenCompletion } from "./threadListV2";
+import { resolveThreadListStatus, threadHasUnseenCompletion } from "./threadList";
 
 const NO_RETAINED_KEYS: readonly string[] = [];
 
@@ -36,7 +36,7 @@ export function useActiveWorkThreadFilter(input: {
       threads,
       now,
       liveEnvironmentIds,
-      resolveThreadListV2Status,
+      resolveThreadListStatus,
     );
   const storedActive = preferences.activeWorkThreadKeys ?? NO_RETAINED_KEYS;
   const storedRunning = preferences.runningThreadKeys ?? NO_RETAINED_KEYS;
@@ -64,7 +64,7 @@ export function useActiveWorkThreadFilter(input: {
         retainedKeys,
         openThreadKey,
         now,
-        status: resolveThreadListV2Status,
+        status: resolveThreadListStatus,
         includesDone: includeDone ? threadHasUnseenCompletion : undefined,
       });
   }, [filter, next, openThreadKey, now, includeDone]);

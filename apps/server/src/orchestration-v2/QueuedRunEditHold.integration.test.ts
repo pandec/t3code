@@ -20,18 +20,18 @@ import * as Fiber from "effect/Fiber";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
-import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapter.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import { WORKTREE_SWITCH_DETAIL } from "./DeferredWorktreeSwitch.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import type {
-  ProviderAdapterV2Event,
-  ProviderAdapterV2,
-  ProviderAdapterV2TurnInput,
+  ProviderAdapterEvent,
+  ProviderAdapter,
+  ProviderAdapterTurnInput,
 } from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
-import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
 
 const driver = ProviderDriverKind.make("codex");
@@ -39,7 +39,7 @@ const instanceId = ProviderInstanceId.make("codex");
 const modelSelection = { instanceId, model: "test-model" };
 
 const providerTurnFor = (
-  turn: ProviderAdapterV2TurnInput,
+  turn: ProviderAdapterTurnInput,
   now: DateTime.Utc,
 ): OrchestrationV2ProviderTurn => ({
   id: ProviderTurnId.make(`provider-turn:${turn.attemptId}`),
@@ -57,15 +57,15 @@ const providerTurnFor = (
 const makeHarness = (name: string) =>
   Effect.gen(function* () {
     const cwd = yield* checkpointWorkspace(name);
-    const events = yield* Queue.unbounded<ProviderAdapterV2Event>();
-    const started: Array<ProviderAdapterV2TurnInput> = [];
+    const events = yield* Queue.unbounded<ProviderAdapterEvent>();
+    const started: Array<ProviderAdapterTurnInput> = [];
     const steered: Array<string> = [];
     // While set, started turns wait for the test to report them running.
     const deferRunning = { current: false };
-    const adapter: ProviderAdapterV2["Service"] = {
+    const adapter: ProviderAdapter["Service"] = {
       instanceId,
       driver,
-      getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+      getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
       planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
       openSession: (input) =>
         Effect.gen(function* () {
@@ -81,7 +81,7 @@ const makeHarness = (name: string) =>
               status: "ready",
               cwd,
               model: modelSelection.model,
-              capabilities: CodexProviderCapabilitiesV2,
+              capabilities: CodexProviderCapabilities,
               createdAt: now,
               updatedAt: now,
               lastError: null,

@@ -4,9 +4,9 @@ import type { Atom } from "effect/reactivity";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
-  getThreadListV2OrderedSection,
-  threadListV2MovableThreads,
-} from "../features/threads/threadListV2";
+  getThreadListOrderedSection,
+  threadListMovableThreads,
+} from "../features/threads/threadList";
 import { createPendingThreadOrder } from "../features/threads/threadOrder";
 import { makeThreadShellFixture } from "../test-fixtures";
 import { appAtomRegistry } from "./atom-registry";
@@ -203,8 +203,8 @@ describe("shared mobile pending move", () => {
     appAtomRegistry.set(listedAtom, [source, other, continuation]);
     appAtomRegistry.set(shellsAtom, [other, continuation]);
     const scope = { environmentId: here };
-    const ordered = getThreadListV2OrderedSection({
-      threads: threadListV2MovableThreads([source, other, continuation], scope),
+    const ordered = getThreadListOrderedSection({
+      threads: threadListMovableThreads([source, other, continuation], scope),
       section: "active",
       now: "2026-06-01T03:00:00.000Z",
     });

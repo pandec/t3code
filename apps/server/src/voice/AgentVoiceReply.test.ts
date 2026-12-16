@@ -25,7 +25,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../config.ts";
 import * as MessageSpeechScript from "../messageArtifacts/MessageSpeechScript.ts";
-import { seedMessage } from "../messageArtifacts/testFixtures.ts";
+import { seedMessage, testTextGeneration } from "../messageArtifacts/testFixtures.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -185,18 +185,8 @@ const addAssistantReply = (seeded: Seeded, ordinal: number, text: string) =>
 const makeServices = Effect.fn("makeServices")(function* (
   onSynthesize: Effect.Effect<void> = Effect.void,
 ) {
-  const textGeneration = TextGeneration.of({
-    generateCommitMessage: () => Effect.die("unused"),
-    generatePrContent: () => Effect.die("unused"),
-    generateBranchName: () => Effect.die("unused"),
-    generateThreadTitle: () => Effect.die("unused"),
-    generateReviewGuide: () => Effect.die("unused"),
-    generateTranscriptionPostProcessing: () => Effect.die("unused"),
-    generateMessageSummary: () => Effect.die("unused"),
-    generateSpeechScript: () => Effect.die("unused"),
-  });
   const scripts = yield* MessageSpeechScript.make.pipe(
-    Effect.provideService(TextGeneration, textGeneration),
+    Effect.provideService(TextGeneration, testTextGeneration),
   );
   const recordingSpeech = RecordingSpeech.of({
     available: () => Effect.succeed(true),

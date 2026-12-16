@@ -15,6 +15,7 @@ const ACTIVE_WORK_STATUSES: ReadonlySet<string> = new Set([
   "monitoring",
   "waiting",
   "approval",
+  "action",
   "input",
   "request",
 ]);

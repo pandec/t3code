@@ -4,6 +4,7 @@ import {
   USAGE_CONTRACT_VERSION,
   type UsageProviderKind,
 } from "@t3tools/contracts";
+import type { UsageAttribution } from "@t3tools/shared/usageMerge";
 import { useLayoutEffect } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -89,16 +90,18 @@ function environment(
 interface ProbeProps {
   selected: ReadonlySet<EnvironmentId> | null;
   hidden?: ReadonlySet<UsageProviderKind>;
+  attribution?: UsageAttribution;
   window?: typeof input;
 }
 
 function Probe({
   selected,
-  hidden,
+  hidden = new Set<UsageProviderKind>(),
+  attribution = "pool",
   window = input,
   onUsage,
 }: ProbeProps & { onUsage: (usage: UsageView) => void }) {
-  const usage = useUsage(window, selected, hidden === undefined ? {} : { hiddenProviders: hidden });
+  const usage = useUsage(window, selected, { hiddenProviders: hidden, attribution });
   useLayoutEffect(() => {
     onUsage(usage);
   }, [onUsage, usage]);
@@ -135,6 +138,12 @@ describe("usage provider filter", () => {
     const gateway = environment("c", 5, "c", "claude");
     testState.environments = [
       reported(environment("a", 10)),
+      {
+        ...environment("failed", null),
+        isPending: false,
+        state: { kind: "failed" },
+        error: "This environment could not report usage.",
+      },
       reported({
         ...gateway,
         summary: {
@@ -154,5 +163,13 @@ describe("usage provider filter", () => {
     await screen.show({ selected: null, hidden: new Set(["claude"]) });
     expect(screen.latest.merged.costUsd).toBe(15);
     expect(screen.latest.merged.providers.map((entry) => entry.provider)).toEqual(["codex"]);
+
+    await screen.show({ selected: null, hidden: new Set(["claude"]), attribution: "source" });
+    expect(screen.latest.merged.costUsd).toBe(10);
+    expect(screen.latest.isPartial).toBe(false);
+    expect(screen.latest.visibleEnvironments.find((env) => env.label === "failed")).toMatchObject({
+      state: { kind: "failed" },
+      error: "This environment could not report usage.",
+    });
   });
 });

@@ -44,6 +44,10 @@ const state = vi.hoisted(() => ({
   heldActions: new Map<string, Promise<void>>(),
 }));
 
+vi.mock("gt-react-native", async (importOriginal) => {
+  const gt = await importOriginal<typeof import("gt-react-native")>();
+  return { ...gt, useMessages: () => gt.mSource };
+});
 vi.mock("react", () => ({
   useCallback: (callback: unknown) => callback,
   useRef: (current: unknown) => ({ current }),
@@ -170,12 +174,12 @@ vi.mock("../../state/use-atom-command", () => ({
 }));
 vi.mock("../../state/use-thread-outbox", () => ({ queuedThreadKeysAtom: "queued-thread-keys" }));
 vi.mock("../../state/thread-order", async () => {
-  const { threadListV2MovableThreads } = await import("../threads/threadListV2");
+  const { threadListMovableThreads } = await import("../threads/threadList");
   return {
     threadDropBusyAtom: "thread-drop-busy",
     // The real rows: the unfiltered list hides every moved copy whose continuation it lists.
     threadMoveRows: (scope?: { readonly environmentId: EnvironmentId | null }) =>
-      threadListV2MovableThreads(state.shells, scope ?? { environmentId: null }),
+      threadListMovableThreads(state.shells, scope ?? { environmentId: null }),
     getPendingThreadOrder: () => state.pendingOrder,
     beginPendingThreadOrder: () => {
       state.pendingOrder = {};

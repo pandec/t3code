@@ -1,6 +1,6 @@
 import type { MenuAction } from "@react-native-menu/menu";
 import { msg, useGT, useMessages } from "gt-react-native";
-import { useCallback, useRef, type ReactNode } from "react";
+import { useCallback, useLayoutEffect, useRef, type ReactNode } from "react";
 import { Pressable } from "react-native";
 
 import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSizing";
@@ -50,7 +50,17 @@ export function ComposerAttachmentButton(props: {
     if (!pickerActiveRef.current) onOverlayVisibilityChange?.(false);
   }, [onOverlayVisibilityChange]);
   const { scale } = useAndroidControlSizing();
-  const { camera, takePhoto } = useComposerCamera();
+  const { camera, captureMedia } = useComposerCamera();
+  const activeCapture = useRef<typeof captureMedia | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a camera request can outlive focus or unmount while another picker dismisses
+  useLayoutEffect(() => {
+    activeCapture.current = captureMedia;
+    return () => {
+      activeCapture.current = null;
+    };
+  }, [captureMedia]);
+  const captureWhenReady = (maxVideoBytes: number) =>
+    activeCapture.current?.(maxVideoBytes) ?? Promise.resolve(null);
   const label = props.children ? gt`Add image` : gt`Add attachment`;
   const button = props.children ?? (
     <Pressable
@@ -85,13 +95,20 @@ export function ComposerAttachmentButton(props: {
           accessible
           accessibilityLabel={label}
           accessibilityRole="button"
-          actions={actions.map((action) => ({ ...action, title: m(action.title) }))}
+          actions={actions.map((action) => ({
+            ...action,
+            title: m(
+              action.id === "camera" && props.supportsFiles
+                ? msg("Take Photo or Video")
+                : action.title,
+            ),
+          }))}
           onMenuInteractionStart={markMenuVisible}
           onOpenMenu={markMenuVisible}
           onCloseMenu={handleMenuClosed}
           onPressAction={({ nativeEvent }) => {
             if (nativeEvent.event === "camera") {
-              void runPicker(() => props.onPickMedia({ takePhoto }));
+              void runPicker(() => props.onPickMedia({ captureMedia: captureWhenReady }));
             } else if (nativeEvent.event === "photos") {
               void runPicker(() => props.onPickMedia("library"));
             } else if (nativeEvent.event === "files" && props.onPickFiles) {

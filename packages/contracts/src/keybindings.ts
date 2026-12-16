@@ -41,9 +41,11 @@ const THREAD_KEYBINDING_COMMANDS = [
   "thread.editQueuedMessage",
   "thread.previous",
   "thread.next",
-  "thread.lastVisited",
+  "thread.recent.next",
+  "thread.recent.previous",
   "thread.copyReference",
   "thread.copyId",
+  "thread.toggleRead",
   "thread.settle",
   "thread.pin",
   "thread.rename",
@@ -142,6 +144,8 @@ export const SCRIPT_RUN_COMMAND_PATTERN = Schema.TemplateLiteral([
 
 export const KeybindingCommand = Schema.Union([
   Schema.Literals(STATIC_KEYBINDING_COMMANDS),
+  // Older fork keybindings and servers call the forward switch "thread.lastVisited".
+  Schema.Literal("thread.lastVisited"),
   SCRIPT_RUN_COMMAND_PATTERN,
 ]);
 export type KeybindingCommand = typeof KeybindingCommand.Type;

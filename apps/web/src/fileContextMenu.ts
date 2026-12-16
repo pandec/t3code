@@ -15,6 +15,7 @@ import {
   type ContextMenuSource,
 } from "@t3tools/contracts";
 
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { contextMenuSourceOf } from "./contextMenuSource";
 import { joinDiffFilePath, resolveDiffPathForWorkspace } from "./diffFileActions";
 import {
@@ -37,9 +38,9 @@ import { useAtomCommand } from "./state/use-atom-command";
 import { isAbsolutePath } from "@t3tools/shared/path";
 import { toastManager } from "./components/ui/toast";
 import { useAtomValue } from "@effect/atom-react";
-import { msg, useMessages } from "gt-react";
+import { getMessages, msg, useMessages } from "gt-react";
 
-import { m, type MessageResolver } from "./i18n/messages";
+import type { MessageResolver } from "./i18n/messages";
 
 export type FileContextMenuAction =
   | "reveal-in-folder"
@@ -181,21 +182,18 @@ export async function copyFilePathToClipboard(
   kind: FilePathCopyKind,
 ): Promise<void> {
   const noun = kind === "relative" ? "Relative path" : "Full path";
-  let failure: string | null = null;
   try {
     // The clipboard helper returns false, rather than throwing, for an empty value.
     if (!(await writeTextToClipboard(value, namedClipboardTarget(noun.toLowerCase()))))
-      failure = "The path is empty.";
+      throw new Error("The path is empty.");
   } catch (error) {
-    failure = error instanceof Error ? error.message : m(msg("An error occurred."));
-  }
-  if (failure !== null) {
+    const m = await getMessages();
     toastManager.add({
       type: "error",
       title: m(
         kind === "relative" ? msg("Failed to copy relative path") : msg("Failed to copy full path"),
       ),
-      description: failure,
+      description: thrownErrorMessage(error, m) ?? m(msg("An error occurred.")),
     });
     return;
   }
