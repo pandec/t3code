@@ -91,6 +91,7 @@ import type {
 } from "@anthropic-ai/claude-agent-sdk/sdk-tools";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- the SDK takes a Node ChildProcess for the CLI.
 import * as NodeChildProcess from "node:child_process";
+import * as NodeModule from "node:module";
 import * as NodeUtil from "node:util";
 import { parseCliArgs } from "@t3tools/shared/cliArgs";
 import { fromLenientJson } from "@t3tools/shared/schemaJson";
@@ -645,21 +646,36 @@ function findProcessRootInTable(
   return current;
 }
 
-/**
- * Selects macOS processes carrying `marker` in `ps -E` output, except LaunchServices-launched
- * `.app` bundles (`ppid === 1` with an executable under `.app/Contents/MacOS/`) and their
- * descendants in `rows`. A launchd root whose executable is unknown is spared too.
- */
-export function selectMarkedMacOsDescendants(
+// macOS hides the launch environment of protected binaries such as /bin/sleep.
+// The detached CLI leads a private POSIX session that survives changes of process group.
+function loadMacOsSessionIdReader(): ((pid: number) => number) | undefined {
+  try {
+    const koffi = NodeModule.createRequire(import.meta.url)("koffi") as typeof import("koffi");
+    return koffi.load(null).func("int getsid(int pid)");
+  } catch {
+    return undefined;
+  }
+}
+
+/** Spare LaunchServices app trees and unknown launchd roots even when the CLI owns the session. */
+export function selectMacOsDescendants(
   rows: ReadonlyArray<ClaudeProcessRow>,
   psEnvOutput: string,
   marker: string,
   readExecutables: (pids: ReadonlyArray<number>) => Effect.Effect<string>,
+  session?: { readonly cliPid: number; readonly getsid: (pid: number) => number },
 ): Effect.Effect<ReadonlyArray<ClaudeProcessRow>> {
   const marked = parseMarkedMacOsPsPids(psEnvOutput, marker);
+  const belongsToCli = (pid: number) => {
+    if (marked.has(pid)) return true;
+    if (!session || session.cliPid <= 1 || pid <= 1) return false;
+    const { cliPid, getsid } = session;
+    // The CLI has exited. A new leader at its PID would own a different session.
+    return getsid(pid) === cliPid && getsid(cliPid) === -1;
+  };
   const byPid = new Map(rows.map((row) => [row.pid, row] as const));
   const candidates = rows.flatMap((row) =>
-    marked.has(row.pid) ? [{ row, root: findProcessRootInTable(row, byPid) }] : [],
+    belongsToCli(row.pid) ? [{ row, root: findProcessRootInTable(row, byPid) }] : [],
   );
   const launchdRoots = new Set(
     candidates.flatMap(({ root }) => (root.ppid === 1 ? [root.pid] : [])),
@@ -670,6 +686,7 @@ export function selectMarkedMacOsDescendants(
     Effect.map((psCommOutput) => {
       const executables = parsePsExecutablePaths(psCommOutput);
       return candidates.flatMap(({ row, root }) => {
+        if (!belongsToCli(row.pid)) return [];
         if (root.ppid !== 1) return [row];
         const executable = executables.get(root.pid);
         return executable === undefined || MACOS_APP_BUNDLE_EXECUTABLE.test(executable)
@@ -1912,11 +1929,27 @@ export const makeLayerQueryRunner = (
           ),
         );
       };
-      /** Which rows still carry `marker` (`NAME=value`) in their launch environment. */
-      const withMarker = (rows: ReadonlyArray<ClaudeProcessRow>, marker: string) => {
-        if (rows.length === 0) return Effect.succeed([]);
+      const sessionIdReader = yield* Effect.cached(Effect.sync(loadMacOsSessionIdReader));
+      const readMacOsExecutables = (pids: ReadonlyArray<number>) =>
+        processRunner
+          .run({
+            command: "ps",
+            args: ["-ww", "-o", "pid=,comm=", "-p", pids.join(",")],
+            timeout: "5 seconds",
+          })
+          .pipe(
+            // `ps -p` exits 1 when any pid has exited but still lists the rest.
+            Effect.map((comm) => comm.stdout),
+            Effect.orElseSucceed(() => ""),
+          );
+      const findDetachedJobs = Effect.fnUntraced(function* (
+        rows: ReadonlyArray<ClaudeProcessRow>,
+        marker: string,
+        cliPid: number,
+      ) {
+        if (rows.length === 0) return [];
         if (platform === "linux") {
-          return Effect.forEach(
+          return yield* Effect.forEach(
             rows,
             (row) =>
               fileSystem.readFileString(`/proc/${row.pid}/environ`).pipe(
@@ -1927,7 +1960,7 @@ export const makeLayerQueryRunner = (
           ).pipe(Effect.map((marked) => marked.flat()));
         }
         // macOS `ps -E` appends each process's launch environment to its argv with spaces.
-        return processRunner
+        const stdout = yield* processRunner
           .run({
             command: "ps",
             args: ["-E", "-ww", "-o", "pid=,command=", "-p", rows.map((row) => row.pid).join(",")],
@@ -1935,24 +1968,18 @@ export const makeLayerQueryRunner = (
             maxOutputBytes: 8 * 1024 * 1024,
           })
           .pipe(
-            Effect.flatMap((result) =>
-              selectMarkedMacOsDescendants(rows, result.stdout, marker, (pids) =>
-                processRunner
-                  .run({
-                    command: "ps",
-                    args: ["-ww", "-o", "pid=,comm=", "-p", pids.join(",")],
-                    timeout: "5 seconds",
-                  })
-                  // `ps -p` exits 1 when any pid has exited but still lists the rest.
-                  .pipe(
-                    Effect.map((comm) => comm.stdout),
-                    Effect.orElseSucceed(() => ""),
-                  ),
-              ),
-            ),
-            Effect.orElseSucceed(() => []),
+            Effect.map((result) => result.stdout),
+            Effect.orElseSucceed(() => ""),
           );
-      };
+        const getsid = platform === "darwin" ? yield* sessionIdReader : undefined;
+        return yield* selectMacOsDescendants(
+          rows,
+          stdout,
+          marker,
+          readMacOsExecutables,
+          getsid ? { cliPid, getsid } : undefined,
+        );
+      });
       const trackDescendants = (cliPid: number, marker: string) => {
         const tracker = descendantPoll.track(cliPid);
         const work = () => {
@@ -1961,11 +1988,11 @@ export const makeLayerQueryRunner = (
         };
         work();
         // A detached job (`nohup … &`) can leave the tree before a poll sees it and sit in its dead
-        // shell's group, so what started since the CLI is also checked for the CLI's marker.
+        // shell's group, so also check for the CLI's marker or private session.
         const stop = tracker.leftovers.pipe(
           Effect.flatMap(({ tracked, startedSince }) => {
             for (const row of tracked) killClaudeDescendant(row);
-            return withMarker(startedSince, marker);
+            return findDetachedJobs(startedSince, marker, cliPid);
           }),
           Effect.map((rows) => {
             for (const row of rows) killClaudeDescendant(row);

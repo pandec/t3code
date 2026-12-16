@@ -31,7 +31,7 @@ import {
   layerQueryRunner,
   makeClaudeDescendantPoll,
   makeLayerQueryRunner,
-  selectMarkedMacOsDescendants,
+  selectMacOsDescendants,
   spawnClaudeProcessGroup,
 } from "./ClaudeAdapter.ts";
 
@@ -724,7 +724,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI pro
         " 7000 /usr/local/bin/node unrelated.js PATH=/usr/bin",
       ].join("\n");
       const select = (comm: string) =>
-        selectMarkedMacOsDescendants(rows, psEnvOutput, marker, () => Effect.succeed(comm));
+        selectMacOsDescendants(rows, psEnvOutput, marker, () => Effect.succeed(comm));
 
       const selected = yield* select(
         [" 4728 /Applications/My App.app/Contents/MacOS/My App", " 5100 /usr/local/bin/node"].join(
@@ -741,6 +741,45 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI pro
         unknown.map((row) => row.pid),
         [6001],
       );
+    }),
+  );
+
+  it.effect("only stops unmarked macOS jobs still in the CLI session outside app trees", () =>
+    Effect.gen(function* () {
+      const rows = [
+        processRow(2000, 1, 10),
+        processRow(2001, 2000, 11),
+        processRow(3000, 1, 10),
+        processRow(4000, 1, 10),
+        processRow(5000, 1, 10),
+        processRow(6000, 1, 10),
+      ];
+      const cliPid = 1000;
+      const session = new Set([2000, 2001, 3000, 4000, 5000]);
+      const select = () =>
+        selectMacOsDescendants(
+          rows,
+          "",
+          "T3CODE_CLAUDE_CLI=cli-test-id",
+          (pids) =>
+            Effect.sync(() => {
+              assert.deepStrictEqual(pids, [2000, 3000, 4000, 5000]);
+              session.delete(4000);
+              return [
+                "2000 /Applications/My App.app/Contents/MacOS/My App",
+                "3000 /bin/sleep",
+                "4000 /bin/sleep",
+              ].join("\n");
+            }),
+          { cliPid, getsid: (pid) => (session.has(pid) ? cliPid : -1) },
+        );
+      assert.deepStrictEqual(
+        (yield* select()).map((row) => row.pid),
+        [3000],
+      );
+      // Another session leader has reused the exited CLI's PID.
+      session.add(cliPid);
+      assert.deepStrictEqual(yield* select(), []);
     }),
   );
 
