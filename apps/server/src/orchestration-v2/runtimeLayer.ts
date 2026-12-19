@@ -484,7 +484,9 @@ export const layerScheduledTask = layerScheduledTaskProvided.pipe(Layer.provide(
 
 export const layerProduction = Layer.mergeAll(
   layerLabsProvided,
-  WorktreeBranchSync.layer.pipe(Layer.provide(layerThreadManagementProvided)),
+  WorktreeBranchSync.layer.pipe(
+    Layer.provide(Layer.merge(layerThreadManagementProvided, layerLabsProvided)),
+  ),
   layerCore,
   layerManagedProjectFoldersProvided,
   layerThreadLaunchProvided,

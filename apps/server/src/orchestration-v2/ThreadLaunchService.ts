@@ -1286,6 +1286,8 @@ const make = Effect.gen(function* () {
                     }),
                   ),
                 );
+              // A lab path is reused across reservations. Only this launch owns the new branch.
+              if (preparedLab !== null || (yield* isSpLabWorktree(fs, path, worktreeCwd))) return;
               // Update parents first so children inherit names; reread each pass for newly updated descendants.
               const visited = new Set([threadId]);
               while (true) {

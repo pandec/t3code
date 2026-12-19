@@ -37,6 +37,7 @@ import {
 import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
 import { buildTemporaryWorktreeBranchName } from "@t3tools/shared/git";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
+import { normalizeProjectPathForComparison } from "@t3tools/shared/path";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -121,6 +122,7 @@ export class LabsService extends Context.Service<
     /** The current snapshot, then one per change. */
     readonly subscribe: Stream.Stream<LabsSnapshot>;
     readonly getInventory: Effect.Effect<LabsInventory>;
+    readonly getWorktreeOwner: (cwd: string) => Effect.Effect<ThreadId | null>;
     readonly prepareThread: (
       input: LabsPrepareThreadInput,
     ) => Effect.Effect<LabsPrepareThreadResult, LabsError>;
@@ -900,6 +902,18 @@ const make = Effect.gen(function* () {
       .pipe(Effect.flatMap(decodeOutput(LabsLogsResult, "env-logs")));
   });
 
+  const getWorktreeOwner = Effect.fn("LabsService.getWorktreeOwner")(function* (cwd: string) {
+    // A checkout can signal a branch change before the cached inventory sees a new lease.
+    yield* refresh;
+    const state = yield* Ref.get(core);
+    if (state.error !== null) return null;
+    const key = normalizeProjectPathForComparison(cwd);
+    const owner = state.environments.find(
+      (entry) => entry.kind === "lab" && normalizeProjectPathForComparison(entry.worktree) === key,
+    )?.lease?.threadId;
+    return owner ? ThreadId.make(owner) : null;
+  });
+
   const getInventory: LabsService["Service"]["getInventory"] = Effect.gen(function* () {
     // Agents acquire and release labs through the CLI too; re-read a status older than this.
     const loaded = yield* ensureLoaded;
@@ -972,6 +986,7 @@ const make = Effect.gen(function* () {
     startThread,
     subscribe,
     getInventory,
+    getWorktreeOwner,
     prepareThread,
     prepareAgentThread,
     abandonThread,
