@@ -1289,6 +1289,50 @@ it.effect("preserves dictated input and attachment claims after a lost launch re
   }),
 );
 
+it.effect("renames only the launching thread in a reused lab", () =>
+  withLaunchProject((workspaceRoot) => {
+    const worktreePath = "/labs/sp-lab-1";
+    const branch = "t3/deadbeef";
+    const fixture = makeLaunchFixture({
+      workspaceRoot,
+      prepareLab: () =>
+        Effect.succeed({ labId: "sp-lab-1", worktreePath, branch, leaseId: "lease-2" }),
+      git: { renameBranch: ({ newBranch }) => Effect.succeed({ branch: newBranch }) },
+    });
+    return Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      const previous = ThreadId.make("thread:previous-lab");
+      yield* threads.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("create:previous-lab"),
+        threadId: previous,
+        projectId,
+        title: "Previous reservation",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch,
+        worktreePath,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const launched = yield* launches.launch(
+        launchInput({
+          command: "launch:lab-rename",
+          thread: "thread:lab-rename",
+          message: "Fix the lab",
+          workspace: { type: "lab", kind: "full", purpose: "Fix the lab" },
+        }),
+      );
+      const started = yield* preparationSettled(launched.threadId);
+      assert.equal(started.runs[0]?.status, "starting");
+      assert.equal(started.thread.branch, "generated-branch");
+      assert.equal((yield* threads.getThreadProjection(previous)).thread.branch, branch);
+    }).pipe(Effect.provide(fixture.layer));
+  }),
+);
+
 it.effect("keeps a lab run preparing until readiness succeeds", () =>
   withLaunchProject((workspaceRoot) =>
     Effect.gen(function* () {

@@ -5,9 +5,12 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
+import { mayBeSpLabWorktree } from "../labs/labWorktree.ts";
+import * as LabsService from "../labs/LabsService.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as VcsStatusBroadcaster from "../vcs/VcsStatusBroadcaster.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -15,22 +18,32 @@ import * as ThreadManagement from "./ThreadManagementService.ts";
 
 export interface WorktreeBranchSyncDependencies {
   readonly currentBranch: GitWorkflowService.GitWorkflowService["Service"]["currentBranch"];
+  readonly labOwner: LabsService.LabsService["Service"]["getWorktreeOwner"];
   readonly branchChanges: Stream.Stream<{ readonly cwd: string; readonly refName: string | null }>;
 }
 
 const makeReconcileWith = Effect.fn("WorktreeBranchSync.makeReconcileWith")(function* (
   currentBranch: WorktreeBranchSyncDependencies["currentBranch"],
+  labOwner: WorktreeBranchSyncDependencies["labOwner"],
 ) {
   const threads = yield* ThreadManagement.ThreadManagementService;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
   const opts = { concurrency: 16 };
   return Effect.fn("WorktreeBranchSync.reconcile")(function* (input: {
     readonly cwd: string;
     readonly refName: string | null;
   }) {
     if (input.refName === null) return;
-    const paths = yield* projections.getThreadWorktreePaths({ includeArchived: true });
+    // A lab can have thousands of past reservations. A shared path does not imply shared work.
+    const lab = yield* mayBeSpLabWorktree(fs, path, input.cwd);
+    const owner = lab ? yield* labOwner(input.cwd) : null;
+    if (lab && owner === null) return;
+    const paths =
+      owner === null
+        ? yield* projections.getThreadWorktreePaths({ includeArchived: true })
+        : [{ threadId: owner, worktreePath: input.cwd }];
     const matchingPaths = new Set<string>();
     yield* Effect.forEach(
       new Set(paths.map((thread) => thread.worktreePath)),
@@ -90,13 +103,17 @@ const makeReconcileWith = Effect.fn("WorktreeBranchSync.makeReconcileWith")(func
 });
 
 export const makeReconcile = Effect.flatMap(GitWorkflowService.GitWorkflowService, (git) =>
-  makeReconcileWith((cwd) => git.currentBranch(cwd)),
+  // Storage cleanup excludes labs and must never rewrite their history.
+  makeReconcileWith(
+    (cwd) => git.currentBranch(cwd),
+    () => Effect.succeed(null),
+  ),
 );
 
 export const layerWith = (dependencies: WorktreeBranchSyncDependencies) =>
   Layer.effectDiscard(
     Effect.gen(function* () {
-      const reconcile = yield* makeReconcileWith(dependencies.currentBranch);
+      const reconcile = yield* makeReconcileWith(dependencies.currentBranch, dependencies.labOwner);
       // Each update waits on its thread's lock, so a busy thread delays only its own worktree.
       const worktrees = yield* KeyedLock.makeRunner<string>();
       yield* forkParked(
@@ -118,7 +135,9 @@ export const layer = Layer.unwrap(
   Effect.gen(function* () {
     const broadcaster = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
     const git = yield* GitWorkflowService.GitWorkflowService;
+    const labs = yield* LabsService.LabsService;
     return layerWith({
+      labOwner: labs.getWorktreeOwner,
       currentBranch: (cwd) => git.currentBranch(cwd),
       branchChanges: broadcaster.streamBranchChanges,
     });

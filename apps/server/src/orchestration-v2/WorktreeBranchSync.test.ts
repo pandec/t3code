@@ -6,6 +6,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -62,7 +63,10 @@ it.effect(
         baseRuntime,
         decoratedThreads,
         Layer.succeed(Quiescence.Quiescence, quiescence.tracker),
+        Path.layer,
         FileSystem.layerNoop({
+          exists: (file) =>
+            Effect.succeed(file === "/lab/.sp-lab.json" || file === "/free/.sp-lab.json"),
           // The link is retargeted to /worktree after the first event resolves it.
           realPath: (path) =>
             Effect.succeed(
@@ -78,6 +82,9 @@ it.effect(
       yield* Effect.gen(function* () {
         const sink = yield* EventSink.EventSinkV2;
         const seeded = [
+          makeThread(ThreadId.make("owner"), now, { branch: "old", worktreePath: "/lab" }),
+          makeThread(ThreadId.make("previous"), now, { branch: "old", worktreePath: "/lab" }),
+          makeThread(ThreadId.make("free"), now, { branch: "old", worktreePath: "/free" }),
           makeThread(ThreadId.make("generated"), now, {
             branch: "t3/unify-converter-branches",
             worktreePath: "/worktree",
@@ -112,10 +119,14 @@ it.effect(
         yield* Layer.build(
           WorktreeBranchSync.layerWith({
             currentBranch: () => Effect.succeed("union"),
-            branchChanges: Stream.fromIterable([null, "t3/bfc349ae", "union"]).pipe(
-              Stream.map((refName) => ({ cwd: "/worktree", refName })),
-              Stream.ensuring(Deferred.succeed(reconciled, undefined)),
-            ),
+            labOwner: (cwd) => Effect.succeed(cwd === "/lab" ? ThreadId.make("owner") : null),
+            branchChanges: Stream.fromIterable([
+              { cwd: "/worktree", refName: null },
+              { cwd: "/worktree", refName: "t3/bfc349ae" },
+              { cwd: "/worktree", refName: "union" },
+              { cwd: "/lab", refName: "union" },
+              { cwd: "/free", refName: "union" },
+            ]).pipe(Stream.ensuring(Deferred.succeed(reconciled, undefined))),
           }),
         );
         yield* Deferred.await(reconciled);
@@ -135,6 +146,7 @@ it.effect(
             ["shared", "union", "t3/bfc349ae", "/link/worktree"],
             ["generated", "union", "t3/unify-converter-branches", "/worktree"],
             ["archived", "union", "t3/bfc349ae", "/worktree"],
+            ["owner", "union", "old", "/lab"],
           ],
         );
       }).pipe(Effect.provide(layer));

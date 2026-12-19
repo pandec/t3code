@@ -513,6 +513,28 @@ describe("LabsService", () => {
       }),
   );
 
+  it.effect("resolves the current branch owner even when inventory has a previous lease", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakeCli;
+      yield* withService(
+        fake,
+        Effect.gen(function* () {
+          const labs = yield* LabsService.LabsService;
+          const cwd = "/fake/sp-lab-1";
+          yield* fake.setLab("sp-lab-1", (lab) => ({ ...lab, lease: LEASE }));
+          assert.equal(yield* labs.getWorktreeOwner(cwd), THREAD);
+          yield* fake.setLab("sp-lab-1", (lab) => ({
+            ...lab,
+            lease: { ...LEASE, id: "lease-2", threadId: "new-owner" },
+          }));
+          assert.equal(yield* labs.getWorktreeOwner(cwd), "new-owner");
+          yield* Ref.set(fake.statusFails, true);
+          assert.isNull(yield* labs.getWorktreeOwner(cwd));
+        }),
+      );
+    }),
+  );
+
   it.effect("abandoning an unlaunched thread releases its lab, never a newer reservation", () =>
     Effect.gen(function* () {
       const fake = yield* makeFakeCli;
