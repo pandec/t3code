@@ -5288,7 +5288,7 @@ describe("CodexAdapter background commands, Stop containment & MCP apps", () => 
     ],
   };
 
-  it.effect("resumes an unloaded native thread and retries an MCP resource read", () =>
+  it.effect("retries an MCP resource read and reloads the thread when T3 tools arrive", () =>
     Effect.gen(function* () {
       let readCalls = 0;
       const { harness, thread, controller } = yield* openCodexHarness({
@@ -5337,6 +5337,34 @@ describe("CodexAdapter background commands, Stop containment & MCP apps", () => 
       assert.equal(params.config[worktreeKey], "/weather-project");
       const lastConfigRead = controller.requests().findLast((r) => r.method === "config/read");
       assert.deepEqual(lastConfigRead?.params, { cwd: "/weather-project", includeLayers: false });
+      assert.notProperty(params.config, "mcp_servers.t3-code");
+
+      yield* (yield* McpProviderSessions.McpProviderSessions).set({
+        environmentId: EnvironmentId.make("test"),
+        threadId: thread.threadId,
+        providerSessionId: "weather-session",
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        endpoint: "http://127.0.0.1:43123/mcp",
+        authorizationHeader: "Bearer test",
+        browserToolsAvailable: true,
+      });
+      yield* thread.resume();
+      yield* thread.turn("Check the weather.");
+      yield* thread.turn("And tomorrow?");
+
+      const requests = controller.requests();
+      const unload = requests.findIndex((r) => r.method === "thread/unsubscribe");
+      const reload = requests.findLastIndex((r) => r.method === "thread/resume");
+      assert.isAtLeast(unload, 0);
+      assert.isAbove(reload, unload);
+      assert.isBelow(
+        reload,
+        requests.findIndex((r) => r.method === "turn/start"),
+      );
+      const restored = requests[reload]?.params;
+      assert.ok(Predicate.hasProperty(restored, "config"));
+      assert.property(restored.config, "mcp_servers.t3-code");
+      assert.property(restored.config, "mcp_servers.t3-code-direct");
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
