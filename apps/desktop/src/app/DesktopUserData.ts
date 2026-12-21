@@ -34,6 +34,7 @@ export class DesktopUserDataInitializationError extends Schema.TaggedError<Deskt
 export const resolveUserDataPath = Effect.fn("desktop.userData.resolveUserDataPath")(
   function* (input: {
     readonly appDataDirectory: string;
+    readonly userDataDirectoryOverride?: string | undefined;
     readonly isDevelopment: boolean;
     /** Packaged Dev builds use development identity without a Vite dev server. */
     readonly usesDevelopmentIdentity?: boolean;
@@ -41,6 +42,9 @@ export const resolveUserDataPath = Effect.fn("desktop.userData.resolveUserDataPa
   }) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
+    if (input.isDevelopment && input.userDataDirectoryOverride !== undefined) {
+      return path.resolve(input.userDataDirectoryOverride);
+    }
     const isPackagedDev = input.usesDevelopmentIdentity === true && !input.isDevelopment;
     const usesDevelopmentProfile = input.isDevelopment || isPackagedDev;
     const names = isPackagedDev

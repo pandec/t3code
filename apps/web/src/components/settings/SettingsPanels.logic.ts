@@ -25,6 +25,7 @@ import {
   projectSearchPathTerm,
   scoreThreadSearch,
 } from "@t3tools/shared/paletteSearch";
+import { foldSearchText } from "@t3tools/shared/path";
 import * as Duration from "effect/Duration";
 import * as Equal from "effect/Equal";
 import { mSource, msg } from "gt-react";
@@ -44,20 +45,20 @@ export function archivedThreadMatchesSearch(
   candidate: ArchivedThreadSearchCandidate,
   query: string,
 ): boolean {
-  const searchTerms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const searchTerms = foldSearchText(query.trim()).split(/\s+/).filter(Boolean);
   if (searchTerms.length === 0) {
     return true;
   }
 
-  const searchableText = [
-    candidate.threadTitle,
-    candidate.projectName,
-    candidate.projectCwd,
-    candidate.environmentLabel,
-    candidate.modelName,
-  ]
-    .join("\n")
-    .toLowerCase();
+  const searchableText = foldSearchText(
+    [
+      candidate.threadTitle,
+      candidate.projectName,
+      candidate.projectCwd,
+      candidate.environmentLabel,
+      candidate.modelName,
+    ].join("\n"),
+  );
   return searchTerms.every((term) => searchableText.includes(term));
 }
 

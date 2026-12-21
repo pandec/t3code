@@ -22,8 +22,8 @@ import {
   RunId,
   ScheduledTaskId,
   ThreadId,
-  TurnItemId,
 } from "@t3tools/contracts";
+import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import { FetchHttpClient } from "effect/http";
@@ -53,7 +53,7 @@ import * as SourceControlProviderRegistry from "../sourceControl/SourceControlPr
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import { reserveWorkspace } from "../workspace/workspaceLease.ts";
-import { CodexProviderCapabilities } from "./Adapters/CodexAdapter.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as ArchiveWorktreeRemoval from "./ArchiveWorktreeRemoval.ts";
 import {
   ARCHIVE_CANCEL_DETAIL,
@@ -1341,7 +1341,7 @@ it.layer(TestLayer)("deferred archive on the orchestrator", (it) => {
             payload: {
               ...steer,
               ...by,
-              id: TurnItemId.make("unread-steer-steer-item"),
+              id: IdAllocator.derive.userTurnItem({ messageId: steerId }),
               providerThreadId: null,
               providerTurnId: null,
               nativeItemRef: null,
@@ -1361,6 +1361,7 @@ it.layer(TestLayer)("deferred archive on the orchestrator", (it) => {
         ],
         effects: [],
       });
+      assert.isTrue(yield* orchestrator.hasUnreadSteer(threadId, steerId));
       yield* scheduler.schedule({ threadId, afterTurn: true });
       // handleRunUpdate's stream (Orchestrator.ts) skips `command:runtime-reconcile:` commits, so
       // the archive check goes first.
@@ -1389,6 +1390,9 @@ it.layer(TestLayer)("deferred archive on the orchestrator", (it) => {
       const followUp = projection.runs.find((run) => run.userMessageId === steerId);
       assert.isDefined(followUp);
       assert.notEqual(followUp!.id, active.id);
+      const message = projection.messages.find((candidate) => candidate.id === steerId);
+      assert.equal(message?.runId, followUp!.id);
+      assert.equal(message?.text, steer.text);
     }),
   );
 

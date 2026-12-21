@@ -1,5 +1,5 @@
 import { type RuntimeRequestId, type ScopedThreadRef } from "@t3tools/contracts";
-import { markdownProseDirection, textDirection } from "~/textDirection";
+import { markdownFieldsDirection, markdownProseDirection, textDirection } from "~/textDirection";
 import { useGT } from "gt-react";
 import {
   memo,
@@ -237,14 +237,12 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
     return null;
   }
 
-  const promptDirection = markdownProseDirection(
-    prompt.questions
-      .flatMap((question) => [
-        question.header,
-        question.question,
-        ...question.options.flatMap((option) => [option.label, option.description ?? ""]),
-      ])
-      .join(" "),
+  const promptDirection = markdownFieldsDirection(
+    prompt.questions.flatMap((question) => [
+      question.header,
+      question.question,
+      ...question.options.flatMap((option) => [option.label, option.description ?? ""]),
+    ]),
   );
   const questionTextAlign = promptDirection === "rtl" ? "text-right" : "text-left";
 
@@ -319,7 +317,8 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
         </ComposerBanner.Actions>
       </CollapsibleTrigger>
       <CollapsiblePanel>
-        <ComposerBanner.Scroll>
+        {/* A new question starts at the top, not at the previous question's scroll offset. */}
+        <ComposerBanner.Scroll key={activeQuestion.id}>
           <ComposerBanner.Body className="ps-6 pe-4 pb-1 wrap-anywhere sm:ps-5.5">
             <div id={questionTextId}>
               <ChatMarkdown
@@ -332,7 +331,6 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
             </div>
             {/* Rows span the header row's width so the radios align with the question text and the shortcut column sits under the dismiss button. */}
             <div
-              key={activeQuestion.id}
               ref={optionsRef}
               role="group"
               aria-labelledby={questionTextId}

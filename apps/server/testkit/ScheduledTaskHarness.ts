@@ -23,7 +23,7 @@ import * as ServerConfig from "../src/config.ts";
 import * as GitWorkflow from "../src/git/GitWorkflowService.ts";
 import * as LabsCli from "../src/labs/LabsCli.ts";
 import * as LabsService from "../src/labs/LabsService.ts";
-import { CodexProviderCapabilities } from "../src/orchestration-v2/Adapters/CodexAdapter.ts";
+import { CodexProviderCapabilities } from "../src/orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as CommandReceiptStore from "../src/orchestration-v2/CommandReceiptStore.ts";
 import * as EffectOutbox from "../src/orchestration-v2/EffectOutbox.ts";
 import * as EventSink from "../src/orchestration-v2/EventSink.ts";

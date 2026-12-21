@@ -9,6 +9,7 @@ import {
 } from "@t3tools/contracts";
 import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import {
+  environmentContextRecord,
   collectComposerContextReferences,
   formatComposerContextReference,
   threadContextRecord,
@@ -22,7 +23,7 @@ import {
   type ComposerFileAttachment,
   type ComposerImageAttachment,
 } from "../../composerDraftStore";
-import { environmentContextRecord, responseContextRecord } from "../../lib/composerContextRecords";
+import { responseContextRecord } from "../../lib/composerContextRecords";
 import {
   prepareQueuedEditAttachments,
   recoverQueuedMessageEdit,

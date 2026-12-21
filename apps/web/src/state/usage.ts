@@ -5,11 +5,11 @@ import {
   USAGE_CONTRACT_VERSION,
   type EnvironmentId,
   type UsageBucket,
-  type UsageAccessRequest,
   type UsageSummary,
   type UsageProviderKind,
   type UsageSummaryInput,
 } from "@t3tools/contracts";
+import type { EnvironmentUsageStatus as SharedEnvironmentUsageStatus } from "@t3tools/client-runtime/state/usage-selection";
 import { refreshUsage, usageSummaryInput } from "@t3tools/client-runtime/state/usage";
 import {
   resolveUsageAccess,
@@ -23,7 +23,7 @@ import {
   type UsageAttribution,
 } from "@t3tools/shared/usageMerge";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { msg, mSource, useMessages, useLocale, type M } from "gt-react";
+import { msg, mSource, useLocale, useMessages } from "gt-react";
 import { useState } from "react";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -36,17 +36,7 @@ import { environmentPresentations } from "./presentation";
 import { serverEnvironment } from "./server";
 import { environmentSession, readEnvironmentScope, sessionHasScope } from "./session";
 
-export interface EnvironmentUsageStatus {
-  readonly environmentId: EnvironmentId;
-  readonly label: string;
-  readonly pinned: boolean;
-  readonly isPending: boolean;
-  readonly canReadDiagnostics: boolean;
-  /** Agents still waiting for a usage access answer that this session may save. */
-  readonly accessRequests: readonly UsageAccessRequest[];
-  readonly isConnected: boolean;
-  readonly error: string | null;
-  readonly summary: UsageSummary | null;
+export interface EnvironmentUsageStatus extends SharedEnvironmentUsageStatus {
   /** Rich coverage classification layered over upstream's progressive status fields. */
   readonly state?: EnvironmentUsageState;
 }
@@ -284,35 +274,6 @@ export interface UsageOptions {
   readonly hiddenProviders?: ReadonlySet<UsageProviderKind>;
 }
 
-function deriveSelection(
-  marked: readonly EnvironmentUsageStatus[],
-  selectedEnvironmentIds: ReadonlySet<EnvironmentId> | null,
-  hiddenProviders: ReadonlySet<UsageProviderKind>,
-  attribution: UsageAttribution,
-  locale: string,
-  m: M,
-) {
-  const environments = marked.map((environment) =>
-    environment.error === null ? environment : { ...environment, error: m(environment.error) },
-  );
-  const selectedEnvironments =
-    selectedEnvironmentIds === null
-      ? environments
-      : environments.filter((environment) => selectedEnvironmentIds.has(environment.environmentId));
-  const visibleEnvironments = withoutProviders(selectedEnvironments, hiddenProviders, attribution);
-  return {
-    marked,
-    locale,
-    environments,
-    selectedEnvironmentIds,
-    hiddenProviders,
-    attribution,
-    selectedEnvironments,
-    visibleEnvironments,
-    merged: mergeAnsweredUsage(visibleEnvironments, undefined, attribution),
-  };
-}
-
 export function useUsage(
   input: UsageSummaryInput,
   selectedEnvironmentIds: ReadonlySet<EnvironmentId> | null = null,
@@ -330,10 +291,35 @@ export function useUsage(
   const marked = useAtomValue(atom);
   const m = useMessages();
   const locale = useLocale();
+  const derive = () => {
+    const environments = marked.map((environment) =>
+      environment.error === null ? environment : { ...environment, error: m(environment.error) },
+    );
+    const selectedEnvironments =
+      selectedEnvironmentIds === null
+        ? environments
+        : environments.filter((environment) =>
+            selectedEnvironmentIds.has(environment.environmentId),
+          );
+    const visibleEnvironments = withoutProviders(
+      selectedEnvironments,
+      hiddenProviders,
+      attribution,
+    );
+    return {
+      marked,
+      locale,
+      environments,
+      selectedEnvironmentIds,
+      hiddenProviders,
+      attribution,
+      selectedEnvironments,
+      visibleEnvironments,
+      merged: mergeAnsweredUsage(visibleEnvironments, undefined, attribution),
+    };
+  };
   // Identity-based render sync needs a derivation retained by inputs across renders.
-  const [derived, setDerived] = useState(() =>
-    deriveSelection(marked, selectedEnvironmentIds, hiddenProviders, attribution, locale, m),
-  );
+  const [derived, setDerived] = useState(derive);
   let current = derived;
   if (
     derived.marked !== marked ||
@@ -342,14 +328,7 @@ export function useUsage(
     !sameSet(derived.hiddenProviders, hiddenProviders) ||
     derived.attribution !== attribution
   ) {
-    current = deriveSelection(
-      marked,
-      selectedEnvironmentIds,
-      hiddenProviders,
-      attribution,
-      locale,
-      m,
-    );
+    current = derive();
     setDerived(current);
   }
   const { environments, selectedEnvironments, visibleEnvironments, merged } = current;

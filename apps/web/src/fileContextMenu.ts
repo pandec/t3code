@@ -232,7 +232,7 @@ export function revealInFileManagerLabel(input: {
  */
 export function useFileContextMenu(environmentId: EnvironmentId | null) {
   const openInEditor = useAtomCommand(shellEnvironment.openInEditor, { reportFailure: false });
-  const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
+  const configAtom = serverEnvironment.configValueAtom(environmentId);
   const remoteOpen = useRemoteOpenResolution(environmentId);
   const resolve = useMessages();
 
@@ -244,13 +244,15 @@ export function useFileContextMenu(environmentId: EnvironmentId | null) {
   const canOperateHost = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const isLocalExec = mode === "local-exec" && canOperateHost;
   const remoteHost = remoteOpen.state.mode === "remote-links" ? remoteOpen.state.host : null;
+
+  const localEditors = useAtomValue(configAtom, (config) => config?.availableEditors);
   const availableEditors = isLocalExec
-    ? (serverConfig?.availableEditors ?? [])
+    ? (localEditors ?? [])
     : mode === "remote-links"
       ? remoteCapableEditors
       : [];
-  const capabilities: FileContextMenuCapabilities = {
-    revealLabel: canOperateHost
+  const revealLabel = useAtomValue(configAtom, (serverConfig) =>
+    canOperateHost
       ? revealInFileManagerLabel({
           environmentId,
           serverConfig,
@@ -259,6 +261,9 @@ export function useFileContextMenu(environmentId: EnvironmentId | null) {
           resolve,
         })
       : undefined,
+  );
+  const capabilities: FileContextMenuCapabilities = {
+    revealLabel,
     canOpenDefault: isLocalExec && availableEditors.includes("file-manager"),
     editorIds: availableEditors,
   };

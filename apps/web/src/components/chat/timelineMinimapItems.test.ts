@@ -19,6 +19,7 @@ describe("markdownPlainText", () => {
     expect(markdownPlainText(text)).toBe("Run the tests first.");
     const reply = "Done.\n\n> [!warning]\n> The cache is cold.\n\n> [!TIP] Keep this.";
     expect(markdownPlainText(reply)).toBe("Done. The cache is cold. [!TIP] Keep this.");
+    expect(markdownPlainText("> \\[!NOTE\\]\n> Literal.")).toBe("[!NOTE] Literal.");
   });
 
   it("runs the text inside inline HTML together, as the reply shows it", () => {
@@ -55,8 +56,32 @@ describe("markdownPlainText", () => {
     expect(markdownPlainText(text)).toBe("--force: Skips the check.");
   });
 
+  it("keeps raised and lowered numbers apart from the digits before them", () => {
+    expect(
+      markdownPlainText("Capacity is 10<sup>6</sup> rows of H<sub>2</sub>O, decay 10<sup>-3</sup>"),
+    ).toBe("Capacity is 10⁶ rows of H₂O, decay 10⁻³");
+  });
+
   it("keeps paragraphs inside a definition's details apart", () => {
     const text = "<dl><dt>Term</dt><dd><p>One.</p><p>Two.</p></dd></dl>";
     expect(markdownPlainText(text)).toBe("Term One. Two.");
+  });
+
+  it("keeps task list markers, as copied text does", () => {
+    expect(
+      markdownPlainText("- [x] Ship it\n- [ ] Tell people", {
+        escapeHtml: true,
+        singleTilde: false,
+      }),
+    ).toBe("[x] Ship it [ ] Tell people");
+    expect(markdownPlainText("- [x] Tests\n\n- [ ] Docs")).toBe("[x] Tests [ ] Docs");
+  });
+
+  it("keeps adjacent badge labels apart, linked or not", () => {
+    expect(
+      markdownPlainText(
+        "[![build](https://x/b.svg)](https://x/ci)[![coverage](https://x/c.svg)](https://x/cov)![](https://x/e.svg)![license](https://x/l.svg)",
+      ),
+    ).toBe("build coverage license");
   });
 });

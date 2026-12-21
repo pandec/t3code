@@ -1202,8 +1202,6 @@ export function useThreadListActions(
       section,
       now: new Date().toISOString(),
       queuedThreadKeys: appAtomRegistry.get(queuedThreadKeysAtom),
-      settlementEnvironmentIds: new Set(configs.keys()),
-      snoozeEnvironmentIds: new Set(configs.keys()),
     });
     const ordered = sectionOrdered.filter(
       (row) => section !== "active" || threadGroupId(row, groups) === customGroupId,

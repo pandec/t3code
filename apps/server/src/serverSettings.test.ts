@@ -1924,6 +1924,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
               command: "npx",
               args: ["-y", "docs-mcp"],
               env: { DOCS_TOKEN: "${DOCS_TOKEN}" },
+              disabled: true,
             },
           },
           projectSettingsOverrides: {
@@ -1958,7 +1959,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
             },
           },
           docs: {
-            enabled: true,
+            enabled: false,
             transport: {
               type: "stdio",
               command: "npx",
@@ -2354,6 +2355,11 @@ it.effect("rejects stale inherited actions and accepts an empty project override
       runOnWorktreeCreate: false,
     };
     yield* service.updateSettings({ defaultProjectScripts: [script] });
+    const skipped = yield* service.updateSettings(
+      { projectScriptUpdate: { projectId, expectedScripts: [], scripts: [] } },
+      () => false,
+    );
+    assert.isUndefined(skipped.projectSettingsOverrides[projectId]);
     const stale = yield* service
       .updateSettings({ projectScriptUpdate: { projectId, expectedScripts: [], scripts: [] } })
       .pipe(Effect.flip);
@@ -3086,8 +3092,8 @@ it.effect("publishes edits made before the restored settings watch is registered
                       Stream.concat(Stream.never),
                     );
                   }
-                  if (directory !== active) return fs.watch(directory, options);
-                  if (yield* Deferred.isDone(replaced)) {
+                  // Native events on the symlink's directory can race the simulated replacement.
+                  if (directory === active && (yield* Deferred.isDone(replaced))) {
                     yield* Deferred.succeed(registering, undefined);
                     yield* Deferred.await(allowRegistration);
                   }

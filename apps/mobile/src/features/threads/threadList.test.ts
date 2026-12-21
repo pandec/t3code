@@ -42,9 +42,9 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import type { MenuAction } from "@react-native-menu/menu";
-import { describe, expect, it, vi } from "vite-plus/test";
-
 import { mSource } from "gt-react-native";
+import { describe, expect, it, vi } from "vite-plus/test";
+import type { MessageResolver } from "../../i18n/messages";
 import type { PendingNewTask } from "../../state/use-pending-new-tasks";
 import { makeRawThreadShell, makeThreadShellFixture } from "../../test-fixtures";
 import { threadJumpTarget } from "../keyboard/threadKeyboardShortcuts";
@@ -494,7 +494,6 @@ describe("resolveThreadRowSwipes", () => {
       searchQuery: "",
       now: NOW,
       snoozedShelfExpanded: true,
-      snoozeEnvironmentIds: new Set([environmentId]),
     });
     expect(layout.snoozedCount).toBe(1);
   });
@@ -842,26 +841,6 @@ describe("buildThreadListItems", () => {
     expect(layout.items.map((item) => item.thread.id)).toEqual(["open"]);
     expect(layout.items[0]?.snoozed).toBe(true);
     expect(layout.snoozedCount).toBe(2);
-  });
-
-  it("keeps snoozed threads visible on environments without the snooze capability", () => {
-    const layout = buildThreadListItems({
-      threads: [
-        makeThread({
-          id: ThreadId.make("snoozed"),
-          title: "Snoozed",
-          snoozedUntil: "2026-06-03T09:00:00.000Z",
-          snoozedAt: "2026-06-01T12:00:00.000Z",
-        }),
-      ],
-      environmentId: null,
-      searchQuery: "",
-      snoozeEnvironmentIds: new Set(),
-      now: NOW,
-    });
-
-    expect(layout.items.map((item) => item.thread.id)).toEqual(["snoozed"]);
-    expect(layout.snoozedCount).toBe(0);
   });
 
   it("partitions settled threads into a slim shelf", () => {
@@ -1558,6 +1537,49 @@ describe("buildThreadListItems quiet active threads", () => {
     });
 
     expect(layout.settledCount).toBe(1);
+  });
+
+  it("translates each elapsed time once per build and parses unchanged rows once", () => {
+    vi.useFakeTimers({ now: Date.parse(NOW) });
+    try {
+      const items = Array.from({ length: 30 }, (_, index) => ({
+        thread: makeThread({
+          id: ThreadId.make(`settled-${index}`),
+          title: `settled ${index}`,
+          settledOverride: "settled",
+          settledAt: "2026-06-01T21:00:00.000Z",
+          updatedAt: "2026-06-01T21:00:00.000Z",
+        }),
+        variant: "slim" as const,
+        snoozed: false,
+        pinned: false,
+        wokeAt: null,
+        isLast: false,
+      }));
+      let resolutions = 0;
+      const resolve: MessageResolver = (message) => {
+        resolutions += 1;
+        return mSource(message);
+      };
+      const build = () =>
+        buildThreadListRowItems({ items, pendingTasks: [], resolve }).flatMap((row) =>
+          row.type === "list-thread" ? [row.timeLabel] : [],
+        );
+
+      expect(build()).toEqual(Array(30).fill("3h"));
+      const anHourLater = Date.parse(NOW) + 3_600_000;
+      const parse = vi.spyOn(Date, "parse");
+      vi.setSystemTime(anHourLater);
+      expect(build()).toEqual(Array(30).fill("4h"));
+      expect(
+        resolutions,
+        "redundant elapsed time translations: one per distinct label per build",
+      ).toBe(2);
+      expect(parse, "unchanged rows reparsed their timestamps").not.toHaveBeenCalled();
+    } finally {
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -2369,7 +2391,7 @@ describe("thread list Woke marker", () => {
         environmentId: null,
         searchQuery: "",
         now,
-        snoozeEnvironmentIds: new Set<EnvironmentId>(),
+        snoozedShelfExpanded: true,
       });
     const list = (now: string) =>
       buildThreadListRowItems({
@@ -2377,12 +2399,11 @@ describe("thread list Woke marker", () => {
         pendingTasks: [],
         snoozeLabelNow: isoAt(BASE_MS),
       });
-    // Index 0 is the fork's always-shown Active header.
-    const before = list(NOW)[1]!;
-    const after = list(isoAt(BASE_MS + 37_500))[1]!;
-    expect(before.type === "list-thread" && before.item.wokeAt).toBeNull();
-    expect(after.type === "list-thread" && after.item.wokeAt).toBe(waking.snoozedUntil);
-    expect(after.type === "list-thread" && after.timeLabel).toBe("");
+    const before = list(NOW).find((row) => row.type === "list-thread")!;
+    const after = list(isoAt(BASE_MS + 37_500)).find((row) => row.type === "list-thread")!;
+    expect(before.item.wokeAt).toBeNull();
+    expect(after.item.wokeAt).toBe(waking.snoozedUntil);
+    expect(after.timeLabel).toBe("");
     expect(threadListRowsAreEqual(before, after)).toBe(false);
   });
 });
@@ -2401,12 +2422,13 @@ describe("buildThreadListRowItems row-state stamps", () => {
   });
   const allEnvironments = new Set<EnvironmentId>([environmentId]);
 
-  it("ages a read row from its latest reply", () => {
+  it("ages a read row from its latest reply unless background work replaces its time", () => {
     using _timers = { [Symbol.dispose]: () => vi.useRealTimers() };
     vi.useFakeTimers({ now: BASE_MS });
-    const label = (latestUserMessageAt: string, completedAt: string) => {
+    const label = (latestUserMessageAt: string, completedAt: string, monitoring = false) => {
       const thread = makeThread({
         id: ThreadId.make("stamp-read"),
+        pendingBackgroundTasks: monitoring ? [{ taskId: "watch", kind: "monitor" }] : [],
         title: "stamp read",
         latestUserMessageAt,
         lastVisitedAt: isoAt(BASE_MS),
@@ -2424,6 +2446,7 @@ describe("buildThreadListRowItems row-state stamps", () => {
       return row?.type === "list-thread" ? row.timeLabel : null;
     };
     expect(label(isoAt(BASE_MS - 40 * MINUTE_MS), isoAt(BASE_MS - 2 * MINUTE_MS))).toBe("2m");
+    expect(label(isoAt(BASE_MS - 40 * MINUTE_MS), isoAt(BASE_MS - 2 * MINUTE_MS), true)).toBe("");
   });
 
   it("stamps queued outbox messages onto the matching row and notices removal", () => {

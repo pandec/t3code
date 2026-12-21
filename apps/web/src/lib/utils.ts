@@ -1,5 +1,6 @@
 import { CommandId, MessageId, ProjectId, ThreadId } from "@t3tools/contracts";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
+import { normalizeSearchText } from "@t3tools/shared/searchRanking";
 import * as Hex from "effect/encoding/Hex";
 import { mSource, msg } from "gt-react";
 import { DraftId } from "../composerDraftStore";
@@ -7,20 +8,10 @@ import type { MessageResolver } from "../i18n/messages";
 
 export { cn } from "./cn";
 
-export { isMacPlatform };
+export { isMacPlatform, normalizeSearchText };
 
 export function isWindowsPlatform(platform: string): boolean {
   return /^win(dows)?/i.test(platform);
-}
-
-export function normalizeSearchText(value: string): string {
-  return value
-    .normalize("NFKD")
-    .replace(/\p{M}/gu, "")
-    .toLowerCase()
-    .replace(/ς/g, "σ")
-    .replace(/\s+/g, " ")
-    .trim();
 }
 
 export function getLocalFileManagerName(

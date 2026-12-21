@@ -164,11 +164,12 @@ const layerProjectOrchestration = Layer.mergeAll(
   LabsService.layer,
   ThreadArchiveScheduler.layer,
   ProjectCloneTracker.layer,
-  ManagedProjectFolders.layer,
   ProjectSetupScriptRunner.layer,
   Layer.fresh(RemoteDelegation.layer),
   Layer.fresh(ThreadHandoff.layer),
-).pipe(Layer.provideMerge(layerWorkspaceServices));
+).pipe(
+  Layer.provideMerge(ManagedProjectFolders.layer.pipe(Layer.provideMerge(layerWorkspaceServices))),
+);
 
 const layerLaunch = ThreadLaunch.layer.pipe(Layer.provideMerge(layerProjectOrchestration));
 

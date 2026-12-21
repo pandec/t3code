@@ -1,15 +1,14 @@
+import { useAtomValue } from "@effect/atom-react";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import {
   AuthOrchestrationOperateScope,
   buildRemoteOpenUrl,
   EditorId,
   type EnvironmentId,
-  type ResolvedKeybindingsConfig,
 } from "@t3tools/contracts";
 import { mSource, T, useGT, useMessages, Var } from "gt-react";
 import { memo, use, useRef } from "react";
 import { BackgroundThreadContext } from "./backgroundThread";
-import { shortcutLabelForCommand } from "../../keybindings";
 import type { FileManagerAction } from "./OpenInPicker.logic";
 import { OPEN_FAVORITE_EDITOR_ATTRIBUTE } from "./OpenInPickerShortcut";
 import { usePreferredEditor } from "../../editorPreferences";
@@ -21,7 +20,7 @@ import {
   useRemoteOpenHint,
   useRemoteOpenState,
 } from "../../remoteOpen";
-import { useEnvironment } from "../../state/environments";
+import { environmentCatalog } from "../../connection/catalog";
 import {
   AppWindowIcon,
   ChevronDownIcon,
@@ -119,7 +118,7 @@ function getOpenInIconClass(kind: OpenInOption["kind"]) {
 
 export const OpenInPicker = memo(function OpenInPicker({
   environmentId,
-  keybindings,
+  openFavoriteEditorShortcutLabel,
   availableEditors,
   openInCwd,
   fileRelativePath,
@@ -131,7 +130,7 @@ export const OpenInPicker = memo(function OpenInPicker({
   fileManagerAction = "open",
 }: {
   environmentId: EnvironmentId;
-  keybindings: ResolvedKeybindingsConfig;
+  openFavoriteEditorShortcutLabel: string | null;
   availableEditors: ReadonlyArray<EditorId>;
   openInCwd: string | null;
   /**
@@ -161,7 +160,10 @@ export const OpenInPicker = memo(function OpenInPicker({
   const [menuOpen, setMenuOpen] = useComposerMenuState(isHostEditorDenied);
   const remoteCapableEditors = useRemoteCapableEditors();
   const [remoteHintSeen, markRemoteHintSeen] = useRemoteOpenHint();
-  const environmentLabel = useEnvironment(environmentId)?.label ?? null;
+  const environmentLabel = useAtomValue(
+    environmentCatalog.catalogValueAtom,
+    (catalog) => catalog.entries.get(environmentId)?.target.label ?? null,
+  );
   // Remote editors run on the viewing machine; only desktop can probe that PATH.
   const effectiveEditors = remote.mode === "local-exec" ? availableEditors : remoteCapableEditors;
   const [preferredEditor, setPreferredEditor] = usePreferredEditor(effectiveEditors);
@@ -215,11 +217,6 @@ export const OpenInPicker = memo(function OpenInPicker({
     setPreferredEditor(editor);
     return (await result)._tag === "Success";
   };
-
-  const openFavoriteEditorShortcutLabel = shortcutLabelForCommand(
-    keybindings,
-    "editor.openFavorite",
-  );
 
   const threadPaneId = useThreadPaneId();
   const backgroundThread = use(BackgroundThreadContext);

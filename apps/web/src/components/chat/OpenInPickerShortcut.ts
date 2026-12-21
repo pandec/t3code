@@ -49,7 +49,7 @@ export function registerOpenFavoriteEditorCommand(view: Window = window): () => 
         button.click();
       },
     },
-    { capture: true, view },
+    { view, capture: true },
   );
 }
 

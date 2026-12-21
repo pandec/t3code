@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import {
   resolveTimelineMinimapAriaLabel,
   resolveTimelineMinimapItemIndexFromPointer,
@@ -8,19 +9,9 @@ import {
   type TimelineMinimapItem,
 } from "./MessagesTimeline.minimap";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
-import {
-  memo,
-  useImperativeHandle,
-  useRef,
-  useState,
-  type CSSProperties,
-  type MouseEvent,
-  type Ref,
-} from "react";
+import { memo, useImperativeHandle, useRef, useState, type MouseEvent, type Ref } from "react";
 import { useGT, useMessages } from "gt-react";
 import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
-import { isElectron } from "~/env";
-import { setMinimapAudioActive, useMinimapAudioSync } from "./minimapAudioSync";
 import { Button } from "../ui/button";
 import {
   resolveTimelineMinimapHasPersistentGutter,
@@ -30,44 +21,8 @@ import {
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { formatDayAwareTimestamp } from "../../timestampFormat";
 import { cn } from "~/lib/utils";
-import { getDocumentActivity, subscribeDocumentActivity } from "~/lib/documentActivity";
 import { observeResize } from "~/lib/observeResize";
 import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "~/workspaceTitlebar";
-
-function observeSyncedWave(wave: HTMLSpanElement | null) {
-  return observeMinimapWave(wave, true);
-}
-
-function observeMinimapWave(wave: HTMLSpanElement | null, sync = false) {
-  const view = wave?.ownerDocument.defaultView;
-  const rail = wave?.parentElement;
-  if (!wave || !view || !rail) return;
-  const motion = sync ? view.matchMedia("(prefers-reduced-motion: reduce)") : null;
-  const update = () => {
-    const { visible, focused } = getDocumentActivity(view);
-    wave.hidden = !visible || !focused;
-    if (motion)
-      setMinimapAudioActive(
-        rail,
-        !wave.hidden && wave.hasAttribute("data-in-view") && !motion.matches,
-      );
-  };
-  update();
-  motion?.addEventListener("change", update);
-  const unsubscribe = subscribeDocumentActivity(update, view);
-  const observer = new view.IntersectionObserver((entries) => {
-    wave.toggleAttribute("data-in-view", entries.at(-1)?.isIntersecting ?? false);
-    update();
-  });
-  observer.observe(wave);
-  return () => {
-    motion?.removeEventListener("change", update);
-    if (motion) setMinimapAudioActive(rail, false);
-    unsubscribe();
-    observer.takeRecords();
-    observer.disconnect();
-  };
-}
 
 // A release outside the window can skip `mouseup`, so the next button-free
 // `mousemove` also counts.
@@ -96,7 +51,7 @@ export const TimelineMinimap = memo(function TimelineMinimap({
   stripMap,
   testId,
   timestampFormat,
-  onWheel,
+  scrollNode,
   onSelect,
 }: {
   gutter: number;
@@ -104,6 +59,7 @@ export const TimelineMinimap = memo(function TimelineMinimap({
     setAnchorIndex(index: number | null): void;
     setCurrentIndex(index: number | null): void;
     setAtEnd(atEnd: boolean): void;
+    step(direction: "previous" | "next"): boolean;
   }>;
   items: ReadonlyArray<TimelineMinimapItem>;
   pinnedIds: ReadonlyArray<string>;
@@ -111,25 +67,17 @@ export const TimelineMinimap = memo(function TimelineMinimap({
   stripMap: Map<string, HTMLSpanElement>;
   testId: string;
   timestampFormat: TimestampFormat;
-  onWheel: (event: WheelEvent) => void;
+  scrollNode: HTMLElement;
   onSelect: (item: TimelineMinimapItem) => void;
 }) {
   const gt = useGT();
   const m = useMessages();
-  const [sync] = useMinimapAudioSync();
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
   const pinnedIdSet = new Set(pinnedIds);
   // Owned here, not by the timeline, so scroll and streaming re-render only the minimap.
   const [anchorIndex, setAnchorIndex] = useState<number | null>(null);
   const [currentIndex, setCurrentIndex] = useState<number | null>(null);
   const [atEnd, setAtEnd] = useState(false);
-  useImperativeHandle(ref, () => ({ setAnchorIndex, setCurrentIndex, setAtEnd }));
-  const wheelTargetRef = (node: HTMLDivElement | null) => {
-    if (!node) return;
-    node.addEventListener("wheel", onWheel, { passive: false });
-    return () => node.removeEventListener("wheel", onWheel);
-  };
-
   const pressedOnStripRef = useRef(false);
   const [passThrough, setPassThrough] = useState(false);
   const [keyboardNavigating, setKeyboardNavigating] = useState(false);
@@ -189,6 +137,17 @@ export const TimelineMinimap = memo(function TimelineMinimap({
   const nextItem =
     resolvedCurrentIndex === null || atEnd ? null : (items[resolvedCurrentIndex + 1] ?? null);
 
+  useImperativeHandle(ref, () => ({
+    setAnchorIndex,
+    setCurrentIndex,
+    setAtEnd,
+    step: (direction) => {
+      const item = direction === "previous" ? previousItem : nextItem;
+      if (item) onSelect(item);
+      return item !== null;
+    },
+  }));
+
   const resolveActiveIndexFromPointer = (
     event: MouseEvent<HTMLElement>,
     offset: number = scrollOffset,
@@ -213,11 +172,13 @@ export const TimelineMinimap = memo(function TimelineMinimap({
     return null;
   }
 
-  return (
+  const minimap = (
     <div
       className={cn(
-        "pointer-events-none absolute bottom-0 top-[calc(-1*var(--chat-header-height,0px))] z-40",
-        side === "left" ? "left-0" : "right-0",
+        "pointer-events-none absolute bottom-0 h-[calc(100cqh+var(--chat-header-height,0px))]",
+        side === "left"
+          ? "left-[calc(50%-50cqw+(var(--chat-lane-inset-end,0px)-var(--chat-lane-inset-start,0px))/2)]"
+          : "right-[calc(50%-50cqw+(var(--chat-lane-inset-start,0px)-var(--chat-lane-inset-end,0px))/2)]",
         hasPersistentGutter
           ? "opacity-100"
           : "hidden opacity-0 transition-opacity duration-150 hover:opacity-100 focus-within:opacity-100 [@media(pointer:fine)]:block",
@@ -226,7 +187,6 @@ export const TimelineMinimap = memo(function TimelineMinimap({
       data-testid={testId}
       style={{ width: gutter }}
       data-persistent-gutter={hasPersistentGutter ? "true" : "false"}
-      ref={wheelTargetRef}
     >
       <div
         className={cn(
@@ -294,12 +254,15 @@ export const TimelineMinimap = memo(function TimelineMinimap({
               setKeyboardNavigating(false);
             }}
             onClick={(event) => {
-              const nextIndex = resolveActiveIndexFromPointer(event);
+              const withoutPointer = event.detail === 0;
+              const nextIndex = withoutPointer
+                ? (resolvedActiveIndex ?? resolvedCurrentIndex ?? anchorIndex ?? 0)
+                : resolveActiveIndexFromPointer(event);
               const selectedItem = nextIndex === null ? null : (items[nextIndex] ?? null);
               if (selectedItem) {
                 onSelect(selectedItem);
               }
-              event.currentTarget.blur();
+              if (!withoutPointer) event.currentTarget.blur();
             }}
             onFocus={() =>
               setActiveIndex((current) => current ?? resolvedCurrentIndex ?? anchorIndex ?? 0)
@@ -328,11 +291,6 @@ export const TimelineMinimap = memo(function TimelineMinimap({
               } else if (event.key === "End") {
                 event.preventDefault();
                 setActiveIndex(items.length - 1);
-              } else if (event.key === "Enter" || event.key === " ") {
-                event.preventDefault();
-                if (activeItem) {
-                  onSelect(activeItem);
-                }
               }
             }}
             onMouseLeave={() => setActiveIndex(null)}
@@ -345,19 +303,6 @@ export const TimelineMinimap = memo(function TimelineMinimap({
             onMouseDown={(event) => event.preventDefault()}
             type="button"
           >
-            {hasPersistentGutter && railHeight > 0 ? (
-              <span
-                aria-hidden="true"
-                ref={isElectron && sync ? observeSyncedWave : observeMinimapWave}
-                className={cn(
-                  "minimap-wave pointer-events-none absolute -inset-y-px max-w-3 overflow-hidden",
-                  side === "left"
-                    ? "right-0 left-[min(0.5rem,33.333%)]"
-                    : "left-0 right-[min(0.5rem,33.333%)] -scale-x-100",
-                )}
-                style={{ maskSize: `100% ${spacing}px`, maskPosition: `0 ${-scrollOffset}px` }}
-              />
-            ) : null}
             <div
               className="absolute -inset-y-1 inset-x-0 overflow-y-clip"
               style={{ maskImage: railFadeMask }}
@@ -415,12 +360,7 @@ export const TimelineMinimap = memo(function TimelineMinimap({
                           if (stripMap.get(item.id) === node) stripMap.delete(item.id);
                         };
                       }}
-                      style={
-                        {
-                          top: resolveTimelineMinimapStripTop(index, spacing),
-                          "--beat": `var(--beat-${5 - Math.abs((index % 10) - 5)}, 0.333)`,
-                        } as CSSProperties
-                      }
+                      style={{ top: resolveTimelineMinimapStripTop(index, spacing) }}
                     />
                   );
                 })}
@@ -484,6 +424,10 @@ export const TimelineMinimap = memo(function TimelineMinimap({
         </div>
       </div>
     </div>
+  );
+  return createPortal(
+    <div className="pointer-events-none visible sticky bottom-0 z-40 h-0">{minimap}</div>,
+    scrollNode,
   );
 });
 

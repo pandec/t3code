@@ -25,13 +25,19 @@ import { chatGptModels } from "../CodexChatGptModels.ts";
 import { makeCodexManagedRuntime } from "../CodexManagedRuntime.ts";
 import { CodexInstallationError, type CodexExecutable } from "../CodexInstallation.ts";
 import { ProviderDriverError } from "../Errors.ts";
-import { createCodexAdapter } from "../../orchestration-v2/Adapters/CodexAdapter.ts";
+import { makeLazyProviderAdapter } from "@t3tools/provider-core/server/lazyAdapter";
+import { turnScopedSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
+import {
+  codexViewedIdlePolicy,
+  CodexProviderCapabilities,
+} from "../../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import {
   checkCodexProviderStatus,
   makePendingCodexProvider,
   probeCodexSkillsForCwd,
 } from "../CodexProvider.ts";
 import { makeManagedServerProvider } from "@t3tools/provider-core/server/managedProvider";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
 import {
   type ProviderDriverCreateInput,
@@ -65,7 +71,10 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
     instanceId,
     enabled,
     config,
-    environment: yield* mergeProviderInstanceEnvironment(input.environment),
+    environment: yield* mergeProviderInstanceEnvironment(
+      input.environment,
+      yield* HostProcess.Environment,
+    ),
   });
   const continuationIdentity = codexContinuationIdentity(runtime.homeLayout);
   const stamp = withInstanceIdentity({
@@ -146,6 +155,7 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
     Effect.map((draft) =>
       stamp({
         ...draft,
+        auth: { ...draft.auth, subscriptionSharing: true },
         models: [],
         setup,
         runtimePaths,
@@ -340,22 +350,23 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
   // Launch settings bind the refresh command to the signed-in profile. The registry
   // already wraps openSession in withAccess, so resolve without re-entering it.
   const models = snapshot.getSnapshot.pipe(Effect.map((value) => value.models));
-  const orchestrationAdapter = yield* createCodexAdapter(input, {
-    onUsageLimits: (update) => snapshot.applyUsageLimits(update),
-    models,
-    resolveRuntime: runtime.resolve,
-    t3Paths: { baseDir: host.paths.baseDir, stateDir: host.paths.stateDir },
-  }).pipe(
-    Effect.mapError(
-      (cause) =>
-        new ProviderDriverError({
-          driver: DRIVER,
-          instanceId,
-          detail: "Failed to build Codex orchestration adapter.",
-          cause,
-        }),
-    ),
-  );
+  const orchestrationAdapter = yield* makeLazyProviderAdapter({
+    instanceId,
+    driver: DRIVER,
+    checksVersionAtHandshake: false,
+    requiresInstallationWhileRunning: true,
+    viewedIdlePolicy: codexViewedIdlePolicy,
+    getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
+    planSelectionTransition: () => Effect.succeed(turnScopedSelectionTransition()),
+    loadModule: () => import("../../orchestration-v2/Adapters/CodexAdapter.ts"),
+    create: ({ createCodexAdapter }) =>
+      createCodexAdapter(input, {
+        onUsageLimits: (update) => snapshot.applyUsageLimits(update),
+        models,
+        resolveRuntime: runtime.resolve,
+        t3Paths: host.paths,
+      }),
+  });
   const nativeGeneration = yield* makeCodexTextGeneration(
     config,
     undefined,

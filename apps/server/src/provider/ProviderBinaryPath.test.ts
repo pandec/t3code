@@ -5,7 +5,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { ClaudeDriver } from "./Drivers/ClaudeDriver.ts";
 import { CodexDriver } from "./Drivers/CodexDriver.ts";
-import { OpenCodeDriver } from "@t3tools/provider-opencode/server";
+import { OpenCodeDriver } from "@t3tools/provider-opencode/server/driver";
 import { withExpandedProviderBinaryPath } from "@t3tools/provider-core/server/binaryPath";
 
 const defaultConfigFactories: ReadonlyArray<

@@ -10,17 +10,18 @@ import { CLAUDE_SYNTHETIC_MODEL } from "../provider/Drivers/claudeUsage.ts";
 import { mergeUsageCopies } from "./usageAggregation.ts";
 import { GUARD_LENGTH, type TranscriptParsePosition } from "./usageTranscriptReader.ts";
 
-// Fork and upstream v4-v13 and v18-v20 share versions with different layouts, identified by `x`/`tx`.
-const USAGE_SCAN_CACHE_VERSION = 21 as const;
+// Fork and upstream v4-v13 and v18-v21 share versions with different layouts, identified by `x`/`tx`.
+const USAGE_SCAN_CACHE_VERSION = 22 as const;
 const OLDEST_MIGRATED_VERSION = 4;
 
 /**
  * Each cache version writes its own file, so an older server sharing the state dir cannot replace a
  * newer cache and drop saved usage. Without its own file, this server migrates older builds' files:
- * fork v4/v5 and upstream v4 share the unversioned name, upstream v5 has its own, v6-v13 and v18-v20 share theirs.
+ * fork v4/v5 and upstream v4 share the unversioned name, upstream v5 has its own, v6-v13 and v18-v21 share theirs.
  */
 export const SCAN_CACHE_FILE_NAME = `usage-scan-cache-v${USAGE_SCAN_CACHE_VERSION}.json`;
 export const LEGACY_SCAN_CACHE_FILE_NAMES = [
+  "usage-scan-cache-v21.json",
   "usage-scan-cache-v20.json",
   "usage-scan-cache-v19.json",
   "usage-scan-cache-v18.json",
@@ -108,6 +109,7 @@ interface SerializedFile {
 }
 
 interface SerializedCache {
+  readonly grokTurnFallback?: boolean;
   readonly version: number;
   readonly models: readonly string[];
   readonly sessions: readonly string[];
@@ -198,6 +200,7 @@ export function makeScanCacheWriter(): (
     const tail = JSON.stringify({
       ...extra,
       version: USAGE_SCAN_CACHE_VERSION,
+      grokTurnFallback: true,
       models: tables.models,
       sessions: tables.sessions,
     });
@@ -264,6 +267,7 @@ function decodeTimestamps(value: unknown): readonly number[] | null {
  */
 type EntryLayout =
   | "current"
+  | "forkV21"
   | "forkV20"
   | "forkV19"
   | "forkV18"
@@ -277,6 +281,7 @@ type EntryLayout =
   | "forkV6"
   | "forkV5"
   | "forkV4"
+  | "upstreamV21"
   | "upstreamV20"
   | "upstreamV19"
   | "upstreamV18"
@@ -298,6 +303,7 @@ type EntryLayout =
 function entryLayout(version: number, entry: Partial<SerializedFile>): EntryLayout | null {
   if (version === USAGE_SCAN_CACHE_VERSION) return "current";
   const fork = entry.x !== undefined || entry.tx !== undefined;
+  if (version === 21) return fork ? "forkV21" : "upstreamV21";
   if (version === 20) return fork ? "forkV20" : "upstreamV20";
   if (version === 19) return fork ? "forkV19" : "upstreamV19";
   if (version === 18) return fork ? "forkV18" : "upstreamV18";
@@ -321,6 +327,7 @@ function entryLayout(version: number, entry: Partial<SerializedFile>): EntryLayo
 /** Shortest row each layout writes; the columns after it are absent. */
 const ROW_LENGTH: Record<EntryLayout, number> = {
   current: 12,
+  forkV21: 12,
   forkV20: 12,
   forkV19: 12,
   forkV18: 12,
@@ -334,6 +341,7 @@ const ROW_LENGTH: Record<EntryLayout, number> = {
   forkV6: 12,
   forkV5: 12,
   forkV4: 10,
+  upstreamV21: 11,
   upstreamV20: 11,
   upstreamV19: 11,
   upstreamV18: 11,
@@ -356,6 +364,7 @@ const ROW_LENGTH: Record<EntryLayout, number> = {
 /** Layouts whose speed column may hold ultrafast, not just the legacy `fast` flag. */
 const ULTRAFAST_LAYOUTS: ReadonlySet<EntryLayout> = new Set([
   "current",
+  "forkV21",
   "forkV20",
   "forkV19",
   "forkV18",
@@ -367,6 +376,7 @@ const ULTRAFAST_LAYOUTS: ReadonlySet<EntryLayout> = new Set([
   "forkV8",
   "forkV7",
   "forkV6",
+  "upstreamV21",
   "upstreamV20",
   "upstreamV19",
   "upstreamV18",
@@ -388,6 +398,7 @@ const ULTRAFAST_LAYOUTS: ReadonlySet<EntryLayout> = new Set([
 /** Layouts whose rows always carry `rateModel`; upstream's may append it. */
 const RATE_MODEL_LAYOUTS: ReadonlySet<EntryLayout> = new Set([
   "current",
+  "forkV21",
   "forkV20",
   "forkV19",
   "forkV18",
@@ -441,9 +452,12 @@ export function decodeScanCache(
     // Fork v7+ layouts append provisional and one-hour columns, v8+ a tier turn, and v20+ model
     // calls; upstream v7+ put a nullable tier turn where the fork's provisional flag sits, v13+
     // their one-hour count after it, and v18+ model calls where the fork's tier turn sits.
-    const forkModelCalls = layout === "current" || layout === "forkV20";
+    const forkModelCalls = layout === "current" || layout === "forkV21" || layout === "forkV20";
     const upstreamModelCalls =
-      layout === "upstreamV20" || layout === "upstreamV19" || layout === "upstreamV18";
+      layout === "upstreamV21" ||
+      layout === "upstreamV20" ||
+      layout === "upstreamV19" ||
+      layout === "upstreamV18";
     const forkTurnColumn =
       forkModelCalls ||
       layout === "forkV19" ||
@@ -634,9 +648,9 @@ export function decodeScanCache(
       // Older Codex reducers lack request ledgers, rewind repair, and dated baselines.
       (entry.p === "codex" && version < 18) ||
       // Fork caches through v20 did not count advisor thinking tokens.
-      (entry.p === "claude" && layout !== "current") ||
-      // Older Grok entries merged turns that shared a prompt id or lack model calls.
-      (entry.p === "grok" && version < 20) ||
+      (entry.p === "claude" && version < 21) ||
+      // Older Grok reducers missed negative model costs and the all-zero turn fallback.
+      (entry.p === "grok" && (version < 22 || root.grokTurnFallback !== true)) ||
       // v18 counts cannot be limited to a window where the reducer can date its diagnostics.
       (layout === "forkV18" &&
         formats.get(entry.p)?.readMalformedRecords !== undefined &&

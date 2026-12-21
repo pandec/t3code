@@ -21,7 +21,10 @@ import {
 } from "./SidebarEnvironmentFilter";
 
 export function useSidebarEnvironmentFilter(input: {
-  readonly environments: readonly EnvironmentPresentation[];
+  readonly environments: readonly Pick<
+    EnvironmentPresentation,
+    "environmentId" | "label" | "pinned" | "connection"
+  >[];
   readonly environmentsReady: boolean;
   readonly primaryEnvironmentId: EnvironmentId | null;
   readonly threads: readonly EnvironmentThreadShell[];

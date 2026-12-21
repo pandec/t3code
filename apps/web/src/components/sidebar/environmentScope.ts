@@ -3,7 +3,7 @@ import {
   unloadedOlderSettledCount,
   type OlderSettled,
 } from "@t3tools/client-runtime/state/threads";
-import type { EnvironmentId } from "@t3tools/contracts";
+import { isListedThreadLineage, type EnvironmentId } from "@t3tools/contracts";
 
 import { toggleSidebarProjectScope } from "../Sidebar.logic";
 
@@ -86,6 +86,7 @@ export function countSidebarEnvironmentThreads(input: {
   const counted = input.threads.filter(
     (thread) =>
       thread.archivedAt === null &&
+      isListedThreadLineage(thread.lineage) &&
       (isProjectVisible === null ||
         isProjectVisible(`${thread.environmentId}:${thread.projectId}`)),
   );

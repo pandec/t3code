@@ -39,6 +39,7 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import { makeClaudeContinuationGroupKey } from "../provider/Drivers/ClaudeHome.ts";
 import * as ClaudeAdapter from "./Adapters/ClaudeAdapter.ts";
 import { ClaudeProviderCapabilities } from "./Adapters/ClaudeAdapter.ts";
 import * as EffectWorker from "./EffectWorker.ts";
@@ -1085,6 +1086,11 @@ const CLAUDE_SETTINGS = Schema.decodeSync(ClaudeSettings)({});
 const makeClaudeRegistry = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const configDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-shared-claude-" });
+  const projectDir = path.join(configDir, "projects", "account-switch");
+  yield* fileSystem.makeDirectory(projectDir, { recursive: true });
+  const environment = { CLAUDE_CONFIG_DIR: configDir };
+  const continuationKey = yield* makeClaudeContinuationGroupKey(CLAUDE_SETTINGS, environment);
   const random = yield* SecureRandom.SecureRandom;
   const idAllocator = yield* IdAllocator.IdAllocatorV2;
   const opened: Array<{
@@ -1125,7 +1131,7 @@ const makeClaudeRegistry = Effect.gen(function* () {
       return yield* ClaudeAdapter.makeClaudeAdapter({
         instanceId,
         settings: CLAUDE_SETTINGS,
-        environment: {},
+        environment,
         attachmentsDir,
         fileSystem,
         path,
@@ -1193,7 +1199,7 @@ const makeClaudeRegistry = Effect.gen(function* () {
         lookup(instanceId).pipe(
           Effect.map(() => ({
             driver: DRIVER,
-            continuationKey: SHARED_KEY,
+            continuationKey,
             enabled: true,
             capabilities: ClaudeProviderCapabilities,
           })),
@@ -1203,9 +1209,16 @@ const makeClaudeRegistry = Effect.gen(function* () {
   return {
     registryLayer,
     opened,
-    answerFirstPrompt: Deferred.await(firstPrompt).pipe(
-      Effect.flatMap((messages) => Queue.offer(messages, result("result-1"))),
-    ),
+    answerFirstPrompt: Effect.gen(function* () {
+      const messages = yield* Deferred.await(firstPrompt);
+      const sessionId = opened[0]?.options.sessionId;
+      assert.isString(sessionId);
+      yield* fileSystem.writeFileString(
+        path.join(projectDir, `${sessionId}.jsonl`),
+        `{"type":"user","message":{"role":"user","content":"first"},"sessionId":"${sessionId}"}\n`,
+      );
+      yield* Queue.offer(messages, result("result-1"));
+    }),
   };
 });
 

@@ -40,9 +40,11 @@ import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as BackgroundCompactionService from "./BackgroundCompactionService.ts";
 import * as ContextHandoffService from "./ContextHandoffService.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import * as DelegateLaunches from "./DelegateLaunches.ts";
 import * as EventSink from "./EventSink.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
-import { CodexProviderCapabilities } from "./Adapters/CodexAdapter.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -1059,6 +1061,7 @@ function makeLocalCommandHarness(input: {
   const getTurnStartContext = vi.fn(() =>
     Effect.succeed({
       ...projection,
+      omittedCompletedRuns: false,
       routableSubagents: (projection.subagents ?? [])
         .filter(
           (subagent) => subagent.origin === "provider_native" && subagent.status === "completed",
@@ -1111,6 +1114,7 @@ function makeLocalCommandHarness(input: {
   const getProject = () =>
     Effect.succeedSome({
       workspaceRoot: input.workspaceRoot ?? "/tmp/native-account-project",
+      trackedFolders: [],
     } as never);
   const layer = ProviderTurnStart.layer.pipe(
     Layer.provide(BackgroundCompactionService.layer),
@@ -1153,6 +1157,7 @@ function makeLocalCommandHarness(input: {
               };
             }),
         }),
+        DelegateLaunches.layer.pipe(Layer.provide(ProviderInstanceRegistry.layerEmpty)),
         layerWorktreeLocation(input.worktreesDir),
         layerNoTaskFolders,
         input.fileSystem === undefined
@@ -1160,6 +1165,7 @@ function makeLocalCommandHarness(input: {
           : Layer.succeed(FileSystem.FileSystem, input.fileSystem),
         input.gitWorkflow === undefined
           ? Layer.mock(GitWorkflow.GitWorkflowService)({
+              repositoryRoot: (cwd) => Effect.succeed(cwd),
               pruneWorktrees: () => Effect.void,
               listLocalBranchNames: () => Effect.succeed(["feature/restore"]),
               createWorktree,

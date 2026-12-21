@@ -48,12 +48,18 @@ it.effect("isolates packaged Dev builds in their own profile", () =>
     const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-dev-packaged-profile-" });
     yield* fs.makeDirectory(path.join(directory, "T3 Code (Alpha)"), { recursive: true });
     yield* fs.writeFileString(path.join(directory, "T3 Code (Alpha)", "Local State"), "keys");
-    const resolvePackagedDev = resolveUserDataPath({
+    const userDataDirectoryOverride = path.join(directory, "source-profile");
+    const devProfile = {
       appDataDirectory: directory,
-      isDevelopment: false,
+      userDataDirectoryOverride,
       usesDevelopmentIdentity: true,
       platform: "win32",
-    });
+    } as const;
+    assert.equal(
+      yield* resolveUserDataPath({ ...devProfile, isDevelopment: true }),
+      userDataDirectoryOverride,
+    );
+    const resolvePackagedDev = resolveUserDataPath({ ...devProfile, isDevelopment: false });
     assert.equal(yield* resolvePackagedDev, path.join(directory, "t3code-dev-packaged"));
     assert.isFalse(yield* fs.exists(path.join(directory, "t3code-v2")));
     yield* fs.makeDirectory(path.join(directory, "T3 Code (Dev Packaged)"));

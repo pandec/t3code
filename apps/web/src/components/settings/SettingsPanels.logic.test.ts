@@ -19,10 +19,13 @@ describe("archivedThreadMatchesSearch", () => {
     threadTitle: "Add archived thread search",
   };
 
-  it("matches case-insensitive terms across thread and project metadata", () => {
+  it("matches case- and accent-insensitive terms across thread and project metadata", () => {
     expect(archivedThreadMatchesSearch(candidate, "ARCHIVED t3")).toBe(true);
     expect(archivedThreadMatchesSearch(candidate, "example search")).toBe(true);
     expect(archivedThreadMatchesSearch(candidate, "grey 5.4")).toBe(true);
+    expect(archivedThreadMatchesSearch({ ...candidate, threadTitle: "Łódź" }, "lodz GRÉY")).toBe(
+      true,
+    );
   });
 
   it("requires every search term to match", () => {

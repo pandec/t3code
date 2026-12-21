@@ -57,31 +57,64 @@ export function reuseUnchanged<T>(previous: unknown, next: T): T {
   }
   if (Array.isArray(next)) {
     const before = previous as ReadonlyArray<unknown>;
-    let same = before.length === next.length;
-    const merged = next.map((item, index) => {
-      const reused = reuseUnchanged(before[index], item);
-      if (reused !== before[index]) same = false;
-      return reused;
-    });
-    return (same ? previous : merged) as T;
+    let merged: Array<unknown> | undefined;
+    const sameLength = before.length === next.length;
+    for (let index = 0; index < next.length; index += 1) {
+      const reused = reuseUnchanged(before[index], next[index]);
+      if (merged !== undefined) {
+        merged[index] = reused;
+      } else if (!sameLength || !Object.is(reused, before[index])) {
+        merged = next.slice();
+        for (let copy = 0; copy < index; copy += 1) {
+          merged[copy] = before[copy];
+        }
+        merged[index] = reused;
+      }
+    }
+    return (merged === undefined ? (sameLength ? previous : next) : merged) as T;
   }
   // Decoded settings carry Durations, which are fresh instances on every push.
   if (Equal.isEqual(next)) return (Equal.equals(previous, next) ? previous : next) as T;
-  if (Object.getPrototypeOf(next) !== Object.prototype) return next;
+  if (
+    Object.getPrototypeOf(previous) !== Object.prototype ||
+    Object.getPrototypeOf(next) !== Object.prototype
+  ) {
+    return next;
+  }
   const before = previous as Record<string, unknown>;
   const after = next as Record<string, unknown>;
-  const keys = Object.keys(after);
-  let same = keys.length === Object.keys(before).length;
-  // Own-property reads and Object.fromEntries: settings maps are keyed by
-  // arbitrary custom-model slugs, which can include "__proto__".
-  const entries = keys.map((key): [string, unknown] => {
-    const owned = Object.prototype.hasOwnProperty.call(before, key);
-    const previousValue = owned ? before[key] : undefined;
-    const reused = reuseUnchanged(previousValue, after[key]);
-    if (reused !== previousValue || !owned) same = false;
-    return [key, reused];
-  });
-  return (same ? previous : Object.fromEntries(entries)) as T;
+  let beforeCount = 0;
+  for (const key in before) {
+    if (Object.hasOwn(before, key)) beforeCount += 1;
+  }
+  let afterCount = 0;
+  let merged: Record<string, unknown> | undefined;
+  for (const key in after) {
+    if (!Object.hasOwn(after, key)) continue;
+    afterCount += 1;
+    const hasKey = Object.hasOwn(before, key);
+    const reused = hasKey ? reuseUnchanged(before[key], after[key]) : after[key];
+    if (merged !== undefined) {
+      merged[key] = reused;
+    } else if (!hasKey || !Object.is(reused, before[key])) {
+      // Spreading creates own data properties even for custom model slugs such as "__proto__".
+      merged = { ...after };
+      for (const priorKey in after) {
+        if (priorKey === key) break;
+        if (Object.hasOwn(after, priorKey)) merged[priorKey] = before[priorKey];
+      }
+      merged[key] = reused;
+    }
+  }
+  if (merged !== undefined) return merged as T;
+  if (afterCount !== beforeCount) {
+    const pruned: Record<string, unknown> = { ...after };
+    for (const key in after) {
+      if (Object.hasOwn(after, key)) pruned[key] = before[key];
+    }
+    return pruned as T;
+  }
+  return previous as T;
 }
 
 type ServerProviders = ServerConfig["providers"];
@@ -288,16 +321,25 @@ export function applyServerConfigProjection(
         });
       });
     case "usageLimitSourcesUpdated":
-      return Option.map(current, (projection) => ({
-        config: {
-          ...projection.config,
-          usageLimitSources: event.payload.sources.length > 0 ? event.payload.sources : undefined,
-        },
-        latestEvent: event,
-        source: "live",
-      }));
-    // Callers expand compact wire events first.
+      return Option.flatMap(current, (projection) => {
+        const previous = projection.config.usageLimitSources;
+        if (event.payload.sources.length === 0) {
+          // Omit rather than set undefined, so a reconnect snapshot still reuses this config.
+          if (!Object.hasOwn(projection.config, "usageLimitSources")) return current;
+          const { usageLimitSources: _previous, ...config } = projection.config;
+          return Option.some({ config, latestEvent: event, source: "live" });
+        }
+        const usageLimitSources = reuseUnchanged(previous, event.payload.sources);
+        if (usageLimitSources === previous) return current;
+        return Option.some({
+          config: { ...projection.config, usageLimitSources },
+          latestEvent: event,
+          source: "live",
+        });
+      });
+    // Callers expand compact and unchanged wire events first.
     case "compactSnapshot":
+    case "snapshotUnchanged":
     case "settingsPatched":
       return current;
     case "discoveryUpdated":

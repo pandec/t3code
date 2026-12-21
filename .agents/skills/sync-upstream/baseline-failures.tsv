@@ -11,5 +11,4 @@ apps/server/src/workflows/WorkflowRuntime.test.ts > *cannot find a helper*	macos
 apps/server/src/provider/Drivers/AntigravityRuntimeHealth.test.ts > *PATH*	host-env	2026-12-07	host	a real `agy` in ~/.local/bin
 apps/server/src/assets/AssetAccess.test.ts > *images in deeply nested folders	macos-private-var	2026-12-11	upstream	ENAMETOOLONG under /var/folders
 apps/server/src/peer/handoff/HandoffGit.test.ts > *Git LFS files the remote has as pointers*	host-env	2026-12-11	upstream	git exits 128; likely git-lfs setup
-apps/server/src/orchestration-v2/Adapters/ClaudeAgentSdkQueryRunner.test.ts > *stops a job the CLI detached before a poll saw it*	also-upstream	2026-12-11	upstream
 packages/provider-pi/src/server/driver.test.ts > PiDriver maintenance > does not offer `pi update --self` for a package-managed standalone release behind a wrapper	host-env	2026-12-13	host	times out when `mise` is on PATH

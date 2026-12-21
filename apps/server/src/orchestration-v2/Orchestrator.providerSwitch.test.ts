@@ -31,7 +31,8 @@ import {
   ClaudeBackgroundWorkBlocksQueryReplacementError,
   ClaudeProviderCapabilities,
 } from "./Adapters/ClaudeAdapter.ts";
-import { CodexProviderCapabilities, canReuseCodexContextUsage } from "./Adapters/CodexAdapter.ts";
+import { canReuseCodexContextUsage } from "./Adapters/CodexAdapter.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as EffectWorker from "./EffectWorker.ts";

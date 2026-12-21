@@ -68,6 +68,7 @@ import {
   isUnlistedModel,
   parseRateTable,
   type RateTable,
+  sameRateTable,
 } from "./usagePricing.ts";
 import { piLaunchSessionDir } from "@t3tools/provider-pi/server/usage";
 import {
@@ -221,6 +222,14 @@ function grokInstanceEnabled(
     configEnabled !== false &&
     (instance.enabled === true || configEnabled === true)
   );
+}
+
+function usageInstanceEnabled(
+  instance: Pick<ProviderInstanceConfig, "driver" | "enabled" | "config">,
+): boolean {
+  return instance.driver === "grok"
+    ? grokInstanceEnabled(instance)
+    : resolveProviderInstanceEnabled(instance);
 }
 
 function isLaterRead(a: CachedFile, b: CachedFile): boolean {
@@ -569,6 +578,8 @@ export const make = Effect.gen(function* () {
     ));
   let rates: RateTable = new Map();
   let ratesVersion = 0;
+  // Keys daily file rollups; unlike ratesVersion it skips refreshes that leave every price unchanged.
+  let rollupRatesVersion = 0;
   let persistedRatesVersion = 0;
   let ratesFileUpdatedSinceBoot = false;
   let ratesFetchedAtMs: number | null = null;
@@ -604,6 +615,7 @@ export const make = Effect.gen(function* () {
       Effect.map((saved) => {
         const parsed = parseRateTable(saved.document);
         if (parsed.size === 0) return;
+        if (!sameRateTable(rates, parsed)) rollupRatesVersion += 1;
         rates = parsed;
         ratesVersion += 1;
         persistedRatesVersion = ratesVersion;
@@ -626,6 +638,7 @@ export const make = Effect.gen(function* () {
       return;
     }
 
+    if (!sameRateTable(rates, fetched.parsed)) rollupRatesVersion += 1;
     rates = fetched.parsed;
     ratesVersion += 1;
     ratesFileUpdatedSinceBoot = true;
@@ -759,7 +772,7 @@ export const make = Effect.gen(function* () {
     return yield* Effect.forEach(
       entries.filter(
         ([, instance]) =>
-          resolveProviderInstanceEnabled(instance) &&
+          usageInstanceEnabled(instance) &&
           (access === "allowed"
             ? instance.usageAccess === "allowed"
             : instance.usageAccess === undefined),
@@ -846,7 +859,7 @@ export const make = Effect.gen(function* () {
         (instance) =>
           instance.driver === "grok" &&
           instance.usageAccess === "allowed" &&
-          grokInstanceEnabled(instance),
+          usageInstanceEnabled(instance),
       ),
       (instance) =>
         Effect.gen(function* () {
@@ -972,6 +985,7 @@ export const make = Effect.gen(function* () {
       const readDocument = (filePath: string) =>
         fileSystem.readFileString(filePath).pipe(
           Effect.flatMap((raw) => decodeScanCacheFile(raw)),
+          Effect.catchReason("PlatformError", "NotFound", () => Effect.undefined),
           Effect.catchCause(() => Effect.succeed(null)),
         );
       // Merge older builds' snapshots only when our own is absent. A matching delta supersedes
@@ -979,7 +993,12 @@ export const make = Effect.gen(function* () {
       let current = false;
       for (const filePath of [scanCachePath, ...legacyScanCachePaths]) {
         let document = yield* readDocument(filePath);
-        if (document === null) continue;
+        if (document === undefined) continue;
+        if (document === null) {
+          // A damaged current cache must not bring back obsolete pre-compression paths.
+          if (filePath === scanCachePath) break;
+          continue;
+        }
         current = filePath === scanCachePath;
         if (!current) cacheDirty = true;
         const snapshot = decodeSnapshot(document);
@@ -988,7 +1007,7 @@ export const make = Effect.gen(function* () {
         if (snapshot.id !== undefined) {
           if (current && complete) base = scanCacheBase(snapshot.id, decoded);
           const changes = yield* readDocument(`${filePath}.changes`);
-          if (changes !== null) {
+          if (changes != null) {
             const patch = decodeSnapshot(changes);
             if (patch.id === snapshot.id) {
               complete = complete && patch.complete;
@@ -1102,9 +1121,7 @@ export const make = Effect.gen(function* () {
         return [
           id,
           instance.driver,
-          instance.driver === "grok"
-            ? grokInstanceEnabled(instance)
-            : resolveProviderInstanceEnabled(instance),
+          usageInstanceEnabled(instance),
           instance.usageAccess ?? null,
           typeof instanceConfig?.["setupMode"] === "string" ? instanceConfig["setupMode"] : null,
           typeof instanceConfig?.["homePath"] === "string" ? instanceConfig["homePath"] : null,
@@ -1650,14 +1667,13 @@ export const make = Effect.gen(function* () {
     }
     // scanSummary aggregates the saved files, as it does for a deleted directory.
     if (fromMemory) return { ...identity, files: [], fromMemory: true } satisfies ScannedDir;
-    const listings = yield* Effect.forEach(presentRoots, ({ root }) =>
-      Effect.promise(() =>
-        listTranscriptFiles(root, windowStartMs, fileName === undefined ? undefined : { fileName }),
+    const { files, walked, failedPaths } = yield* Effect.promise(() =>
+      listTranscriptFiles(
+        presentRoots.map(({ root }) => root),
+        windowStartMs,
+        fileName === undefined ? undefined : { fileName },
       ),
     );
-    const files = listings.flatMap((listing) => listing.files);
-    const walked = listings.flatMap((listing) => listing.walked);
-    const failedPaths = listings.reduce((sum, listing) => sum + listing.failedPaths, 0);
     const read = yield* Effect.forEach(
       files,
       (file) =>
@@ -2071,9 +2087,25 @@ export const make = Effect.gen(function* () {
         resolved.dirs.every(
           (source) => (coveredSince.get(coverageKey(source)) ?? Infinity) <= windowStartMs,
         );
+      // With no enabled usage grant, no reader can return history, so a cold provisional answer
+      // skips the remote pricing fetch while still loading saved rates and their background refresh.
+      const hasAllowedUsageInstance = Object.values(settings.providerInstances).some(
+        (instance) => instance.usageAccess === "allowed" && usageInstanceEnabled(instance),
+      );
+      const skipsPricing = provisional && !fromMemory && !hasAllowedUsageInstance;
       const [, collected] = yield* Effect.all(
         [
-          fromMemory ? loadSavedRates : provisional ? ensureRates(false) : Effect.void,
+          fromMemory
+            ? loadSavedRates
+            : skipsPricing
+              ? loadSavedRates.pipe(
+                  Effect.andThen(
+                    Effect.suspend(() => (rates.size > 0 ? ensureRates(false) : Effect.void)),
+                  ),
+                )
+              : provisional
+                ? ensureRates(false)
+                : Effect.void,
           collectDirs(
             resolved,
             windowStartMs,
@@ -2092,9 +2124,10 @@ export const make = Effect.gen(function* () {
         scannedDirs: collected.scanned,
         effectiveScannedAtMs: collected.effectiveScannedAtMs,
         fromMemory,
+        skipsPricing,
       };
     });
-    const [{ scannedDirs, effectiveScannedAtMs, fromMemory }] = yield* Effect.all(
+    const [{ scannedDirs, effectiveScannedAtMs, fromMemory, skipsPricing }] = yield* Effect.all(
       [collect, provisional ? Effect.void : ensureRates(false)],
       { concurrency: 2 },
     );
@@ -2279,12 +2312,21 @@ export const make = Effect.gen(function* () {
     // Capture fileCacheVersion before refreshForUnlistedModels or resolveServiceTiers can yield
     // to concurrent scans that replace collected file snapshots.
     let scanFileCacheVersion = fileCacheVersion;
+    let pricingSkipped = skipsPricing;
+    if (
+      pricingSkipped &&
+      filesByDir.some((retained) => retained?.files.some((file) => file.records.length > 0))
+    ) {
+      yield* ensureRates(false);
+      pricingSkipped = false;
+    }
     // A saved answer prices with saved rates and the full scan after it refetches.
     if (!fromMemory) yield* refreshForUnlistedModels(rateModels);
 
     // Snapshot rates and pricing metadata together before resolveServiceTiers can yield to a concurrent refresh.
     const scanRates = rates;
     const scanRatesVersion = ratesVersion;
+    const scanRollupRatesVersion = rollupRatesVersion;
     const summaryPricing = pricing();
     const rateModelResolver = (provider: UsageProviderKind, model: string) =>
       providerRateModels.get(provider)?.(model);
@@ -2396,17 +2438,19 @@ export const make = Effect.gen(function* () {
     const rollupContextKey = isDaily
       ? encodeUsageRecordKey([
           input.timeZone,
-          scanRatesVersion,
+          scanRollupRatesVersion,
           settings.usagePriceOverrides,
           settings.usageModelAliases,
           input.modelFilter ?? null,
         ])
       : "";
     const rollupDayFormatter = isDaily ? makeUsageDayFormatter(input.timeZone) : undefined;
+    let rollupsBuilt = 0;
     const getOrBuildRollup = (entry: CachedFile): PreAggregatedFileRollup => {
       let byContext = fileRollupCache.get(entry);
       const existing = byContext?.get(rollupContextKey);
       if (existing !== undefined) return existing;
+      rollupsBuilt += 1;
       const rollup = preAggregateFileRecords(
         entry.records,
         {
@@ -2676,6 +2720,7 @@ export const make = Effect.gen(function* () {
 
     const isSettledSummary =
       !fromMemory &&
+      !pricingSkipped &&
       !staleFileSnapshot &&
       scanFileCacheVersion === fileCacheVersion &&
       pendingAccessRequests.length === 0 &&
@@ -2699,6 +2744,7 @@ export const make = Effect.gen(function* () {
       }
     }
 
+    yield* Effect.annotateCurrentSpan({ "usage.rollups_built": rollupsBuilt });
     return { summary, fromMemory };
   });
 

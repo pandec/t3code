@@ -29,7 +29,7 @@ import {
 } from "@t3tools/client-runtime/state/project-grouping";
 import { isRightPanelOpen, selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { buildSidebarProjectSnapshots } from "../sidebarProjectGrouping";
+import { buildSidebarProjectSnapshots, scopedNewThreadGroups } from "../sidebarProjectGrouping";
 import { readProjects, readThreadShell } from "../state/entities";
 import { defaultProjectFallbackReadyAtom } from "../state/projects";
 import { environmentPresentations } from "../state/presentation";
@@ -159,18 +159,18 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
         const scopeKeys = useUiStateStore.getState().sidebarProjectScopeKeys;
         const isProjectVisible = readSidebarProjectFilter();
         const { activeThread, activeDraftThread } = readThreadContext();
+        const visibleGroups = pickableProjectGroups(groups);
+        const hasEnvironmentFilter =
+          useUiStateStore.getState().sidebarV2EnvironmentScopeIds !== null;
         const scopedProjectRef = resolveScopedNewThreadProjectRef({
           shiftKey: false,
-          // The folder sidebar's header button always opens the picker.
-          scopedProjectGroups:
-            getClientSettings().boringSidebarEnabled || scopeKeys === null
-              ? []
-              : pickableProjectGroups(groups)
-                  .filter((group) => scopeKeys.includes(group.projectKey))
-                  .map((group) => ({
-                    ...group,
-                    memberProjectRefs: group.memberProjectRefs.filter(isProjectVisible),
-                  })),
+          scopedProjectGroups: scopedNewThreadGroups({
+            groups: visibleGroups,
+            hasEnvironmentFilter,
+            hasProjectScope: scopeKeys !== null,
+            boringSidebarEnabled: getClientSettings().boringSidebarEnabled,
+            isVisible: isProjectVisible,
+          }),
           viewed: activeThread ?? activeDraftThread,
         });
         if (scopedProjectRef) {
@@ -180,8 +180,8 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
         }
         if (
           !shouldCreateNewThreadInCurrentProject(
-            false,
-            groups.filter((group) => !group.archived).length,
+            hasEnvironmentFilter,
+            visibleGroups.length,
             groups.length,
           )
         ) {

@@ -216,6 +216,20 @@ it.effect(
         snoozedAt: now,
       });
       yield* createRun(snoozed);
+      const reopenedSnooze = {
+        settledOverride: "active" as const,
+        snoozedUntil: DateTime.add(now, { days: 1 }),
+        snoozedAt: now,
+      };
+      const reopened = yield* createThread("reopened-snoozed", reopenedSnooze);
+      yield* createRun(reopened);
+      const marked = yield* createThread("marked-snoozed", {
+        ...reopenedSnooze,
+        activeMarkedAt: now,
+      });
+      yield* createRun(marked);
+      const queuedSnooze = yield* createThread("queued-snoozed", reopenedSnooze);
+      yield* createRun(queuedSnooze, "queued");
       const woke = yield* createThread("woke", {
         snoozedUntil: DateTime.add(now, { days: 1 }),
         snoozedAt: DateTime.subtract(old, { days: 1 }),
@@ -291,6 +305,7 @@ it.effect(
         }
       }
       const candidates = yield* store.getSettlementCandidates();
+      assert.isFalse(candidates.some(({ id }) => id === marked || id === queuedSnooze));
       const shell = yield* store.getShellSnapshot({ location: "active" });
       const eligible = candidates.filter((thread) =>
         isAutoSettlementCandidate(thread, DateTime.toEpochMillis(now)),
@@ -301,6 +316,7 @@ it.effect(
           idle,
           completed,
           snoozed,
+          reopened,
           woke,
           background,
           persistent,
@@ -606,6 +622,53 @@ it.effect("sql: a finished subagent waits for its active parent to hold the resu
         yield* createRun(child, "completed");
         assert.deepEqual(yield* ids(), [parent]);
       }
+    }
+    assert.deepEqual(new Set(yield* ids()), new Set([parent, child]));
+  }).pipe(Effect.provide(layerSql)),
+);
+
+it.effect("sql: a native subagent that went idle after reporting back can settle", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const parent = yield* createThread("native-idle-parent");
+    const child = yield* createThread("native-idle-child", {
+      lineage: { parentThreadId: parent, relationshipToParent: "subagent", rootThreadId: parent },
+    });
+    const ids = () =>
+      store.getSettlementCandidates().pipe(Effect.map((rows) => rows.map((row) => row.id)));
+    const taskId = NodeId.make("node:native-idle-task");
+    for (const completedAt of [null, old]) {
+      yield* store.apply({
+        id: EventId.make(`event:settlement:native-idle-task:${completedAt === null}`),
+        type: "subagent.updated",
+        threadId: parent,
+        nodeId: taskId,
+        driver: ProviderDriverKind.make("antigravity"),
+        providerInstanceId,
+        occurredAt: now,
+        payload: {
+          id: taskId,
+          threadId: parent,
+          runId: null,
+          parentNodeId: NodeId.make("node:native-idle-parent"),
+          origin: "provider_native",
+          createdBy: "agent",
+          driver: ProviderDriverKind.make("antigravity"),
+          providerInstanceId,
+          providerThreadId: null,
+          childThreadId: child,
+          nativeTaskRef: null,
+          prompt: "Research the bug",
+          title: null,
+          model: null,
+          status: "idle",
+          result: "Found it.",
+          startedAt: old,
+          completedAt,
+          updatedAt: now,
+        },
+      });
+      if (completedAt === null) assert.deepEqual(yield* ids(), [parent]);
     }
     assert.deepEqual(new Set(yield* ids()), new Set([parent, child]));
   }).pipe(Effect.provide(layerSql)),

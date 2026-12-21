@@ -43,7 +43,7 @@ import * as SourceControlProviderRegistry from "../sourceControl/SourceControlPr
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
-import { CodexProviderCapabilities } from "./Adapters/CodexAdapter.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import {
   evaluateWorktreeSwitch,
   planWorktreeSwitchSchedule,

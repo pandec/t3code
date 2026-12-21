@@ -7,7 +7,7 @@
 - Upstream's task-folder sharer count (`threadsElsewhereInFolder`, "shared by N threads" at check and recheck) runs before the fork's `storageCleanupWorktreeInUse` check, which still keeps the checkout for sessions, pending archives, moves and worktree switches.
 - Upstream's inherited parent settlement (`worktreeSettlementChain`) passes through `withoutHeldAncestors` at check and recheck.
 - Upstream's merged/unchanged task-folder cleanup runs `unshippedReason` inside the fork `recheck`. Upstream task-folder removal (`TaskFolders.remove`) takes the same guard: lease, footprint reservation, and full rechecks after measurement, before each deletion. Checkout inspection stays read-only.
-- `withWorkspaceLease` is a non-reentrant permit that canonicalizes asynchronously (needs `FileSystem`/`Path`). Never nest it for one path (upstream's whole-startup and rollback leases replace fork inner leases), provide those services where upstream calls it (`withCheckoutLease`), and in tests make a holder signal acquisition and canonicalize through the service's file system.
+- Workspace leases are non-reentrant. Use the same upstream path resolution for reservations and ownership checks as for leases. A startup or rollback that already holds the lease must call the leased operation directly. For multiple checkouts, acquire all keys in canonical order.
 
 ## Thread moves
 

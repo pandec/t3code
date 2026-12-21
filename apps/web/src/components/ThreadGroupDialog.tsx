@@ -4,7 +4,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
-  createListedThreadGroupsCache,
+  threadGroupName,
   threadGroupEditTargets,
 } from "@t3tools/client-runtime/state/thread-groups";
 import { Atom } from "effect/reactivity";
@@ -93,19 +93,20 @@ export function ungrouped(threads: readonly Thread[]): GroupChange[] {
 export function joinableGroups(threads: readonly Thread[]): ThreadGroup[] | null {
   if (!threads.every((thread) => readEnvironmentThreadGroupsEnabled(thread.environmentId)))
     return null;
-  const groups = appAtomRegistry.get(listedThreadGroupsAtom);
-  return groups.filter((group) => threads.some((thread) => thread.group?.id !== group.id));
+  return appAtomRegistry
+    .get(environmentThreadShells.listedThreadGroupsAtom)
+    .filter((group) => threads.some((thread) => thread.group?.id !== group.id));
 }
 
 /**
  * Moves threads into or out of groups, each on its own environment. A thread that changed group
- * since the caller read it keeps its newer group.
+ * since the caller read it keeps its newer group. Returns the changes that failed.
  */
 export function useSetThreadGroups() {
   const gt = useGT();
   const m = useMessages();
   const setGroup = useOrchestrationCommand(threadEnvironment.setGroup, { reportFailure: false });
-  return async (changes: readonly GroupChange[]) => {
+  return async (changes: readonly GroupChange[]): Promise<readonly GroupChange[]> => {
     const results = await Promise.all(
       changes.map(({ thread, group }) =>
         setGroup({
@@ -124,21 +125,17 @@ export function useSetThreadGroups() {
           gt`Check the connection and try again.`,
       });
     }
+    return changes.filter((_, index) => results[index]?._tag === "Failure");
   };
 }
 
 const EMPTY_THREAD_GROUPS_ATOM = Atom.make<ReadonlyArray<ThreadGroup>>(Object.freeze([]));
 const ZERO_MEMBER_COUNT_ATOM = Atom.make(0);
 
-const readListedThreadGroups = createListedThreadGroupsCache();
-const listedThreadGroupsAtom = Atom.make((get) =>
-  readListedThreadGroups(get(environmentThreadShells.liveNavigationThreadShellsAtom)),
-);
-
 const visibleGroupMemberCountAtom = Atom.family((groupId: string) =>
   Atom.make(
     (get) =>
-      get(environmentThreadShells.liveNavigationThreadShellsAtom).filter(
+      get(environmentThreadShells.navigationThreadShellsAtom).filter(
         (thread) => thread.group?.id === groupId,
       ).length,
   ),
@@ -147,7 +144,9 @@ const visibleGroupMemberCountAtom = Atom.family((groupId: string) =>
 function ThreadGroupDialog({ request, close }: { request: Request; close: () => void }) {
   const gt = useGT();
   const groups = useAtomValue(
-    request.kind === "add" ? listedThreadGroupsAtom : EMPTY_THREAD_GROUPS_ATOM,
+    request.kind === "add"
+      ? environmentThreadShells.listedThreadGroupsAtom
+      : EMPTY_THREAD_GROUPS_ATOM,
   );
   const memberCount = useAtomValue(
     request.kind === "rename"
@@ -165,19 +164,25 @@ function ThreadGroupDialog({ request, close }: { request: Request; close: () => 
       : undefined,
   );
   const [busy, setBusy] = useState(false);
+  // After a partial failure, retry only the threads that did not move: the moved ones no longer
+  // match their snapshot group, so resending them would fail the server's membership check.
+  const [pendingThreads, setPendingThreads] = useState(
+    request.kind === "add" ? request.threads : [],
+  );
   const setGroups = useSetThreadGroups();
   const removing = request.kind === "dissolve";
+  const groupName = threadGroupName(name);
   // Match only offered groups so typing a name cannot silently reopen a settled group.
   const namedGroup =
     request.kind === "add"
-      ? groups.find((g) => g.name.toLowerCase() === name.trim().toLowerCase())
+      ? groups.find((g) => g.name.toLowerCase() === groupName?.toLowerCase())
       : undefined;
 
   const apply = async (target: ThreadGroup | null) => {
     // Rename and ungroup include members hidden by filters, even if they joined after opening.
     const targets =
       request.kind === "add"
-        ? request.threads
+        ? pendingThreads
         : threadGroupEditTargets(readThreadShells(), request.group.id);
     if (
       !targets.every((thread) =>
@@ -191,8 +196,13 @@ function ThreadGroupDialog({ request, close }: { request: Request; close: () => 
       return;
     }
     setBusy(true);
-    await setGroups(targets.map((thread) => ({ thread, group: target })));
-    close();
+    const failed = await setGroups(targets.map((thread) => ({ thread, group: target })));
+    if (failed.length === 0) {
+      close();
+      return;
+    }
+    setPendingThreads(failed.map((change) => change.thread));
+    setBusy(false);
   };
 
   const title =
@@ -200,11 +210,11 @@ function ThreadGroupDialog({ request, close }: { request: Request; close: () => 
   const submit = () => {
     if (busy) return;
     if (removing) return void apply(null);
-    if (!name.trim() || icon === null) return;
+    if (groupName === null || icon === null) return;
     void apply(
       request.kind === "rename"
-        ? { id: request.group.id, name: name.trim(), ...(icon ? { icon } : {}) }
-        : (namedGroup ?? { id: randomUUID(), name: name.trim() }),
+        ? { id: request.group.id, name: groupName, ...(icon ? { icon } : {}) }
+        : (namedGroup ?? { id: randomUUID(), name: groupName }),
     );
   };
   return (
@@ -268,7 +278,7 @@ function ThreadGroupDialog({ request, close }: { request: Request; close: () => 
                   .filter(
                     (g) =>
                       request.threads.some((t) => t.group?.id !== g.id) &&
-                      g.name.toLowerCase().includes(name.trim().toLowerCase()),
+                      g.name.toLowerCase().includes((groupName ?? "").toLowerCase()),
                   )
                   .map((g) => (
                     <button
@@ -294,7 +304,10 @@ function ThreadGroupDialog({ request, close }: { request: Request; close: () => 
             <Button type="button" variant="outline" disabled={busy} onClick={close}>
               <T>Cancel</T>
             </Button>
-            <Button type="submit" disabled={busy || (!removing && (!name.trim() || icon === null))}>
+            <Button
+              type="submit"
+              disabled={busy || (!removing && (groupName === null || icon === null))}
+            >
               {removing
                 ? title
                 : request.kind === "rename"

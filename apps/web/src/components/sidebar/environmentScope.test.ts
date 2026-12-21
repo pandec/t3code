@@ -74,14 +74,17 @@ describe("countSidebarEnvironmentThreads", () => {
   const visible = ProjectId.make("visible");
   const hidden = ProjectId.make("hidden");
   const beforeMs = Date.UTC(2026, 0, 1);
-  const shell = (id: string, input: { readonly older?: boolean; readonly archived?: boolean }) => {
+  const shell = (
+    id: string,
+    input: { readonly older?: boolean; readonly archived?: boolean; readonly subagent?: boolean },
+  ) => {
     const source = {
       id: ThreadId.make(id),
       projectId: visible,
       lineage: {
-        parentThreadId: null,
-        relationshipToParent: null,
-        rootThreadId: ThreadId.make(id),
+        parentThreadId: input.subagent ? ThreadId.make("open") : null,
+        relationshipToParent: input.subagent ? "subagent" : null,
+        rootThreadId: ThreadId.make(input.subagent ? "open" : id),
       },
       settledOverride: input.older === true ? "settled" : null,
       settledAt: input.older === true ? DateTime.makeUnsafe(beforeMs - 1) : null,
@@ -90,6 +93,7 @@ describe("countSidebarEnvironmentThreads", () => {
       environmentId,
       projectId: visible,
       archivedAt: input.archived === true ? "2026-02-01T00:00:00.000Z" : null,
+      lineage: source.lineage,
       source,
     } as unknown as EnvironmentThreadShell;
   };
@@ -115,6 +119,7 @@ describe("countSidebarEnvironmentThreads", () => {
         shell("open", {}),
         shell("paged", { older: true }),
         shell("gone", { archived: true }),
+        shell("child", { subagent: true }),
       ],
       olderSettled,
       isProjectVisible: (projectKey) => projectKey !== `${environmentId}:${hidden}`,

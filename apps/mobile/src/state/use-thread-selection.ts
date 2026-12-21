@@ -11,11 +11,12 @@ import {
 import { presentThreadShellFromProjection } from "@t3tools/client-runtime/state/thread-execution";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
 import { visibilityParentKey } from "@t3tools/client-runtime/state/threads";
-import * as Option from "effect/Option";
+import type { EnvironmentThreadStructure } from "@t3tools/client-runtime/state/models";
+import { Atom } from "effect/reactivity";
 
 import { scopedThreadKey } from "../lib/scopedEntities";
 import { useProject, useQuietThreadShell } from "./entities";
-import { environmentThreadShells, useEnvironmentThread } from "./threads";
+import { environmentThreadShells, environmentThreadDetails } from "./threads";
 import {
   resolvePendingThreadCreation,
   pendingThreadCreationOutcomesAtom,
@@ -37,6 +38,10 @@ function firstRouteParam(value: string | string[] | undefined): string | null {
   const first = Array.isArray(value) ? value[0] : value;
   return first === undefined || first.trim().length === 0 ? null : first;
 }
+
+const EMPTY_QUIET_THREAD_ATOM = Atom.make<EnvironmentThreadStructure | null>(null).pipe(
+  Atom.withLabel("mobile-thread-selection-quiet:empty"),
+);
 
 function useResolvedThreadSelection(params: ThreadSelectionRouteParams | undefined) {
   const resolve = useMessages();
@@ -82,11 +87,12 @@ function useResolvedThreadSelection(params: ThreadSelectionRouteParams | undefin
   const [previousCreation, setPreviousCreation] = useState<PendingThreadCreation | null>(null);
   const needsDetail =
     selectedThreadShell === null || pendingCreation !== null || previousCreation !== null;
-  const selectedThreadDetailState = useEnvironmentThread(
-    needsDetail ? (selectedThreadDetailRef?.environmentId ?? null) : null,
-    needsDetail ? (selectedThreadDetailRef?.threadId ?? null) : null,
-  );
-  const selectedThreadDetail = Option.getOrNull(selectedThreadDetailState.data);
+  const selectedThreadDetail =
+    useAtomValue(
+      needsDetail && selectedThreadDetailRef !== null
+        ? environmentThreadDetails.quietThreadAtom(selectedThreadDetailRef)
+        : EMPTY_QUIET_THREAD_ATOM,
+    )?.projection ?? null;
   const resolvedThread =
     selectedThreadShell ??
     (selectedThreadRef !== null && selectedThreadDetail !== null

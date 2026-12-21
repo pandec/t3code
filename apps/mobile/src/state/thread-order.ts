@@ -84,8 +84,6 @@ export function beginPendingThreadOrder(pending: PendingThreadOrder, scope?: Thr
       section: current.section,
       now: new Date(nowMs).toISOString(),
       queuedThreadKeys: appAtomRegistry.get(queuedThreadKeysAtom),
-      settlementEnvironmentIds: new Set(configs.keys()),
-      snoozeEnvironmentIds: new Set(configs.keys()),
     });
     const next = reconcilePendingThreadOrder(
       current,

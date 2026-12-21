@@ -132,6 +132,7 @@ const makeCache = Effect.fn("TestThreadPrewarm.makeCache")(function* (options: {
         : Ref.get(stored).pipe(Effect.map((map) => Option.fromNullishOr(map.get(threadId)))),
     saveThread: (_environmentId, snapshot) =>
       Ref.update(stored, (map) => new Map(map).set(snapshot.projection.thread.id, snapshot)),
+    saveThreadIfNewer: () => Effect.succeed(false),
     removeThread: () => Effect.void,
     loadServerConfig: () => Effect.succeedNone,
     saveServerConfig: () => Effect.void,

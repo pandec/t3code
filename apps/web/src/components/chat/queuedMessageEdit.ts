@@ -13,6 +13,7 @@ import * as Equal from "effect/Equal";
 import {
   composerDraftHasUserContent,
   composerFileDedupKey,
+  composerTargetKey,
   useComposerDraftStore,
   type ComposerFileAttachment,
   type ComposerImageAttachment,
@@ -22,6 +23,7 @@ import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import { getMessages, msg } from "gt-react";
 import { randomUUID } from "~/lib/utils";
 import { applyMessageContextRestore, planMessageContextRestore } from "./messageContextRestore";
+import { movePendingKeys } from "./pendingKeys";
 import { discardComposerDraftContent } from "../../lib/discardComposerDraft";
 import {
   attachmentContextRecord,
@@ -115,7 +117,7 @@ export function recoverQueuedMessageEdit(input: {
     readonly threadId: ThreadId;
     readonly environmentId: EnvironmentId;
   };
-}): { readonly outcome: "kept" | "clean"; readonly skippedAttachmentCount: number } {
+}): { readonly outcome: "kept" | "keys" | "clean"; readonly skippedAttachmentCount: number } {
   const store = useComposerDraftStore.getState();
   const edit = store.getComposerDraft(input.editTarget);
   const editModelSelection = edit?.activeProvider
@@ -138,9 +140,14 @@ export function recoverQueuedMessageEdit(input: {
   // An edit emptied to nothing has nothing to append, so it leaves like an unchanged one.
   const hasContent =
     composerDraftHasUserContent(edit) || (input.original?.savedAttachmentLocalIds.size ?? 0) > 0;
+  // Keys can join an occupied draft without copying the original queued message back into it.
+  const movedKeys = movePendingKeys(
+    composerTargetKey(input.editTarget),
+    composerTargetKey(input.threadTarget),
+  );
   if (edit === null || !dirty || !hasContent) {
     discardQueuedEditDraft(input.editTarget);
-    return { outcome: "clean", skippedAttachmentCount: 0 };
+    return { outcome: movedKeys ? "keys" : "clean", skippedAttachmentCount: 0 };
   }
   const destination = store.getComposerDraft(input.threadTarget);
   const restoredContext =

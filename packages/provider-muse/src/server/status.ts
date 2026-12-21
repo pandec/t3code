@@ -1,8 +1,8 @@
-import { resolveProviderProbeTimeoutMs } from "@t3tools/provider-core/server/snapshotProbe";
 import { withUsageAccess } from "@t3tools/provider-core/server/usageLimits";
 import { ServerProviderModel } from "@t3tools/contracts";
 import { MuseSettings } from "../settings.ts";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Clock from "effect/Clock";
@@ -17,6 +17,7 @@ import { isMuseUsageIdle, museUsageOutputToLimits } from "./usageLimits.ts";
 import {
   discoverMuseModels,
   museModelCapabilities,
+  resolveMuseProbeTimeoutMs,
   resolveMuseStartupTimeoutMs,
 } from "./modelCatalog.ts";
 import {
@@ -74,6 +75,7 @@ export const checkMuseProviderStatus = Effect.fn("checkMuseProviderStatus")(func
   usageAccess: Effect.Effect<boolean> = Effect.succeed(false),
 ) {
   if (!settings.enabled) return yield* makePendingMuseProvider(settings);
+  const platform = yield* HostProcess.Platform;
   const checkedAt = DateTime.formatIso(yield* DateTime.now);
   const museEnvironment = providerProbeEnvironment(environment ?? makeMuseEnvironment());
   const snapshot = (probe: ProviderProbeResult, models: ReadonlyArray<ServerProviderModel> = []) =>
@@ -103,9 +105,7 @@ export const checkMuseProviderStatus = Effect.fn("checkMuseProviderStatus")(func
     );
   });
   const versionResult = yield* runMuse(["--version"]).pipe(
-    Effect.timeoutOption(
-      resolveProviderProbeTimeoutMs("muse", DEFAULT_TIMEOUT_MS, museEnvironment),
-    ),
+    Effect.timeoutOption(resolveMuseProbeTimeoutMs(DEFAULT_TIMEOUT_MS, platform, museEnvironment)),
     Effect.result,
   );
 
@@ -179,7 +179,7 @@ export const checkMuseProviderStatus = Effect.fn("checkMuseProviderStatus")(func
       discoverMuseModels(settings, museEnvironment, cwd, createHost).pipe(
         Effect.scoped,
         // Startup shares the override, so the catalog keeps its 4 seconds on top of it.
-        Effect.timeoutOption(resolveMuseStartupTimeoutMs(museEnvironment) + 4_000),
+        Effect.timeoutOption(resolveMuseStartupTimeoutMs(platform, museEnvironment) + 4_000),
         Effect.result,
       ),
       // `muse usage` and the poke read the Muse sign-in, so both wait for usage access.

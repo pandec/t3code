@@ -11,7 +11,8 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { Menu } from "../../components/ui/Menu";
 import { ProjectFavicon } from "../../components/ProjectFavicon";
 import { scopedProjectKey, scopedThreadKey } from "../../lib/scopedEntities";
-import { relativeTime } from "../../lib/time";
+import { formatCompactRelativeTime } from "@t3tools/client-runtime/relative-time";
+import { useMessages } from "gt-react-native";
 
 const ARCHIVED_MENU_ACTIONS: MenuAction[] = [
   { id: "unarchive", title: "Unarchive", image: "arrow.uturn.backward" },
@@ -37,6 +38,7 @@ const RecentArchivedThreadRow = memo(function RecentArchivedThreadRow(props: {
   readonly onUnarchive: (thread: EnvironmentThreadShell) => void;
   readonly pane?: "screen" | "sidebar";
 }) {
+  const m = useMessages();
   const handleMenuAction = useCallback(
     ({ nativeEvent }: { readonly nativeEvent: { readonly event: string } }) => {
       if (nativeEvent.event === "unarchive") props.onUnarchive(props.thread);
@@ -109,8 +111,9 @@ const RecentArchivedThreadRow = memo(function RecentArchivedThreadRow(props: {
           >
             {props.isPending
               ? "Pending"
-              : relativeTime(
+              : formatCompactRelativeTime(
                   props.thread.archivedAt ?? props.thread.updatedAt ?? props.thread.createdAt,
+                  m,
                 )}
           </Text>
           <Pressable

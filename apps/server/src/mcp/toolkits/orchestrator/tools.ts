@@ -285,7 +285,7 @@ const CreateThreadsTool = Tool.make("create_threads", {
 
 const ThreadListTool = Tool.make("t3_thread_list", {
   description:
-    "List threads newest first, in one project or with `allProjects`. Filter by exact `worktreePath`. Page with `cursor`. An until-done snooze wakes when its run finishes; a timed snooze wakes early only on a request or failure.",
+    "Newest first by project or `allProjects`. Filter by exact `worktreePath`. Page with `cursor`. `clientRequestId` finds your active launch (a miss may be in flight). Use `archived` for archives. Until-done wakes when the run ends. Timed snoozes wake early only on request or failure.",
   parameters: OrchestratorMcpThreadListInput,
   success: OrchestratorMcpThreadListResult,
   failure: OrchestratorMcpFailure,

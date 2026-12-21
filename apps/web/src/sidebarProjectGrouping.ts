@@ -93,11 +93,30 @@ export function getSidebarProjectSettingsKey(
   );
 }
 
+// Browser history, thread menus and pull-request actions can all ask for the same
+// grouping. Keep only the latest settings per immutable project snapshot.
+const projectKeyMaps = new WeakMap<
+  ReadonlyArray<Project>,
+  ProjectGroupingSettings & {
+    readonly primaryEnvironmentId: EnvironmentId | null;
+    readonly mapping: ReadonlyMap<string, string>;
+  }
+>();
+
 export function buildPhysicalToLogicalProjectKeyMap(input: {
   projects: ReadonlyArray<Project>;
   settings: ProjectGroupingSettings;
   primaryEnvironmentId: EnvironmentId | null;
-}): Map<string, string> {
+}): ReadonlyMap<string, string> {
+  const cached = projectKeyMaps.get(input.projects);
+  if (
+    cached &&
+    cached.primaryEnvironmentId === input.primaryEnvironmentId &&
+    cached.sidebarProjectGroupingMode === input.settings.sidebarProjectGroupingMode &&
+    cached.sidebarProjectGroupingOverrides === input.settings.sidebarProjectGroupingOverrides
+  ) {
+    return cached.mapping;
+  }
   const mapping = new Map<string, string>();
   const groups = buildProjectGroups({
     projects: input.projects,
@@ -109,6 +128,12 @@ export function buildPhysicalToLogicalProjectKeyMap(input: {
       mapping.set(member.physicalProjectKey, group.key);
     }
   }
+  projectKeyMaps.set(input.projects, {
+    sidebarProjectGroupingMode: input.settings.sidebarProjectGroupingMode,
+    sidebarProjectGroupingOverrides: input.settings.sidebarProjectGroupingOverrides,
+    primaryEnvironmentId: input.primaryEnvironmentId,
+    mapping,
+  });
   return mapping;
 }
 
@@ -187,13 +212,52 @@ export function buildSidebarProjectSnapshots(
   });
 }
 
+function pickableMembers(
+  group: SidebarProjectSnapshot,
+  isVisible?: (ref: ScopedProjectRef) => boolean,
+) {
+  return group.memberProjects.filter(
+    (project) =>
+      isPickableProjectMember(project) &&
+      (!isVisible || isVisible({ environmentId: project.environmentId, projectId: project.id })),
+  );
+}
+
+/** Resolve the new-thread shortcut and header against the same visible checkouts. */
+export function scopedNewThreadGroups(input: {
+  readonly groups: readonly SidebarProjectSnapshot[];
+  readonly hasEnvironmentFilter: boolean;
+  readonly hasProjectScope: boolean;
+  readonly boringSidebarEnabled: boolean;
+  readonly isVisible: (ref: ScopedProjectRef) => boolean;
+}) {
+  if (!input.hasEnvironmentFilter && (input.boringSidebarEnabled || !input.hasProjectScope))
+    return [];
+  return input.groups.flatMap((group) => {
+    const members = pickableMembers(group, input.isVisible);
+    const representative = selectGroupDefaultProject(members);
+    if (!representative) return [];
+    return [
+      {
+        id: representative.id,
+        environmentId: representative.environmentId,
+        memberProjectRefs: members.map((project) => ({
+          environmentId: project.environmentId,
+          projectId: project.id,
+        })),
+      },
+    ];
+  });
+}
+
 export function buildSidebarProjectPickerEntries(input: {
   groups: ReadonlyArray<SidebarProjectSnapshot>;
   preferredProjectRef: ScopedProjectRef | null;
+  isVisible?: (ref: ScopedProjectRef) => boolean;
 }) {
   const preferredProjectRef = input.preferredProjectRef;
   const entries = input.groups.flatMap((group): SidebarProjectPickerEntry[] => {
-    const members = group.memberProjects.filter(isPickableProjectMember);
+    const members = pickableMembers(group, input.isVisible);
     const isPreferred = preferredProjectRef
       ? group.memberProjectRefs.some(
           (projectRef) =>
@@ -216,7 +280,7 @@ export function buildSidebarProjectPickerEntries(input: {
       members.find(
         (project) => project.environmentId === group.environmentId && project.id === group.id,
       ) ??
-      members[0];
+      selectGroupDefaultProject(members);
     if (!targetProject) return [];
 
     return [{ group, targetProject, isPreferred }];
