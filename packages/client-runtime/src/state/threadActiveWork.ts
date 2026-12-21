@@ -6,31 +6,18 @@ import { effectiveSnoozed } from "./threadSettled.ts";
 
 /**
  * Fork: the thread list's work filters, shared by the web sidebar and the mobile thread list.
- * "active" (bolt) shows active work and marked threads; "running" (flame) shows agent activity only.
+ * "running" (flame) includes agents waiting on the user. "active" (bolt) also admits marks and guest requests.
  */
 export type ThreadWorkFilter = "active" | "running";
 
-const ACTIVE_WORK_STATUSES: ReadonlySet<string> = new Set([
-  "working",
-  "monitoring",
-  "waiting",
-  "approval",
-  "action",
-  "input",
-  "request",
-]);
+const AGENT_WORK_STATUSES = ["working", "monitoring", "waiting", "approval", "action", "input"];
 
-const RUNNING_STATUSES: ReadonlySet<string> = new Set([
-  "working",
-  "preparing",
-  "monitoring",
-  "waiting",
-]);
+const ACTIVE_WORK_STATUSES: ReadonlySet<string> = new Set([...AGENT_WORK_STATUSES, "request"]);
+const RUNNING_STATUSES: ReadonlySet<string> = new Set([...AGENT_WORK_STATUSES, "preparing"]);
 
 /** A client's list status for a thread; "ready" is the resting state. */
 type ResolveStatus<T> = (thread: T) => string;
 
-/** Active: marked threads plus threads that run or need the user. Running: agent activity only. */
 function isWorkThread<T extends Pick<EnvironmentThreadShell, "activeMarkedAt">>(
   thread: T,
   filter: ThreadWorkFilter,

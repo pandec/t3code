@@ -1796,7 +1796,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRevealSta
     false,
     Schema.Boolean,
   );
-  // Fork: the flame filter shows only running threads; it and the bolt exclude each other.
+  // Fork: the flame and bolt filters exclude each other.
   const [runningFilter, setRunningFilter] = useLocalStorage(
     RUNNING_FILTER_KEY,
     false,

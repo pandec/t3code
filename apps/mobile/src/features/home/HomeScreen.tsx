@@ -1194,7 +1194,7 @@ export function HomeScreen(props: HomeScreenProps) {
         title={workFilter === "running" ? "No running threads" : "No active threads"}
         detail={
           workFilter === "running"
-            ? "Threads that are working, monitoring, or waiting on subagents appear here."
+            ? gt`Threads appear here when an agent is running or waiting for your input, action, or approval.`
             : "Threads that are working or need you, and threads you mark as active, appear here."
         }
         actionLabel="Show all threads"

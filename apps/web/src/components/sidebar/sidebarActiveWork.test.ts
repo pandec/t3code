@@ -45,9 +45,11 @@ describe("active work filter session", () => {
     { change: { runtime: { ...runtime, status: "failed" as const } }, admitted: false },
   ])("admits unmarked threads that run or need the user: %o", ({ change, admitted }) => {
     const candidate = { ...finished, ...change };
-    expect(nextActiveWorkThreadKeys([], "active", [candidate], now, liveEnvironmentIds)).toEqual(
-      admitted ? [key(candidate)] : [],
-    );
+    for (const filter of ["active", "running"] as const) {
+      expect(nextActiveWorkThreadKeys([], filter, [candidate], now, liveEnvironmentIds)).toEqual(
+        admitted ? [key(candidate)] : [],
+      );
+    }
   });
 
   it("retains activity, admits later activity, and resets on disable", () => {
@@ -136,7 +138,7 @@ describe("active work filter session", () => {
     expect(nextActiveWorkThreadKeys([], "active", [done], now, liveEnvironmentIds)).toEqual([]);
   });
 
-  it("running admits agent activity only, not marks or threads that need the user", () => {
+  it("running includes agent requests but excludes marks and guest messages", () => {
     const named = (id: string, change: object) => ({
       ...finished,
       id: ThreadId.make(id),
@@ -145,15 +147,16 @@ describe("active work filter session", () => {
     const running = named("running", { runtime });
     const waiting = named("waiting", { runtime, blockedOnThreadWait: true });
     const asking = named("asking", { runtime, hasPendingUserInput: true });
+    const guest = named("guest", { pendingGuestMessageCount: 1 });
     expect(
       nextActiveWorkThreadKeys(
         [],
         "running",
-        [thread, running, waiting, asking],
+        [thread, running, waiting, asking, guest],
         now,
         liveEnvironmentIds,
       ),
-    ).toEqual([key(running), key(waiting)]);
+    ).toEqual([key(running), key(waiting), key(asking)]);
     const runningOptions = { ...options, filter: "running" as const };
     expect(matchesSidebarActiveWorkFilter(thread, runningOptions)).toBe(false);
     expect(
