@@ -40,6 +40,7 @@ import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpSessionRegistryTestkit from "../mcp/McpSessionRegistry.testkit.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
+import { makeThread } from "../../testkit/PersistenceFixtures.ts";
 import { layerNoTaskFolders } from "../../testkit/ProviderTurnStartFixtures.ts";
 import { ArchiveToolkitHandlersLive } from "../mcp/toolkits/archive/handlers.ts";
 import { ArchiveToolkit } from "../mcp/toolkits/archive/tools.ts";
@@ -320,15 +321,15 @@ describe("evaluateDeferredArchive checkpoint outcome", () => {
 
 describe("isThreadPayloadEvent", () => {
   // Schedulers read a pending request from the payload; a partial event must not clear it.
-  it("excludes the partial pull request link event", () => {
-    const event = (type: string) =>
-      ({
-        type,
-        threadId: ThreadId.make("thread"),
-        payload: {},
-      }) as unknown as OrchestrationV2DomainEvent;
-    assert.isTrue(isThreadPayloadEvent(event("thread.archived")));
-    assert.isFalse(isThreadPayloadEvent(event("thread.pull-request-link-updated")));
+  it("excludes partial visits and pull request link updates", () => {
+    const threadId = ThreadId.make("thread");
+    const now = at("2026-10-01T00:00:00.000Z");
+    const thread = makeThread(threadId, now, { archivedAt: now });
+    const event = (type: OrchestrationV2DomainEvent["type"], payload: object) =>
+      ({ type, threadId, payload }) as OrchestrationV2DomainEvent;
+    assert.isTrue(isThreadPayloadEvent(event("thread.archived", thread)));
+    assert.isFalse(isThreadPayloadEvent(event("thread.visit-recorded", { lastVisitedAt: now })));
+    assert.isFalse(isThreadPayloadEvent(event("thread.pull-request-link-updated", {})));
   });
 });
 
