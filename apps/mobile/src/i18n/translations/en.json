@@ -11840,6 +11840,7 @@
       ]
     }
   ],
+  "67b14c9dd8e6df59": "Threads appear here when an agent is running or waiting for your input, action, or approval.",
   "da26d922c7e1895b": ["Force stop ", ["name"]],
   "c4664e872a13bbbb": "Filter threads by environment",
   "52df2c66071357de": "Filter threads by project",

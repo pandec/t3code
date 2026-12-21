@@ -234,7 +234,7 @@ export interface Preferences {
   readonly activeWorkFilter?: boolean;
   /** Threads the Active work filter keeps after their work stops, until it is turned off. */
   readonly activeWorkThreadKeys?: readonly string[];
-  /** Fork: the flame filter, which shows only running threads; it and the bolt exclude each other. */
+  /** Fork: the flame and bolt filters exclude each other. */
   readonly runningFilter?: boolean;
   /** Threads the running filter keeps after they stop, until it is turned off. */
   readonly runningThreadKeys?: readonly string[];
