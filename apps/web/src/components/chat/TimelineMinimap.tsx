@@ -177,8 +177,8 @@ export const TimelineMinimap = memo(function TimelineMinimap({
       className={cn(
         "pointer-events-none absolute bottom-0 h-[calc(100cqh+var(--chat-header-height,0px))]",
         side === "left"
-          ? "left-[calc(50%-50cqw+(var(--chat-lane-inset-end,0px)-var(--chat-lane-inset-start,0px))/2)]"
-          : "right-[calc(50%-50cqw+(var(--chat-lane-inset-start,0px)-var(--chat-lane-inset-end,0px))/2)]",
+          ? "left-[calc(50%-var(--chat-viewport-width)/2+(var(--chat-lane-inset-end,0px)-var(--chat-lane-inset-start,0px))/2)]"
+          : "right-[calc(50%-var(--chat-viewport-width)/2+(var(--chat-lane-inset-start,0px)-var(--chat-lane-inset-end,0px))/2)]",
         hasPersistentGutter
           ? "opacity-100"
           : "hidden opacity-0 transition-opacity duration-150 hover:opacity-100 focus-within:opacity-100 [@media(pointer:fine)]:block",
@@ -380,7 +380,7 @@ export const TimelineMinimap = memo(function TimelineMinimap({
                   transform: `translateY(${activeTooltipTranslate})`,
                 }}
               >
-                <span className="dropdown-glass block rounded-xl p-3 text-left text-popover-foreground shadow-xl shadow-black/25">
+                <span className="block rounded-xl border bg-popover p-3 text-left text-popover-foreground shadow-xl shadow-black/25">
                   <span className="mb-1 block text-muted-foreground text-xs leading-4">
                     {activeItem.fromAgent ? "From an agent · " : null}
                     {formatDayAwareTimestamp(

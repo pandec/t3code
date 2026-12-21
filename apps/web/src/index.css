@@ -2578,6 +2578,18 @@ code {
   overflow-wrap: break-word;
 }
 
+/* Resolve the minimap's width reference before the padded scroller becomes
+   the query container for wide tables. */
+@property --chat-viewport-width {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
+.messages-timeline-scroll {
+  --chat-viewport-width: 100cqw;
+}
+
 /* Fork: each timeline row frame records the timeline's width (the scroll
    container is an @container); registering the property resolves that `cqi`
    where it is set instead of inside nested containers. */
