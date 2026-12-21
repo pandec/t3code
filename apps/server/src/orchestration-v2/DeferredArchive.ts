@@ -498,8 +498,8 @@ type ThreadPayloadEvent = Extract<
 export function isThreadPayloadEvent(
   event: OrchestrationV2DomainEvent,
 ): event is ThreadPayloadEvent {
-  // `thread.pull-request-link-updated` carries only the changed link, not the thread.
-  return event.type.startsWith("thread.") && event.type !== "thread.pull-request-link-updated";
+  // Only full thread snapshots carry lineage. Visits and link updates carry partial state.
+  return event.type.startsWith("thread.") && "lineage" in event.payload;
 }
 
 /** The thread as of the last thread event already decided in this command, else `fallback`. */
