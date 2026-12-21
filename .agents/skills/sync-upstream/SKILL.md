@@ -64,14 +64,14 @@ One agent owns the merge state through the push: only the owner runs Git command
 
 ## 5. Validate and publish
 
-1. Re-read the merged `AGENTS.md`, then run `vp install --frozen-lockfile`, `vp run check` (format, lint and type errors in one pass), and focused tests for conflict resolutions and risky overlap. Run focused tests from inside the package (`(cd apps/web && vp test run <files>)`) so package-local plugins resolve and nested worktrees are not discovered.
+1. Re-read the merged `AGENTS.md`, then run `vp install --frozen-lockfile`, `vp run check` (format, lint and type errors in one pass), `vp run knip:check`, and focused tests for conflict resolutions and risky overlap. Knip must pass before committing the merge. Follow the [ledger](LEDGER.md#running-checks) for individual exceptions. Run focused tests from inside the package (`(cd apps/web && vp test run <files>)`) so package-local plugins resolve and nested worktrees are not discovered.
 2. Audit the complete staged merge, including cleanly merged overlap, for integration defects. Fix confirmed defects and rerun the checks they touch; report anything that needs a product or architecture choice. Wait for the audit to finish before the full suite.
 3. Run the full suite once with `node scripts/sync-test.ts`. Every new failure is either fixed or proven pre-existing with `--compare <old dev tip>`; add proven ones to `baseline-failures.tsv` and delete the rows the runner lists as now passing. Run every conditional gate the preflight listed.
 4. Skip browser, simulator, device, and installed-app verification unless the user asks; this workflow is the authorized exception to `AGENTS.md`'s integrated-verification guidance.
 5. If the preflight listed the MCP tool audit, confirm the fork's MCP tools still behave as their tests expect and are not superseded by upstream. Align them where needed; report upstream equivalents as trim candidates rather than removing them mid-sync.
 6. Update `LEDGER.md` and `ledger/*.md` under the ledger's entry rules.
 7. Run `vp staged`, the same fmt and lint the pre-commit hook runs, then commit the merge once every applicable gate passes. Run `node scripts/sync-upstream.ts verify`: two parents, no merge in progress, clean tree, stash list unchanged. Judge the result from Git state, not hook output.
-8. Fetch `origin`. If `origin/dev` moved, merge it with `--no-ff --no-commit` under the same conflict rules, rerun the gates the new delta invalidates (source changes need at least `vp run check` and the full suite), commit, and repeat until `origin/dev` is an ancestor of `dev`. This loop never widens the target. Then push `dev:dev`.
+8. Fetch `origin`. If `origin/dev` moved, merge it with `--no-ff --no-commit` under the same conflict rules, rerun the gates the new delta invalidates (source changes need at least `vp run check`, `vp run knip:check`, and the full suite), commit, and repeat until `origin/dev` is an ancestor of `dev`. This loop never widens the target. Then push `dev:dev`.
 9. Run `node scripts/sync-upstream.ts verify --pushed`: `dev` equals `origin/dev`, `main` equals `origin/main` at the target, the tree is clean, and per-phase durations print.
 
 ## Report

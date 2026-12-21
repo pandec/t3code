@@ -1,13 +1,4 @@
-import {
-  USAGE_CONTRACT_VERSION,
-  type EnvironmentId,
-  type UsageAccessRequest,
-  type UsageBucket,
-  type UsageProviderKind,
-  type UsageSummary,
-} from "@t3tools/contracts";
-import { withoutUsageProviders } from "./usage.ts";
-import { mergeUsage, type EnvironmentUsage, type MergedUsage } from "@t3tools/shared/usageMerge";
+import type { EnvironmentId, UsageAccessRequest, UsageSummary } from "@t3tools/contracts";
 
 /** One environment's answer for a usage window, as a usage page lists it. */
 export interface EnvironmentUsageStatus {
@@ -21,47 +12,4 @@ export interface EnvironmentUsageStatus {
   readonly isConnected: boolean;
   readonly error: string | null;
   readonly summary: UsageSummary | null;
-}
-
-/** Adds up the environments that answered; `keepBucket` narrows each answer first. */
-export function mergeAnsweredUsage(
-  environments: readonly EnvironmentUsageStatus[],
-  keepBucket?: (bucket: UsageBucket) => boolean,
-): MergedUsage {
-  const answered: EnvironmentUsage[] = environments.flatMap(({ environmentId, label, summary }) =>
-    summary === null
-      ? []
-      : [
-          {
-            environmentId,
-            label,
-            summary:
-              keepBucket === undefined
-                ? summary
-                : { ...summary, buckets: summary.buckets.filter(keepBucket) },
-          },
-        ],
-  );
-  return mergeUsage(answered, USAGE_CONTRACT_VERSION);
-}
-
-const NO_HIDDEN_PROVIDERS: ReadonlySet<UsageProviderKind> = new Set();
-
-/** The selected environments (all for `null`) and their merged usage without hidden providers. */
-export function selectEnvironmentUsage(
-  environments: readonly EnvironmentUsageStatus[],
-  selectedEnvironmentIds: ReadonlySet<EnvironmentId> | null,
-  hiddenProviders: ReadonlySet<UsageProviderKind> = NO_HIDDEN_PROVIDERS,
-) {
-  const selectedEnvironments =
-    selectedEnvironmentIds === null
-      ? environments
-      : environments.filter((environment) => selectedEnvironmentIds.has(environment.environmentId));
-  return {
-    environments,
-    selectedEnvironmentIds,
-    hiddenProviders,
-    selectedEnvironments,
-    merged: mergeAnsweredUsage(withoutUsageProviders(selectedEnvironments, hiddenProviders)),
-  };
 }
