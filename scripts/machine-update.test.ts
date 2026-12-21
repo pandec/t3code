@@ -149,8 +149,8 @@ it("builds one unified unchecked selector with independent local rows and macOS 
   assert.deepStrictEqual(
     macChoices.map(({ kind, label }) => [kind, label]),
     [
-      ["remote-desktop", "grey-mac desktop (remote)"],
-      ["remote-desktop", "ubuntu-dell desktop (remote)"],
+      ["remote", "grey-mac desktop (remote)"],
+      ["remote", "ubuntu-dell desktop (remote)"],
       ["local-desktop", "space-mac desktop (local)"],
       ["local-ios", "space-mac iPhone (local)"],
       ["local-ios", "space-mac iPad (local)"],
@@ -158,7 +158,7 @@ it("builds one unified unchecked selector with independent local rows and macOS 
   );
   assert.deepStrictEqual(
     buildSelectionChoices(["grey-mac"], "ubuntu-dell", "linux").map(({ kind }) => kind),
-    ["remote-desktop", "local-desktop"],
+    ["remote", "local-desktop"],
   );
 
   const empty = fakeTerminal(["\r"]);
@@ -278,7 +278,7 @@ it("validates selected hosts and selected-surface simulated failures", () => {
   );
 });
 
-it("updates the headless service only by explicit SSH alias and reports release failures", async () => {
+it("selects the headless service by menu or flag only when configured and reports release failures", async () => {
   const aliases = ["hermes-coding", "grey-mac"];
   const options = parseCliArgs([
     "--host",
@@ -287,24 +287,24 @@ it("updates the headless service only by explicit SSH alias and reports release 
     "--fail",
     "hermes-coding:service",
   ]);
-  assert.deepStrictEqual(getEligibleRemoteTargets("space-mac", aliases), ["grey-mac"]);
+  const targets = getEligibleRemoteTargets("space-mac", aliases);
+  const choices = buildSelectionChoices(targets, "space-mac", "darwin");
+  const terminal = fakeTerminal(["\x1b[B", " ", "\r"]);
+  const selected = await selectUpdatePlan(choices, terminal.input, terminal.output);
+  assert.include(terminal.written(), "[ ] hermes-coding service (remote)");
+  assert.deepStrictEqual(selected, { remoteTargets: ["hermes-coding"] });
   assert.throws(
     () =>
       createExplicitPlan(
         options,
         "space-mac",
         "darwin",
-        getEligibleRemoteTargets("space-mac", ["grey-mac"], options.hosts),
+        getEligibleRemoteTargets("space-mac", ["grey-mac"]),
       ),
     /not eligible/,
   );
-  const plan = createExplicitPlan(
-    options,
-    "space-mac",
-    "darwin",
-    getEligibleRemoteTargets("space-mac", aliases, options.hosts),
-  );
-  assert.deepStrictEqual(plan, { remoteTargets: ["hermes-coding"] });
+  const plan = createExplicitPlan(options, "space-mac", "darwin", targets);
+  assert.deepStrictEqual(plan, selected);
   assert.throws(
     () => validateSimulatedFailures(parseSimulatedFailures(["hermes-coding:desktop"]), plan),
     /no desktop stage/,

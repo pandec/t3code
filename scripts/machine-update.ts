@@ -104,7 +104,7 @@ export type SelectorKey = "up" | "down" | "toggle" | "confirm" | "cancel" | "int
 export interface SelectionChoice {
   readonly id: string;
   readonly target: Machine;
-  readonly kind: "remote-desktop" | "local-desktop" | "local-ios";
+  readonly kind: "remote" | "local-desktop" | "local-ios";
   readonly label: string;
   readonly iosDevice?: LocalIosDevice | undefined;
 }
@@ -298,11 +298,9 @@ function readMacLocalHostname(): string | undefined {
 export function getEligibleRemoteTargets(
   localMachine: Machine,
   sshAliases: ReadonlyArray<string>,
-  requestedHosts: ReadonlyArray<string> = [],
 ): ReadonlyArray<Machine> {
   const aliases = new Set(sshAliases);
-  const targets = requestedHosts.includes(SERVICE_HOST) ? FLEET : DESKTOP_FLEET;
-  return targets.filter((machine) => machine !== localMachine && aliases.has(machine));
+  return FLEET.filter((machine) => machine !== localMachine && aliases.has(machine));
 }
 
 function readFlagValue(args: ReadonlyArray<string>, index: number, name: string): [string, number] {
@@ -579,8 +577,8 @@ export function buildSelectionChoices(
     ...remoteTargets.map((target): SelectionChoice => ({
       id: `remote:${target}`,
       target,
-      kind: "remote-desktop",
-      label: `${target} desktop (remote)`,
+      kind: "remote",
+      label: `${target} ${remoteSurface(target)} (remote)`,
     })),
     {
       id: "local:desktop",
@@ -606,11 +604,11 @@ export function planFromChoices(
 ): UpdatePlan {
   const selected = choices.filter((choice) => selectedIds.has(choice.id));
   const remoteTargets = selected
-    .filter((choice) => choice.kind === "remote-desktop")
+    .filter((choice) => choice.kind === "remote")
     .map((choice) => choice.target);
   const localDesktop = selected.some((choice) => choice.kind === "local-desktop");
   const localIos = selected.flatMap((choice) => (choice.iosDevice ? [choice.iosDevice] : []));
-  const localChoice = selected.find((choice) => choice.kind !== "remote-desktop");
+  const localChoice = selected.find((choice) => choice.kind !== "remote");
   return {
     remoteTargets,
     ...(localChoice
@@ -2235,7 +2233,7 @@ async function readSshAliases(homeDir: string): Promise<ReadonlyArray<string>> {
 
 export const HELP = `Usage: pnpm update:machines [options]
 
-With no selection flags, one arrow/Space selector lists remote desktops plus local desktop and, on macOS, the local iPhone and iPad. Every row starts unchecked. Any explicit selection flag defines the complete plan and suppresses the selector. All selected checkouts are inspected concurrently and dirty, uninspectable, or non-dev states are shown before mutation. Clean non-dev targets can be approved in one unchecked batch to switch to dev. When some selected targets are eligible and others are excluded, interactive runs ask (default No) before continuing with the eligible remainder; non-TTY runs skip non-dev targets while dirty or uninspectable targets fail.
+With no selection flags, the arrow/Space selector lists configured remote desktops, the service-only hermes-coding SSH alias when configured, the local desktop and, on macOS, the local iPhone and iPad. Every row starts unchecked. Any explicit selection flag defines the complete plan and suppresses the selector. All selected checkouts are inspected concurrently and dirty, uninspectable, or non-dev states are shown before mutation. Clean non-dev targets can be approved in one unchecked batch to switch to dev. When some selected targets are eligible and others are excluded, interactive runs ask (default No) before continuing with the eligible remainder; non-TTY runs skip non-dev targets while dirty or uninspectable targets fail.
 
 Options:
   --host <alias>              Select a remote desktop or hermes-coding (service only); repeatable
@@ -2288,7 +2286,7 @@ export async function main(
   );
   const needsRemoteChoices = !options.explicitSelection || options.hosts.length > 0;
   const eligibleTargets = needsRemoteChoices
-    ? getEligibleRemoteTargets(localMachine, await readSshAliases(homeDir), options.hosts)
+    ? getEligibleRemoteTargets(localMachine, await readSshAliases(homeDir))
     : [];
   const plan = options.explicitSelection
     ? createExplicitPlan(options, localMachine, platform, eligibleTargets)
