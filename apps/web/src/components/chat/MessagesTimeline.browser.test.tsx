@@ -1509,11 +1509,13 @@ describe("MessagesTimeline citations", () => {
       message(`Answer ${index}`, { role: "assistant" }, `assistant-${index}`),
     ]).flat();
     await using screen = await renderElement(
-      <CitationFollowTimeline
-        entries={entries}
-        routeThreadKey={routeThreadKey}
-        citationRequest={null}
-      />,
+      <div data-chat-canvas>
+        <CitationFollowTimeline
+          entries={entries}
+          routeThreadKey={routeThreadKey}
+          citationRequest={null}
+        />
+      </div>,
     );
     const viewport = screen.container.querySelector<HTMLElement>(".messages-timeline-scroll")!;
     await vi.waitFor(() => expect(viewport.scrollTop).toBeGreaterThan(0));
@@ -1523,7 +1525,12 @@ describe("MessagesTimeline citations", () => {
     viewport.addEventListener("wheel", record);
     using _listener = { [Symbol.dispose]: () => viewport.removeEventListener("wheel", record) };
 
-    await userEvent.wheel(screen.button(/^Jump to message: User message/), {
+    const minimap = screen.button(/^Jump to message: User message/);
+    const lane = viewport.querySelector<HTMLElement>("[data-timeline-root]")!;
+    expect(minimap.getBoundingClientRect().right).toBeLessThanOrEqual(
+      lane.getBoundingClientRect().left,
+    );
+    await userEvent.wheel(minimap, {
       delta: { x: 180, y: -100 },
     });
 
