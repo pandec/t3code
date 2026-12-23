@@ -278,77 +278,74 @@ it("validates selected hosts and selected-surface simulated failures", () => {
   );
 });
 
-it("selects the headless service by menu or flag only when configured and reports release failures", async () => {
-  const aliases = ["hermes-coding", "grey-mac"];
-  const options = parseCliArgs([
-    "--host",
-    "hermes-coding",
-    "--dry-run",
-    "--fail",
-    "hermes-coding:service",
-  ]);
-  const targets = getEligibleRemoteTargets("space-mac", aliases);
-  const choices = buildSelectionChoices(targets, "space-mac", "darwin");
-  const terminal = fakeTerminal(["\x1b[B", " ", "\r"]);
-  const selected = await selectUpdatePlan(choices, terminal.input, terminal.output);
-  assert.include(terminal.written(), "[ ] hermes-coding service (remote)");
-  assert.deepStrictEqual(selected, { remoteTargets: ["hermes-coding"] });
-  assert.throws(
-    () =>
-      createExplicitPlan(
-        options,
-        "space-mac",
-        "darwin",
-        getEligibleRemoteTargets("space-mac", ["grey-mac"]),
-      ),
-    /not eligible/,
-  );
-  const plan = createExplicitPlan(options, "space-mac", "darwin", targets);
-  assert.deepStrictEqual(plan, selected);
-  assert.throws(
-    () => validateSimulatedFailures(parseSimulatedFailures(["hermes-coding:desktop"]), plan),
-    /no desktop stage/,
-  );
-  assert.throws(
-    () =>
-      validateSimulatedFailures(parseSimulatedFailures(["grey-mac:service"]), {
-        remoteTargets: ["grey-mac"],
-      }),
-    /no service stage/,
-  );
-  const failures = parseSimulatedFailures(options.simulatedFailures);
-  validateSimulatedFailures(failures, plan);
-  const commands: string[] = [];
-  const execution = await executeUpdatePlan(plan, {
-    ...testDependencies(createDryRunRunner(failures, (line) => commands.push(line))),
-    inspectPlan: undefined,
-  });
-  assert.lengthOf(commands, 2);
-  for (const command of commands) {
-    assert.include(command, "'hermes-coding' 'bash' '-lc'");
-    assert.include(command, "git status --porcelain=v1");
-    assert.notMatch(command, /desktop|ios:local|sudo/u);
-  }
-  assert.include(commands[0]!, "$HOME/SynologyDrive/AIMac/repos/t3code");
-  assert.include(commands[1]!, "git pull --ff-only");
-  assert.include(commands[1]!, "pnpm install --frozen-lockfile");
-  assert.include(commands[1]!, "T3CODE_REQUIRE_SERVICE=1 pnpm run release:fork || exit 47");
-  assert.include(commands[1]!, "service-state.json");
-  assert.include(commands[1]!, '"$runtime/versions/$version/t3" install || exit 47');
-  assert.include(commands[1]!, '"$HOME/.local/bin/t3" --version');
-  assert.equal(execution.results[0]?.label, "hermes-coding service");
-  assert.deepStrictEqual(
-    execution.results[0]?.stages.map(({ stage, status }) => [stage, status]),
-    [
-      ["preflight", "OK"],
-      ["checkout", "OK"],
-      ["pull", "OK"],
-      ["dependencies", "OK"],
-      ["service", "FAILED"],
-    ],
-  );
-  assert.equal(resultExitCode(execution), 1);
-});
+it.each(["hermes-coding", "brain-station"] as const)(
+  "selects %s as a configured service by menu or flag and reports release failures",
+  async (host) => {
+    const aliases = [host, "grey-mac"];
+    const options = parseCliArgs(["--host", host, "--dry-run", "--fail", `${host}:service`]);
+    const targets = getEligibleRemoteTargets("space-mac", aliases);
+    const choices = buildSelectionChoices(targets, "space-mac", "darwin");
+    const terminal = fakeTerminal(["\x1b[B", " ", "\r"]);
+    const selected = await selectUpdatePlan(choices, terminal.input, terminal.output);
+    assert.include(terminal.written(), `[ ] ${host} service (remote)`);
+    assert.deepStrictEqual(selected, { remoteTargets: [host] });
+    assert.throws(
+      () =>
+        createExplicitPlan(
+          options,
+          "space-mac",
+          "darwin",
+          getEligibleRemoteTargets("space-mac", ["grey-mac"]),
+        ),
+      /not eligible/,
+    );
+    const plan = createExplicitPlan(options, "space-mac", "darwin", targets);
+    assert.deepStrictEqual(plan, selected);
+    assert.throws(
+      () => validateSimulatedFailures(parseSimulatedFailures([`${host}:desktop`]), plan),
+      /no desktop stage/,
+    );
+    assert.throws(
+      () =>
+        validateSimulatedFailures(parseSimulatedFailures(["grey-mac:service"]), {
+          remoteTargets: ["grey-mac"],
+        }),
+      /no service stage/,
+    );
+    const failures = parseSimulatedFailures(options.simulatedFailures);
+    validateSimulatedFailures(failures, plan);
+    const commands: string[] = [];
+    const execution = await executeUpdatePlan(plan, {
+      ...testDependencies(createDryRunRunner(failures, (line) => commands.push(line))),
+      inspectPlan: undefined,
+    });
+    assert.lengthOf(commands, 2);
+    for (const command of commands) {
+      assert.include(command, `'${host}' 'bash' '-lc'`);
+      assert.include(command, "git status --porcelain=v1");
+      assert.notMatch(command, /desktop|ios:local|sudo/u);
+    }
+    assert.include(commands[0]!, "$HOME/SynologyDrive/AIMac/repos/t3code");
+    assert.include(commands[1]!, "git pull --ff-only");
+    assert.include(commands[1]!, "pnpm install --frozen-lockfile");
+    assert.include(commands[1]!, "T3CODE_REQUIRE_SERVICE=1 pnpm run release:fork || exit 47");
+    assert.include(commands[1]!, "service-state.json");
+    assert.include(commands[1]!, '"$runtime/versions/$version/t3" install || exit 47');
+    assert.include(commands[1]!, '"$HOME/.local/bin/t3" --version');
+    assert.equal(execution.results[0]?.label, `${host} service`);
+    assert.deepStrictEqual(
+      execution.results[0]?.stages.map(({ stage, status }) => [stage, status]),
+      [
+        ["preflight", "OK"],
+        ["checkout", "OK"],
+        ["pull", "OK"],
+        ["dependencies", "OK"],
+        ["service", "FAILED"],
+      ],
+    );
+    assert.equal(resultExitCode(execution), 1);
+  },
+);
 
 it("constructs and classifies the remote desktop command", () => {
   const command = buildRemoteCommand("grey-mac");

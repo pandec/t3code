@@ -13,8 +13,8 @@ import * as Effect from "effect/Effect";
 import { installedBackgroundService } from "./lib/background-service.ts";
 
 const DESKTOP_FLEET = ["space-mac", "grey-mac", "ubuntu-dell"] as const;
-const SERVICE_HOST = "hermes-coding";
-export const FLEET = [...DESKTOP_FLEET, SERVICE_HOST] as const;
+const SERVICE_FLEET = ["hermes-coding", "brain-station"] as const;
+export const FLEET = [...DESKTOP_FLEET, ...SERVICE_FLEET] as const;
 export type Machine = (typeof FLEET)[number];
 export type UpdateStage =
   | "transport"
@@ -39,7 +39,7 @@ const REMOTE_EXIT_CODES = {
 type RemoteStage = keyof typeof REMOTE_EXIT_CODES;
 
 function remoteSurface(target: Machine) {
-  return target === SERVICE_HOST ? "service" : "desktop";
+  return SERVICE_FLEET.some((host) => host === target) ? "service" : "desktop";
 }
 
 function remoteStages(target: Machine): ReadonlyArray<RemoteStage> {
@@ -764,7 +764,7 @@ export function buildRemotePreflightCommand(target: Machine): RunRequest {
       "-o",
       "ServerAliveCountMax=3",
       target,
-      target === SERVICE_HOST ? "bash" : "zsh",
+      remoteSurface(target) === "service" ? "bash" : "zsh",
       "-lc",
       shellQuote(buildRemotePreflightScript()),
     ],
@@ -792,7 +792,7 @@ export function buildRemoteCommand(
       "-o",
       "ServerAliveCountMax=3",
       target,
-      target === SERVICE_HOST ? "bash" : "zsh",
+      remoteSurface(target) === "service" ? "bash" : "zsh",
       "-lc",
       shellQuote(buildRemoteScript(checkout, expectedBranch, remoteSurface(target))),
     ],
@@ -2233,10 +2233,10 @@ async function readSshAliases(homeDir: string): Promise<ReadonlyArray<string>> {
 
 export const HELP = `Usage: pnpm update:machines [options]
 
-With no selection flags, the arrow/Space selector lists configured remote desktops, the service-only hermes-coding SSH alias when configured, the local desktop and, on macOS, the local iPhone and iPad. Every row starts unchecked. Any explicit selection flag defines the complete plan and suppresses the selector. All selected checkouts are inspected concurrently and dirty, uninspectable, or non-dev states are shown before mutation. Clean non-dev targets can be approved in one unchecked batch to switch to dev. When some selected targets are eligible and others are excluded, interactive runs ask (default No) before continuing with the eligible remainder; non-TTY runs skip non-dev targets while dirty or uninspectable targets fail.
+With no selection flags, the arrow/Space selector lists configured remote desktops and service hosts, the local desktop and, on macOS, the local iPhone and iPad. Every row starts unchecked. Any explicit selection flag defines the complete plan and suppresses the selector. All selected checkouts are inspected concurrently and dirty, uninspectable, or non-dev states are shown before mutation. Clean non-dev targets can be approved in one unchecked batch to switch to dev. When some selected targets are eligible and others are excluded, interactive runs ask (default No) before continuing with the eligible remainder; non-TTY runs skip non-dev targets while dirty or uninspectable targets fail.
 
 Options:
-  --host <alias>              Select a remote desktop or hermes-coding (service only); repeatable
+  --host <alias>              Select a remote desktop or service host (${SERVICE_FLEET.join(", ")}); repeatable
   --include-local-desktop     Update the desktop on this machine
   --no-local-desktop          Explicitly omit this machine's desktop
   --include-local-ios         Build and install iOS on the connected iPhone
@@ -2250,7 +2250,7 @@ Options:
 
 Examples:
   pnpm update:machines
-  pnpm update:machines -- --host hermes-coding --dry-run
+  pnpm update:machines -- --host brain-station --dry-run
   pnpm update:machines -- --host grey-mac --include-local-desktop
   pnpm update:machines -- --include-local-desktop --include-local-ios
   pnpm update:machines -- --include-local-ios --include-local-ipad
