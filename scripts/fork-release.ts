@@ -138,13 +138,11 @@ async function buildArchive(
       NodePath.join(repoRoot, "native/resource-monitor/target/release/t3-resource-monitor"),
       NodePath.join(resourceMonitorDir, "t3-resource-monitor"),
     );
-    // `vp` picks the newest installed Node, but the native build accepts only the pinned one.
-    await run("vp", [
-      "env",
-      "exec",
-      "--node",
-      pinnedNodeVersion(),
-      "node",
+    // The native build accepts only the pinned Node. `vp env exec` needs the global `vp`, which
+    // `pnpm run` shadows and some hosts lack.
+    await run("pnpm", [
+      "dlx",
+      `node@runtime:${pinnedNodeVersion()}`,
       "apps/server/scripts/cli.ts",
       "build-exe",
     ]);
