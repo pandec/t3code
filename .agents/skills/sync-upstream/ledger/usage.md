@@ -5,6 +5,5 @@
 - Preserve retained history even when an entry needs reparsing. Reparse pre-v21 Claude entries for advisor thinking tokens pre-v18 Codex entries for request tracking and rewind repair, and Pi entries saved without `piCacheWrite1h`. Keep legacy cache files on disk.
 - Duplicate records merge by upstream's per-channel maxima, but real usage still replaces a provisional estimate. One-hour cache accounting is upstream's.
 - Muse quota combines the fork's `muse usage --json` probe and real `refreshUsage` with upstream's pushed `usage/changed` reports: the newer reading wins, and window ids are upstream's `session`/`weekly`. The tier is not a plan label.
-- Gateway attribution leaves GitHub Copilot buckets alone: Copilot bills Claude and GPT models itself.
 - Upstream's usage consent (`usageAccess`) also gates fork readers: the gateway probe, `threadGatewayAccount`, and Muse's `usage --json` and idle poke.
 - Legacy Grok usage keeps the fork's home rule in `grokSessionsDirectory`.

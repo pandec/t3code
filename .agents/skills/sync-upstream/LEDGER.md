@@ -32,7 +32,8 @@ Run the suite with `node scripts/sync-test.ts` and static checks with `vp run ch
 
 - `vp run knip:check` must pass, including for fork-only exports. Remove unused code or make local helpers private. Allow an exception only for a specific symbol with a verified consumer Knip cannot detect. Document that consumer and the reason beside the narrow suppression. Never ignore a whole file or workspace to clear an export finding.
 - A TS2589 (or patched-package test failure) seen in only one checkout is stale install state: delete every `node_modules` and run `vp install --frozen-lockfile` before restructuring (`--force` adds other platforms' optional packages, which break mobile license checks).
-- A cold first browser run can fail on Vite's dependency re-optimization, so rerun before debugging.
+- A web browser run that stops early ("optimized dependencies changed. reloading", an iframe that never becomes ready, fewer files run than listed) met a dependency Vite had not pre-bundled: add it to `optimizeDeps.include` in the browser project of `apps/web/vite.config.ts`.
+- The suite runner disables the task cache. A failure seen only through a cached `vp run test` can come from its file tracing.
 - The desktop smoke test's Electron can ignore its 8s SIGTERM on macOS: kill the spawned Electron child by PID; the result line still prints. It needs `--executable <App>.app/Contents/MacOS/<binary>`, and it exits 130 before DevTools while an installed Dev app runs (shared macOS profile): report it blocked rather than stopping the user's app.
 
 ## Watchpoints
@@ -42,4 +43,4 @@ Watchpoints, with their path globs and reviewer questions, live in `sync-paths.j
 ## Due dates
 
 - **Full audit** next due **2026-12-21** (last run 2026-11-21, all areas). Scope: fork hooks rebuilt in upstream v2 paths, especially lifecycle/worktree ownership, upstream thread actions that bypass split-pane targeting or archive-when-done, and reasoning propagation into voice and client caches.
-- **Ledger prune** next due **2026-12-21**. Procedure: verify each entry here and in `ledger/` against the code and tests, remove stale ones, convert testable ones into tests, then set the next date 14 days out.
+- **Ledger prune** next due **2027-01-08**. Procedure: verify each entry here and in `ledger/` against the code and tests, remove stale ones, convert testable ones into tests, then set the next date 14 days out.

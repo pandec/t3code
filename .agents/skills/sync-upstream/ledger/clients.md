@@ -19,7 +19,6 @@ No watchpoint covers this area; the sync owner applies it while resolving confli
 - The fork keeps the context meter that upstream removed: `contextWindowMeterEnabled` and its Labs `LegacyFeaturesSection` row.
 - Fork lists and counts (groups, archives, prewarm, offline overlay, Ctrl+Tab) filter with `isListedThreadLineage`. Upstream tag hiding also covers fork lists and open split panes; adopt its off-shell archive blocking only while it is enabled.
 - Web keeps the fork's project allowlist, hidden projects and environment filter; upstream's last-used new-thread project applies only when they show it (`readSidebarProjectFilter`). Upstream's multi-project select stays dropped: delete upstream files only it uses, such as `ProjectComboboxRow.tsx`.
-- Opening a thread that a project filter hides adds that project to the scope, or unhides only that project, in either pane. An archived or missing project clears the project filters. The environment filter still clears.
 - Cards pin from the fork's hover action (upstream's card pin button stays dropped), and the fork keeps its two-rail minimap.
 - Upstream's `threadRowLayout.ts` is the only row renderer on web and mobile. Fork Extras settings only seed its default (`forkSidebarDefaultStoredLayout`); a saved layout wins.
 - Web `Sidebar.tsx` keeps the fork's `partitionSidebarThreads` and shelves (upstream's `deriveThreadListShelves` has no secondary-pane route key): port upstream Sidebar edits onto the fork file instead of resolving its hunks.
