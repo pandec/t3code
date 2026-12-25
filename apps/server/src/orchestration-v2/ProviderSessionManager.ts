@@ -3976,6 +3976,14 @@ export const layerWithOptions = (
                   providerSessionId,
                   reason: "manual_shutdown",
                   detail: `Provider instance ${entry.runtime.instanceId} was reconfigured.`,
+                  eventStreamCause: Cause.fail(
+                    new ProviderAdapter.ProviderAdapterEventStreamError({
+                      driver: entry.runtime.driver,
+                      providerSessionId,
+                      raisedByT3: true,
+                      settingsChanged: true,
+                    }),
+                  ),
                   // A replacement opened under the same id belongs to the new instance.
                   keepIf: Ref.get(sessions).pipe(
                     Effect.map((current) => current.get(key)?.runtime !== entry.runtime),

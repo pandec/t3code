@@ -2437,7 +2437,7 @@ const make = Effect.gen(function* () {
         ? { messages: [], turnItems: [] }
         : yield* threadManagement
             .getThreadRecords(task.childThreadId, ["messages", "turnItems"], {
-              messageRoles: ["assistant"],
+              messageRoles: ["user", "assistant"],
               messageRunIds: resultRunIds,
               turnItemRunIds: resultRunIds,
               turnItemTypes: SUBAGENT_RESULT_TURN_ITEM_TYPES,

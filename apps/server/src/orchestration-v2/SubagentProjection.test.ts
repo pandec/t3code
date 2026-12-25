@@ -366,6 +366,60 @@ it("keeps the report when a run queued behind it ends without assistant text", (
   }
 });
 
+it("puts the report before the reply to a command that ended after it", () => {
+  const { projection, run } = taskFixture();
+  const said = (id: string, runId: RunId, text: string) => {
+    const { message, turnItem } = makeSubagentConversationArtifacts({
+      messageId: MessageId.make(id),
+      turnItemId: TurnItemId.make(id),
+      threadId: parentThreadId,
+      rootNodeId: NodeId.make("root"),
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      role: "assistant",
+      text,
+      ordinal: 1,
+      now: childCreatedAt,
+    });
+    return { message: { ...message, runId }, turnItem: { ...turnItem, runId } };
+  };
+  const wake: OrchestrationV2Run = {
+    ...run,
+    id: RunId.make("server-exit"),
+    ordinal: 2,
+    userMessageId: MessageId.make("server-exit-notice"),
+    startedAt: DateTime.makeUnsafe("2026-07-24T10:00:00.000Z"),
+    completedAt: DateTime.makeUnsafe("2026-07-24T10:00:01.000Z"),
+  };
+  const report = said("report", run.id, "PR opened, tests pass.");
+  const reply = said("reply", wake.id, "Exit 143 was expected.");
+  const resultWith = (kind: "command" | "subagent") =>
+    subagentResultForRun(
+      {
+        ...projection,
+        runs: [run, wake],
+        messages: [
+          report.message,
+          {
+            ...reply.message,
+            id: wake.userMessageId,
+            role: "user",
+            text: "notice",
+            notification: { source: { kind }, outcome: "completed", summary: "ended" },
+          },
+          reply.message,
+        ],
+        turnItems: [report.turnItem, reply.turnItem],
+      },
+      wake,
+    );
+  const result = resultWith("command");
+  assert.equal(result.text, "PR opened, tests pass.\n\nLater update:\n\nExit 143 was expected.");
+  assert.equal(result.messageId, reply.message.id);
+  assert.equal(resultWith("subagent").text, "Exit 143 was expected.");
+});
+
 it("exposes the provider failure rather than a progress message from the failed run", () => {
   const { projection, run } = taskFixture();
   const failedRun = { ...run, status: "failed" as const };

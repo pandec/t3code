@@ -31,7 +31,14 @@ const SNIPPET_LENGTH = 200;
 
 export type PullRequestWatchChange =
   | { readonly kind: "checks-failed"; readonly failed: ReadonlyArray<PullRequestCheck> }
-  | { readonly kind: "checks-passed"; readonly count: number; readonly required: boolean }
+  | {
+      readonly kind: "checks-passed";
+      readonly count: number;
+      readonly required: boolean;
+      /** How many of `count` ended without a result, by status. Absent when all succeeded. */
+      readonly skipped?: number;
+      readonly neutral?: number;
+    }
   | {
       readonly kind: "checks-finished";
       readonly passed: number;
@@ -49,6 +56,21 @@ export interface PullRequestWatchReport {
   readonly next: ThreadPullRequestWatch;
   readonly exhausted: boolean;
 }
+
+const passedChange = (
+  checks: ReadonlyArray<PullRequestCheck>,
+  required: boolean,
+): PullRequestWatchChange => {
+  const skipped = checks.filter((check) => check.status === "skipped").length;
+  const neutral = checks.filter((check) => check.status === "neutral").length;
+  return {
+    kind: "checks-passed",
+    count: checks.length,
+    required,
+    ...(skipped > 0 && { skipped }),
+    ...(neutral > 0 && { neutral }),
+  };
+};
 
 const isFailedCheck = (check: PullRequestCheck) =>
   check.status === "failure" || check.status === "cancelled";
@@ -281,14 +303,14 @@ export function evaluatePullRequestWatch(
         ? watch.checksPending === true && (required.length === 0 || settled)
         : required.length > 0 || ranBefore || !passedEarlier;
       if (news) {
-        changes.push({ kind: "checks-passed", count: gate.length, required: required.length > 0 });
+        changes.push(passedChange(gate, required.length > 0));
       }
       owedChecks =
         required.length > 0
           ? unfinished.filter((check) => check.required !== true).map((check) => check.name)
           : [];
     } else if (settled && owed.length > 0) {
-      changes.push({ kind: "checks-passed", count: checks.length, required: false });
+      changes.push(passedChange(checks, false));
       owedChecks = [];
     } else if (gateFailed) {
       // A failed gate never sends the passed wake. A failure seen while other checks run, or a
@@ -589,10 +611,20 @@ function changeLines(
       ];
     case "checks-awaiting-approval":
       return approvalLines(approvalBatch(change.checks), context.commit);
-    case "checks-passed":
-      return [
-        `- All ${change.count} ${change.required ? "required " : ""}${change.count === 1 ? "check" : "checks"} passed${context.commit}.`,
+    case "checks-passed": {
+      const { count, required, skipped = 0, neutral = 0 } = change;
+      const all = `All ${count} ${required ? "required " : ""}${count === 1 ? "check" : "checks"}`;
+      if (skipped + neutral === 0) return [`- ${all} passed${context.commit}.`];
+      if (skipped === count) {
+        return [`- ${all} ${count === 1 ? "was" : "were"} skipped${context.commit}.`];
+      }
+      const counts = [
+        `${count - skipped - neutral} passed`,
+        ...(skipped > 0 ? [`${skipped} skipped`] : []),
+        ...(neutral > 0 ? [`${neutral} neutral`] : []),
       ];
+      return [`- ${all} finished${context.commit}: ${counts.join(", ")}.`];
+    }
     case "remarks":
       return [
         `- ${change.remarks.length} new ${change.remarks.length === 1 ? "comment" : "comments"}:`,
@@ -790,7 +822,11 @@ export function pullRequestWatchMessage(input: {
       change.kind === "needs-rebase" ||
       change.kind === "merge-queue-removed",
   );
-  const summary = changes.map((change) => SUMMARY[change.kind]);
+  const summary = changes.map((change) =>
+    change.kind === "checks-passed" && change.skipped === change.count
+      ? "checks skipped"
+      : SUMMARY[change.kind],
+  );
   if (exhausted) summary.push("stopped watching");
   return {
     text: watchText(input.number, input.url, lines, exhausted),
