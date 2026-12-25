@@ -312,6 +312,9 @@ export function delegatedTaskReportRuns(
   return end === -1 ? earlier : earlier.slice(0, end);
 }
 
+/** Joins a report to the reply of the later run that a command's exit started. */
+export const LATER_UPDATE_SEPARATOR = "\n\nLater update:\n\n";
+
 /** Such a run can hold the report, or only acknowledge the exit of a server the report left running. */
 const startedByCommandExit = (
   projection: Pick<OrchestrationV2ThreadProjection, "messages">,
@@ -353,7 +356,7 @@ export function subagentResultForRun(
     texts.unshift(report.text);
     if (!startedByCommandExit(projection, earlier)) break;
   }
-  return latest === undefined ? result : { ...latest, text: texts.join("\n\nLater update:\n\n") };
+  return latest === undefined ? result : { ...latest, text: texts.join(LATER_UPDATE_SEPARATOR) };
 }
 
 function resultOfRun(

@@ -1041,6 +1041,11 @@ describe("evaluatePullRequestWatch", () => {
       "All 3 required checks finished: 1 passed, 1 skipped, 1 neutral.",
       "#1: checks passed",
     ],
+    [
+      ["skipped", "neutral"],
+      "All 2 required checks finished: 0 passed, 1 skipped, 1 neutral.",
+      "#1: checks finished",
+    ],
     [["success"], "All 1 required check passed.", "#1: checks passed"],
   ] as const)("counts %j checks by status", (statuses, line, summary) => {
     const checks = statuses.map((status, i) => ({ ...check(`c${i}`, status), required: true }));

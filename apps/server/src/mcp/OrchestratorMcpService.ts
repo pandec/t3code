@@ -128,6 +128,7 @@ import * as ContextHandoffService from "../orchestration-v2/ContextHandoffServic
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import {
   SUBAGENT_RESULT_TURN_ITEM_TYPES,
+  LATER_UPDATE_SEPARATOR,
   subagentResultForRun,
   subagentStopNotice,
   delegatedTaskProgress,
@@ -884,7 +885,7 @@ function taskResultTransfer(
   );
 }
 
-function pageIncludesTerminalTaskResult(input: {
+export function pageIncludesTerminalTaskResult(input: {
   readonly parentThreadId: ThreadId;
   readonly items: ReadonlyArray<OrchestratorMcpThreadTimelineItem>;
   readonly task: OrchestrationV2Subagent;
@@ -895,6 +896,8 @@ function pageIncludesTerminalTaskResult(input: {
 }): boolean {
   const transfer = taskResultTransfer(input.parentThreadId, input.target, input.task);
   if (transfer === undefined) return false;
+  // Its report is in an earlier run than the one checked below, so the wake still delivers it.
+  if (input.task.result?.includes(LATER_UPDATE_SEPARATOR)) return false;
   const run =
     transfer.sourcePoint.runId === undefined
       ? delegatedTaskRun(input.target, input.task)

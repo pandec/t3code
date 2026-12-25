@@ -822,11 +822,12 @@ export function pullRequestWatchMessage(input: {
       change.kind === "needs-rebase" ||
       change.kind === "merge-queue-removed",
   );
-  const summary = changes.map((change) =>
-    change.kind === "checks-passed" && change.skipped === change.count
-      ? "checks skipped"
-      : SUMMARY[change.kind],
-  );
+  const summary = changes.map((change) => {
+    if (change.kind !== "checks-passed") return SUMMARY[change.kind];
+    const { count, skipped = 0, neutral = 0 } = change;
+    if (skipped === count) return "checks skipped";
+    return skipped + neutral === count ? "checks finished" : SUMMARY[change.kind];
+  });
   if (exhausted) summary.push("stopped watching");
   return {
     text: watchText(input.number, input.url, lines, exhausted),
