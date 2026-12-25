@@ -2455,9 +2455,12 @@ const make = Effect.gen(function* () {
     }
     const taskIds =
       input.taskIds ??
-      (yield* unnamedBackgroundTaskIds(input.threadId, providerThread.id, input.awaited).pipe(
-        Effect.mapError(unavailable),
-      ));
+      // A provider that holds the turn lists nothing while it runs, and any ID means all its commands.
+      (runtime.value.holdsTurnForBackgroundWait === true
+        ? ["all"]
+        : yield* unnamedBackgroundTaskIds(input.threadId, providerThread.id, input.awaited).pipe(
+            Effect.mapError(unavailable),
+          ));
     if (taskIds.length === 0) {
       if (!input.awaited) return { matched: [], unmatched: [] };
       return yield* new ThreadManagementBackgroundWaitError({
@@ -2486,7 +2489,10 @@ const make = Effect.gen(function* () {
     if (input.awaited && matched.length === 0) {
       return yield* new ThreadManagementBackgroundWaitError({
         threadId: input.threadId,
-        reason: "unmatched",
+        reason:
+          input.taskIds === undefined && unmatchedKind === undefined
+            ? "nothing_started"
+            : "unmatched",
         ...(unmatchedKind === undefined ? {} : { unmatchedKind }),
       });
     }

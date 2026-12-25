@@ -1526,7 +1526,11 @@ it.effect("waits without IDs on the commands and Monitors this turn started", ()
   ];
   let roster: ReadonlyArray<object> = [];
   const marked: Array<{ readonly taskIds: ReadonlyArray<string>; readonly awaited: boolean }> = [];
+  let holdsTurn = false;
   const runtime = {
+    get holdsTurnForBackgroundWait() {
+      return holdsTurn;
+    },
     awaitBackgroundTasks: ({ taskIds, awaited }: (typeof marked)[number]) =>
       Effect.sync(() => {
         marked.push({ taskIds, awaited });
@@ -1603,5 +1607,18 @@ it.effect("waits without IDs on the commands and Monitors this turn started", ()
       .pipe(Effect.flip, Effect.forkChild({ startImmediately: true }));
     yield* TestClock.adjust("1 second");
     expect(yield* Fiber.join(nothing)).toMatchObject({ reason: "nothing_started" });
+
+    // Antigravity keeps the turn open on its commands and lists none of them meanwhile.
+    holdsTurn = true;
+    marked.length = 0;
+    for (const awaited of [true, false]) {
+      expect(yield* service.awaitBackgroundTasks({ threadId, awaited })).toMatchObject({
+        unmatched: [],
+      });
+    }
+    expect(marked).toEqual([
+      { taskIds: ["all"], awaited: true },
+      { taskIds: ["all"], awaited: false },
+    ]);
   }).pipe(Effect.provide(layer));
 });
