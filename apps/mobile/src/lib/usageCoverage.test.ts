@@ -1,4 +1,4 @@
-import { USAGE_CONTRACT_VERSION, type UsageDay, type UsageSummary } from "@t3tools/contracts";
+import { USAGE_CONTRACT_VERSION, type UsageDay, type UsageSummary } from "@t3tools/contracts/usage";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

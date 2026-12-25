@@ -1,4 +1,4 @@
-import { NodeHttpServer } from "@effect/platform-node";
+import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
@@ -6,18 +6,20 @@ import {
   EnvironmentId,
   EventId,
   NodeId,
-  linkOriginIsFenced,
   MessageId,
-  OrchestratorMcpFailure,
+  ProjectId,
+  ThreadId,
+  RunId,
+} from "@t3tools/contracts/baseSchemas";
+import {
+  linkOriginIsFenced,
   OrchestrationV2TurnItem,
   type OrchestrationV2ThreadProjection,
-  type Project,
-  type TaskFolder,
-  ProjectId,
-  ProviderInstanceId,
-  RunId,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import type { Project } from "@t3tools/contracts/project";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { TaskFolder } from "@t3tools/contracts/workspaceFolders";
 import { expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -31,7 +33,7 @@ import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { FetchHttpClient } from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 
 import { ATTACHMENT_UPLOAD_ROUTE_PREFIX } from "../../assets/AttachmentUpload.ts";
 import * as AssetSigner from "../../assets/AssetSigner.ts";
@@ -597,6 +599,13 @@ it.live.each([
         yield* linkTo(a.links, b, "full-access");
         yield* seedThread(a, laptopRepo);
         yield* switchTools(a);
+        yield* a.orchestrator.dispatch({
+          type: "thread.pin",
+          commandId: CommandId.make("command:pin:laptop-login"),
+          threadId,
+          orderKey: "gm",
+        });
+        const { pinnedAt } = (yield* a.orchestrator.getThreadProjection(threadId)).thread;
 
         // The thread's work on the laptop: an unpushed commit, then uncommitted edits.
         yield* git(laptopRepo, ["checkout", "--quiet", "-b", "fix/login"]);
@@ -645,6 +654,8 @@ it.live.each([
           mcpServers: { linear: false },
           skills: { review: false },
         });
+        expect(pinnedAt).toBeDefined();
+        expect(there.thread).toMatchObject({ pinnedAt, pinOrderKey: "gm" });
         expect(there.messages.some((message) => message.text.includes("LAPTOP_QUESTION"))).toBe(
           true,
         );
@@ -1191,7 +1202,7 @@ it.live("a thread still held to a limited link cannot be moved on until it is ad
       const refused = yield* a.handoff
         .start({ threadId, environmentId: box.environmentId })
         .pipe(Effect.flip);
-      expect(refused.message).toContain("limited link");
+      expect(refused.message).toContain("started over a limited link");
       expect((yield* a.orchestrator.getThreadProjection(threadId)).thread.handoff).toBeUndefined();
 
       yield* a.orchestrator.dispatch({

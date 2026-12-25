@@ -1,11 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
-import {
-  EnvironmentId,
-  ProviderInstanceId,
-  RuntimeRequestId,
-  ScheduledTaskId,
-  withMessageSenderNote,
-} from "@t3tools/contracts";
+import { EnvironmentId, RuntimeRequestId, ScheduledTaskId } from "@t3tools/contracts/baseSchemas";
+import { withMessageSenderNote } from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Effect from "effect/Effect";
 import { Provider, Story, Thread } from "../testkit/story/Story.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";

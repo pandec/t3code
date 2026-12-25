@@ -8,20 +8,24 @@
 import * as NodeCrypto from "node:crypto";
 import {
   defaultInstanceIdForDriver,
-  providerInstanceConfigEnabledFlag,
-  type ProviderInstanceConfig,
   ProviderInstanceId,
+  type ProviderInstanceConfig,
+} from "@t3tools/contracts/providerInstance";
+import {
+  providerInstanceConfigEnabledFlag,
   resolveProviderInstanceEnabled,
-  type UsageAccessRequest,
-  USAGE_CONTRACT_VERSION,
   type ServerSettings as ServerSettingsValue,
+} from "@t3tools/contracts/settings";
+import {
+  type UsageAccessRequest,
   type UsageProviderKind,
   type UsageSource,
   type UsagePricing,
-  UsageSummary,
   type UsageSummaryInput,
+  USAGE_CONTRACT_VERSION,
+  UsageSummary,
   UsageReadError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/usage";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -38,7 +42,8 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
-import { HttpClient, HttpClientResponse } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import { ATOMIC_WRITE_TEMP_PREFIX, writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import { formatMalformedUsageWarning } from "@t3tools/shared/usageFormat";
@@ -171,14 +176,19 @@ const decodeScanCacheFile = Schema.decodeUnknownEffect(ScanCacheJson);
 
 function decodeSnapshot(document: unknown) {
   const files = decodeScanCache(document, transcriptFormats);
-  const saved = document as { readonly baseId?: unknown; readonly files?: unknown } | null;
+  const saved = document as {
+    readonly baseId?: unknown;
+    readonly files?: unknown;
+    readonly order?: unknown;
+  } | null;
+  const paths =
+    typeof saved?.files === "object" && saved.files !== null ? Object.keys(saved.files) : undefined;
   return {
     files,
+    paths: paths ?? [],
+    order: saved?.order,
     id: typeof saved?.baseId === "string" ? saved.baseId : undefined,
-    complete:
-      typeof saved?.files === "object" &&
-      saved.files !== null &&
-      Object.keys(saved.files).length === files.size,
+    complete: paths?.length === files.size,
   };
 }
 
@@ -1002,16 +1012,19 @@ export const make = Effect.gen(function* () {
         current = filePath === scanCachePath;
         if (!current) cacheDirty = true;
         const snapshot = decodeSnapshot(document);
-        const decoded = snapshot.files;
+        let decoded = snapshot.files;
         let complete = snapshot.complete;
         if (snapshot.id !== undefined) {
-          if (current && complete) base = scanCacheBase(snapshot.id, decoded);
+          const loaded = scanCacheBase(snapshot.id, decoded, snapshot.paths);
+          if (current && complete) base = loaded;
           const changes = yield* readDocument(`${filePath}.changes`);
           if (changes != null) {
             const patch = decodeSnapshot(changes);
             if (patch.id === snapshot.id) {
-              complete = complete && patch.complete;
               for (const [path, entry] of patch.files) decoded.set(path, entry);
+              const restored = loaded.restoreOrder(decoded, patch);
+              complete = complete && patch.complete && restored !== undefined;
+              decoded = restored ?? decoded;
               document = changes;
             }
           }
@@ -1062,6 +1075,7 @@ export const make = Effect.gen(function* () {
   const SAFE_USAGE_ENV_KEYS = new Set([
     "CLAUDE_CONFIG_DIR",
     "CODEX_HOME",
+    "COPILOT_HOME",
     "HOME",
     "USERPROFILE",
     "PI_CODING_AGENT_DIR",
@@ -1086,6 +1100,12 @@ export const make = Effect.gen(function* () {
         const normalizeEnvName = (name: string) =>
           hostPlatform === "win32" ? name.toUpperCase() : name;
         const safeEnvMap = new Map<string, string | null>();
+        if (instance.driver === "githubCopilot" && hostEnvironment.COPILOT_HOME) {
+          safeEnvMap.set(
+            "COPILOT_HOME",
+            `sha256:${hashCacheDiscriminator(hostEnvironment.COPILOT_HOME)}`,
+          );
+        }
         for (const variable of instance.environment ?? []) {
           const normalizedName = normalizeEnvName(variable.name);
           if (!SAFE_USAGE_ENV_KEYS.has(normalizedName)) continue;
@@ -1220,7 +1240,8 @@ export const make = Effect.gen(function* () {
         const changes = base?.changes(fileCache);
         const snapshot =
           changes === undefined ? scanCacheBase(NodeCrypto.randomUUID(), fileCache) : base!;
-        const contents = makeScanCacheWriter()(changes ?? fileCache, {
+        const contents = makeScanCacheWriter()(changes?.files ?? fileCache, {
+          order: changes?.order,
           baseId: snapshot.id,
           sources: Object.fromEntries(sourceCache),
           coveredSince: Object.fromEntries(coveredSince),

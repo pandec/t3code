@@ -1,6 +1,7 @@
 import { executeAtomQuery } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
-import type { Atom } from "effect/reactivity";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type * as Atom from "effect/reactivity/Atom";
 
 import { environmentCatalog } from "../../connection/catalog";
 import {

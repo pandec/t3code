@@ -3,25 +3,27 @@
  * because the WS handler layer is built per connection; concurrent misses are not coalesced,
  * which the minute-long entries make a rare double read.
  */
-import type {
-  LinearComment,
-  LinearCommentsInput,
-  LinearCommentsResult,
-  LinearCreateCommentInput,
-  LinearIssue,
-  LinearIssueInput,
-  LinearIssueRef,
-  LinearIssueRelation,
-  LinearStatus,
-} from "@t3tools/contracts";
-import { LinearRpcError, TrimmedNonEmptyString } from "@t3tools/contracts";
+import { TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
+import {
+  type LinearComment,
+  type LinearCommentsInput,
+  type LinearCommentsResult,
+  type LinearCreateCommentInput,
+  type LinearIssue,
+  type LinearIssueInput,
+  type LinearIssueRef,
+  type LinearIssueRelation,
+  type LinearStatus,
+  LinearRpcError,
+} from "@t3tools/contracts/linear";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
-import { HttpClient, HttpClientRequest } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 

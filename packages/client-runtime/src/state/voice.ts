@@ -1,21 +1,21 @@
-import {
-  type MessageId,
-  type MessageSpeechFailureReason,
-  type MessageSpeechSynthesisRequest,
-  type MessageSpeechSynthesisResult,
-  type MessageSpeechThreadState,
-  type MessageSpeechThreadUpdate,
-  type MessageSummaryResult,
-  type MessageSummaryThreadEntry,
-  WS_METHODS,
-} from "@t3tools/contracts";
+import type { MessageId } from "@t3tools/contracts/baseSchemas";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import type {
+  MessageSpeechFailureReason,
+  MessageSpeechSynthesisRequest,
+  MessageSpeechSynthesisResult,
+  MessageSpeechThreadState,
+  MessageSpeechThreadUpdate,
+  MessageSummaryResult,
+  MessageSummaryThreadEntry,
+} from "@t3tools/contracts/voice";
 import { messageArtifactTextHash } from "@t3tools/shared/messageArtifactIdentity";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import type { HttpClient } from "effect/http";
-import type { Atom } from "effect/reactivity";
+import type * as HttpClient from "effect/http/HttpClient";
+import type * as Atom from "effect/reactivity/Atom";
 
 import { RemoteEnvironmentAuthorization } from "../authorization/service.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";

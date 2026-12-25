@@ -1,4 +1,4 @@
-import { isProviderDriverKind, ProviderDriverKind } from "@t3tools/contracts";
+import { ProviderDriverKind, isProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { createElement } from "react";
 
 import { AntigravityIcon, ClaudeAI, CursorIcon, Icon, OpenAI, ZaiIcon } from "../Icons";

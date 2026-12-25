@@ -1,4 +1,5 @@
-import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { GitBranchIcon, InfoIcon } from "lucide-react";
 
 import { useLabsInventory, useLabsSnapshot } from "../../state/labs";

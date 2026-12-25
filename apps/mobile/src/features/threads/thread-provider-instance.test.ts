@@ -1,6 +1,9 @@
-import { EnvironmentId, ProviderInstanceId, ThreadId, type ServerConfig } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerConfig } from "@t3tools/contracts/server";
 import { describe, expect, it } from "vite-plus/test";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import { computeThreadMoveAvailability, createThreadMovePlanner } from "./threadOrder";
 import { createThreadRowProviderInstanceResolver } from "./thread-provider-instance";

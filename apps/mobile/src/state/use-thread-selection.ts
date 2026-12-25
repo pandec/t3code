@@ -2,17 +2,16 @@ import { useAtomValue } from "@effect/atom-react";
 import { useRoute, type RouteProp } from "@react-navigation/native";
 import { useState } from "react";
 import { useMessages } from "gt-react-native";
-import {
-  EnvironmentId,
-  ThreadId,
-  type ScopedProjectRef,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts/environment";
 import { presentThreadShellFromProjection } from "@t3tools/client-runtime/state/thread-execution";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
 import { visibilityParentKey } from "@t3tools/client-runtime/state/threads";
-import type { EnvironmentThreadStructure } from "@t3tools/client-runtime/state/models";
-import { Atom } from "effect/reactivity";
+import type {
+  EnvironmentThreadOutline,
+  ThreadStructure,
+} from "@t3tools/client-runtime/state/models";
+import * as Atom from "effect/reactivity/Atom";
 
 import { scopedThreadKey } from "../lib/scopedEntities";
 import { useProject, useQuietThreadShell } from "./entities";
@@ -39,9 +38,12 @@ function firstRouteParam(value: string | string[] | undefined): string | null {
   return first === undefined || first.trim().length === 0 ? null : first;
 }
 
-const EMPTY_QUIET_THREAD_ATOM = Atom.make<EnvironmentThreadStructure | null>(null).pipe(
-  Atom.withLabel("mobile-thread-selection-quiet:empty"),
+const EMPTY_THREAD_OUTLINE_ATOM = Atom.make<EnvironmentThreadOutline | null>(null).pipe(
+  Atom.withLabel("mobile-thread-selection-outline:empty"),
 );
+const EMPTY_DETAIL_SHELL_ATOM = Atom.make<ReturnType<
+  typeof presentThreadShellFromProjection
+> | null>(null).pipe(Atom.withLabel("mobile-thread-selection-detail-shell:empty"));
 
 function useResolvedThreadSelection(params: ThreadSelectionRouteParams | undefined) {
   const resolve = useMessages();
@@ -90,16 +92,25 @@ function useResolvedThreadSelection(params: ThreadSelectionRouteParams | undefin
   const selectedThreadDetail =
     useAtomValue(
       needsDetail && selectedThreadDetailRef !== null
-        ? environmentThreadDetails.quietThreadAtom(selectedThreadDetailRef)
-        : EMPTY_QUIET_THREAD_ATOM,
+        ? environmentThreadDetails.threadOutlineAtom(selectedThreadDetailRef)
+        : EMPTY_THREAD_OUTLINE_ATOM,
     )?.projection ?? null;
+  const threadDetailToShell = (projection: ThreadStructure | null) =>
+    projection && selectedThreadRef
+      ? presentThreadShellFromProjection(selectedThreadRef.environmentId, projection)
+      : null;
+  // Run status and row counts come from the rows; held while equal so tool updates skip this screen.
+  const selectedThreadDetailShell = useAtomValue(
+    needsDetail && selectedThreadDetailRef !== null
+      ? environmentThreadDetails.structureValueAtom(selectedThreadDetailRef, threadDetailToShell)
+      : EMPTY_DETAIL_SHELL_ATOM,
+  );
   const resolvedThread =
     selectedThreadShell ??
-    (selectedThreadRef !== null && selectedThreadDetail !== null
-      ? presentThreadShellFromProjection(selectedThreadRef.environmentId, selectedThreadDetail)
-      : pendingCreation !== null
-        ? pendingThreadCreationShell(pendingCreation.message, resolve)
-        : null);
+    selectedThreadDetailShell ??
+    (pendingCreation !== null
+      ? pendingThreadCreationShell(pendingCreation.message, resolve)
+      : null);
   const hiddenKeys = useAtomValue(environmentThreadShells.hiddenThreadKeysAtom);
   const hidingAnywhere = useAtomValue(environmentThreadShells.anyEnvironmentHidingAtom);
   const parentKey =

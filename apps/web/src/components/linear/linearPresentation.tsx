@@ -1,4 +1,4 @@
-import type { LinearIssue, LinearIssueState, LinearUser } from "@t3tools/contracts";
+import type { LinearIssue, LinearIssueState, LinearUser } from "@t3tools/contracts/linear";
 
 import { cn } from "~/lib/utils";
 

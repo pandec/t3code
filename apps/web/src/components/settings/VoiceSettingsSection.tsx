@@ -1,4 +1,5 @@
-import { READ_ALOUD_LABELS, type EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { READ_ALOUD_LABELS } from "@t3tools/contracts/readAloud";
 import { DEFAULT_UNIFIED_SETTINGS } from "@t3tools/contracts/settings";
 
 import { useEnvironmentSettings, useUpdateEnvironmentSettings } from "../../hooks/useSettings";

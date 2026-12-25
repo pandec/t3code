@@ -17,7 +17,8 @@ import {
   MIN_STEER_GRACE_WINDOW_MS,
   type SidebarThreadProviderIconVisibility,
 } from "@t3tools/contracts/settings";
-import { AuthSettingsWriteScope, type EnvironmentId } from "@t3tools/contracts";
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { normalizeLinearTeamKeys } from "@t3tools/contracts/settings";
 import { formatUsd } from "@t3tools/shared/usageFormat";
 

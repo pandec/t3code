@@ -4,20 +4,22 @@
  * never resume one session. Imported Codex sessions resume strictly, never
  * silently replaced by a fresh native session.
  */
+import { EventId, type ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { DEFAULT_MODEL_BY_PROVIDER } from "@t3tools/contracts/model";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2ProviderThread,
+  OrchestrationV2ThreadShell,
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
-  DEFAULT_MODEL_BY_PROVIDER,
   DEFAULT_PROVIDER_INTERACTION_MODE,
   DEFAULT_RUNTIME_MODE,
-  EventId,
-  type ModelSelection,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2ProviderThread,
-  type OrchestrationV2ThreadShell,
-  type ProjectId,
-  ProviderDriverKind,
-  type ProviderInstanceId,
   type ProviderInteractionMode,
   type RuntimeMode,
+} from "@t3tools/contracts/providerPolicy";
+import {
   type SessionImportCandidate,
   SessionImportError,
   type SessionImportForkThreadPayload,
@@ -25,8 +27,7 @@ import {
   type SessionImportPayload,
   type SessionImportResult,
   type SessionImportWarning,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/sessionImport";
 import { formatForkedThreadTitle } from "@t3tools/shared/composerTrigger";
 import { validateProviderOptionSelectionsStrict } from "@t3tools/shared/model";
 import * as Context from "effect/Context";

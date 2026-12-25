@@ -6,23 +6,24 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
-  ClaudeSettings,
   CommandId,
   MessageId,
-  type ModelSelection,
-  type OrchestrationV2ProviderSession,
-  type OrchestrationV2ProviderThread,
-  type OrchestrationV2StoredEvent,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   type ProviderSessionId,
   ProviderThreadId,
   ProviderTurnId,
   type RunId,
   ThreadId,
   TurnItemId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type {
+  OrchestrationV2ProviderSession,
+  OrchestrationV2ProviderThread,
+  OrchestrationV2StoredEvent,
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ClaudeSettings } from "@t3tools/contracts/settings";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -1156,6 +1157,7 @@ const makeClaudeRegistry = Effect.gen(function* () {
                 setPermissionMode: () => Effect.void,
                 renameSession: () => Effect.void,
                 backgroundTasks: () => Effect.succeed(false),
+                hasListeningServer: Effect.succeed(false),
                 mcpServerStatus: Effect.succeed([]),
                 readMcpResource: () => Effect.die("unexpected MCP resource read"),
                 callMcpTool: () => Effect.die("unexpected MCP tool call"),

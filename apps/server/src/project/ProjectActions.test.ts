@@ -1,10 +1,7 @@
 import { expect, it } from "@effect/vitest";
-import {
-  type Project,
-  ProjectId,
-  type ProjectScript,
-  type ServerSettingsError,
-} from "@t3tools/contracts";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { Project, ProjectScript } from "@t3tools/contracts/project";
+import type { ServerSettingsError } from "@t3tools/contracts/settings";
 import { resolveProjectScripts } from "@t3tools/shared/projectScripts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

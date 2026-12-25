@@ -6,7 +6,7 @@
  * @module usageCoverage
  */
 import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
-import type { UsageSummary } from "@t3tools/contracts";
+import type { UsageSummary } from "@t3tools/contracts/usage";
 
 /** One environment's answer, reduced to what the page can act on. */
 export type EnvironmentUsageState =

@@ -1,7 +1,7 @@
 import { mergeThreadGroups } from "@t3tools/shared/threadGroups";
 import { useAtomValue } from "@effect/atom-react";
 import { deadlineStore, minuteTick } from "@t3tools/client-runtime/clock";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 import {
   reconcilePendingThreadOrder,

@@ -7,14 +7,15 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentPresentation } from "@t3tools/client-runtime/connection";
-import { AuthSettingsWriteScope, type EnvironmentId } from "@t3tools/contracts";
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { SavedPrompt, SavedPromptLibrary } from "@t3tools/contracts/settings";
 import {
   buildSavedPromptSyncPatches,
   resolveSavedPromptLibrary,
   stampSavedPromptLibrary,
 } from "@t3tools/client-runtime/state/saved-prompts";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 import { environmentPresentations } from "~/state/presentation";
 import { serverEnvironment } from "~/state/server";

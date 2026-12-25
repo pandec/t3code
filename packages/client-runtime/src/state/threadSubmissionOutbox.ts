@@ -3,14 +3,13 @@ import {
   EnvironmentId,
   IsoDateTime,
   MessageId,
-  MessageInputOrigin,
-  ModelSelection,
-  OrchestrationMessageContext,
   ProjectId,
-  ProviderInteractionMode,
-  RuntimeMode,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { OrchestrationMessageContext } from "@t3tools/contracts/composerContext";
+import { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { MessageInputOrigin } from "@t3tools/contracts/orchestrationV2";
+import { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import * as Schema from "effect/Schema";
 
 import { isTransportConnectionErrorMessage } from "../errors/transport.ts";

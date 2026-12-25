@@ -1,4 +1,6 @@
-import type { ProviderInstanceId, RunId, ServerProvider } from "@t3tools/contracts";
+import type { RunId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 
 import { type EnvironmentThreadShell, threadRuntimeIsActive } from "./models.ts";
 

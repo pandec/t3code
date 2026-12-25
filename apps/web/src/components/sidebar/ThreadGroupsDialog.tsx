@@ -3,7 +3,7 @@ import { threadGroupSections } from "@t3tools/shared/threadGroups";
 import { randomUUID } from "~/lib/utils";
 import { cn } from "~/lib/utils";
 import { useEffect, useRef, useState } from "react";
-import type { CustomThreadGroup } from "@t3tools/contracts";
+import type { CustomThreadGroup } from "@t3tools/contracts/threadGroups";
 import {
   DndContext,
   PointerSensor,

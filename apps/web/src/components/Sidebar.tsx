@@ -1,6 +1,6 @@
 import { liveShellEnvironmentIdsAtom } from "../state/shell";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { type M, msg, useGT, useMessages, plural, part } from "gt-react";
+import { T, type M, msg, useGT, useMessages, plural, part } from "gt-react";
 import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
 import { textDirection } from "../textDirection";
 import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
@@ -19,7 +19,9 @@ import { requestCustomSnooze } from "./customSnoozeDialogStore";
 import { useAtomValue } from "@effect/atom-react";
 import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import { useStore } from "zustand";
+import { readNewThreadProjectRef } from "../lib/newThreadProject";
 import * as Schema from "effect/Schema";
 import {
   DndContext,
@@ -52,6 +54,7 @@ import {
   createMemoizedSettledThreadSorter,
   PROJECT_FOLDER_PREVIEW_COUNT,
   resolveThreadListSection,
+  canLeadThreadList,
   searchThreadList,
   THREAD_LIST_SETTLED_INITIAL_COUNT,
   THREAD_LIST_SETTLED_PAGE_COUNT,
@@ -65,6 +68,7 @@ import {
 } from "@t3tools/client-runtime/state/thread-groups";
 import {
   filterSearchableThreads,
+  leadFor,
   nextShownOrder,
   threadSearchMatchKey,
   threadSearchSubject,
@@ -87,19 +91,15 @@ import {
   scopedProjectKey,
   scopedThreadKey,
 } from "@t3tools/client-runtime/environment";
-import {
-  type AccentTintIntensityPercent,
-  AuthOrchestrationOperateScope,
-  type ContextMenuItem,
-  type ContextMenuSource,
-  type EnvironmentId,
-  type ProjectId,
-  type ScopedProjectRef,
-  type ScopedThreadRef,
-  type SidebarProjectAccentColor,
-  type ThreadGroup,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ContextMenuItem, ContextMenuSource } from "@t3tools/contracts/ipc";
+import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
+import type {
+  AccentTintIntensityPercent,
+  SidebarProjectAccentColor,
+} from "@t3tools/contracts/settings";
 import {
   resolveListedAncestorThreadRef,
   selectRecentArchivedThreads,
@@ -115,7 +115,6 @@ import {
   FolderIcon,
   FolderPlusIcon,
   GroupIcon,
-  ArrowUpLeftIcon,
   InboxIcon,
   FlameIcon,
   ListFilterIcon,
@@ -135,6 +134,7 @@ import {
   useState,
   useSyncExternalStore,
   type CSSProperties,
+  type RefObject,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
@@ -166,7 +166,7 @@ import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
 import { SidebarFolderDrop } from "./sidebar/SidebarFolderDrop";
 import {
   groupIconFallbacks,
-  isSubfolderOfRepositoryGroup,
+  projectDisplayNamesByKey,
   pickableProjectGroups,
   selectProjectGroupingSettings,
 } from "@t3tools/client-runtime/state/project-grouping";
@@ -385,7 +385,14 @@ import { useComposerHandleContext } from "../composerHandleContext";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useShownThreadRouteTarget } from "../hooks/useShownThreadRouteTarget";
 import {
-  SidebarSearchResultRow,
+  activeSearchResultIndex,
+  createSearchHighlight,
+  SidebarRecentSearches,
+  SidebarThreadSearchResults,
+  searchResultElementId,
+  type SearchHighlight,
+} from "./sidebar/SidebarSearchResults";
+import {
   SortableThreadRow,
   type SidebarProviderEntry,
   type SidebarSweepAction,
@@ -1040,19 +1047,13 @@ function useSidebarLookups() {
   const projectByKey = new Map(
     projects.map((project) => [`${project.environmentId}:${project.id}`, project] as const),
   );
-  const projectDisplayNameByKey = new Map(
-    projectGroups.flatMap((group) =>
-      group.memberProjectRefs.map((ref) => {
-        const key = `${ref.environmentId}:${ref.projectId}` as const;
-        const project = projectByKey.get(key);
-        return [
-          key,
-          project && isSubfolderOfRepositoryGroup(group.projectKey, project)
-            ? project.title
-            : group.displayName,
-        ] as const;
-      }),
-    ),
+  const projectDisplayNameByKey = projectDisplayNamesByKey(
+    projects,
+    projectGroups.map((group) => ({
+      key: group.projectKey,
+      label: group.displayName,
+      memberProjectRefs: group.memberProjectRefs,
+    })),
   );
   return {
     projects,
@@ -1741,11 +1742,47 @@ function useSidebarRecentArchive(input: {
   };
 }
 
-const scrollRecentSearchIntoView = (node: HTMLElement | null) => {
-  node?.scrollIntoView({ block: "nearest" });
-};
-
-const threadSearchResultId = (index: number) => `sidebar-thread-search-result-${index}`;
+/** The part of the header that follows the highlighted result. */
+function SidebarSearchInput({
+  inputRef,
+  ...props
+}: {
+  inputRef: RefObject<HTMLInputElement | null>;
+  query: string;
+  onQueryChange: (value: string) => void;
+  onFocus: () => void;
+  onKeyDown: (event: ReactKeyboardEvent<HTMLInputElement>) => void;
+  isSearching: boolean;
+  resultKeys: ReadonlyArray<string>;
+  highlight: SearchHighlight;
+}) {
+  const gt = useGT();
+  const activeIndex = useStore(props.highlight, ({ key }) =>
+    activeSearchResultIndex(props.resultKeys, key, !props.isSearching),
+  );
+  const resultsVisible = props.resultKeys.length > 0;
+  return (
+    <input
+      ref={inputRef}
+      type="search"
+      dir={textDirection(props.query) ?? "auto"}
+      value={props.query}
+      onChange={(event) => props.onQueryChange(event.currentTarget.value)}
+      onFocus={props.onFocus}
+      onKeyDown={props.onKeyDown}
+      placeholder="Search threads or PRs"
+      aria-label={gt`Search threads`}
+      role="combobox"
+      aria-autocomplete="list"
+      aria-expanded={resultsVisible}
+      aria-controls={resultsVisible ? "sidebar-thread-search-results" : undefined}
+      aria-activedescendant={
+        resultsVisible && activeIndex >= 0 ? searchResultElementId(activeIndex) : undefined
+      }
+      className="min-w-0 flex-1 bg-transparent text-sm font-medium text-sidebar-foreground outline-none placeholder:text-sidebar-muted-foreground"
+    />
+  );
+}
 
 // Continuations that outlive a render read the open thread from the router.
 function readRouteThreadKey(router: AnyRouter): string | null {
@@ -1824,6 +1861,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRevealSta
   const accentTint = useAccentTintSettings();
   useProjectAccentColorMigration(projects);
   const hideSettleButton = useClientSettings((s) => s.sidebarHideSettleButton);
+  const projectScopeTriggerRef = useRef<HTMLButtonElement>(null);
   const projectFilterRowRef = useRef<HTMLDivElement>(null);
   const [activeWorkFilterStored, setActiveWorkFilter] = useLocalStorage(
     ACTIVE_WORK_FILTER_KEY,
@@ -2019,32 +2057,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRevealSta
   // the sidebar, and because a reload must not silently widen the view. Scope
   // and hidden keys are mutually exclusive; each interaction writes both lists
   // together so the latest click wins without stale overlap.
-  const projectScopeKeys: SidebarProjectScope =
-    storedProjectScopeKeys === null ? null : new Set(storedProjectScopeKeys);
-  const hiddenProjectKeys = new Set(storedHiddenProjectKeys);
   const showProjectEnvironments = projectGroupsSpanEnvironments(projectGroups);
   const scopeGroups = pickableProjectGroups(projectGroups);
-  const scopedProjectGroups =
-    projectScopeKeys === null
-      ? []
-      : projectGroups.filter((project) => projectScopeKeys.has(project.projectKey));
-  const singleScopedProjectGroup =
-    projectScopeKeys?.size === 1 && scopedProjectGroups.length === 1
-      ? scopedProjectGroups[0]!
-      : null;
-  const resolvedProjectScopeKeys = resolveSidebarProjectScope(projectGroups, projectScopeKeys);
-  const chosenScopedProjectKeys = resolveSidebarProjectScopePhysicalKeys(
-    projectGroups,
-    resolvedProjectScopeKeys,
-  );
-  const resolvedHiddenProjectKeys =
-    resolveSidebarProjectScope(projectGroups, hiddenProjectKeys) ?? new Set<string>();
-  const chosenHiddenProjectKeys =
-    resolveSidebarProjectScopePhysicalKeys(projectGroups, resolvedHiddenProjectKeys) ??
-    new Set<string>();
-  // A route reveal clears whichever fork filter (project multi-select, hidden
-  // projects, environments) hides the opened thread. Render decides, so the new
-  // route's first frame already lists the row; its ref callback scrolls to it.
   const revealPendingKeys = [
     pendingSidebarRouteReveal(routeReveal, routeRevealKey, routeKeyInPlace),
     pendingSidebarRouteReveal(secondaryReveal, secondaryRevealKey),
@@ -2057,24 +2071,62 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRevealSta
           revealPendingKeys.includes(threadShellKey(candidate)) &&
           filterSidebarV2VisibleThreads([candidate], null, delegatedUnderParent).length === 1,
       );
-  const revealClearsProjects = revealThreads.some((revealThread) => {
-    const revealProjectKey = `${revealThread.environmentId}:${revealThread.projectId}`;
-    return (
-      chosenHiddenProjectKeys.has(revealProjectKey) ||
-      (chosenScopedProjectKeys !== null && !chosenScopedProjectKeys.has(revealProjectKey))
-    );
-  });
-  const scopedProjectKeys = revealClearsProjects ? null : chosenScopedProjectKeys;
-  // Boring mode folds active threads into the scoped projects' folders, or every project's.
-  const folderScope = revealClearsProjects ? null : resolvedProjectScopeKeys;
+  const chosenScope = storedProjectScopeKeys === null ? null : new Set(storedProjectScopeKeys);
+  const chosenHidden = new Set(storedHiddenProjectKeys);
+  // Both panes can open before the same commit. Preserve unavailable choices across reconnects.
+  const widenedFilters = (() => {
+    if (revealThreads.length === 0 || (chosenScope === null && chosenHidden.size === 0))
+      return null;
+    const scope = chosenScope === null ? null : new Set(chosenScope);
+    const hidden = new Set(chosenHidden);
+    const scopedKeys = resolveSidebarProjectScopePhysicalKeys(projectGroups, chosenScope);
+    const hiddenKeys = resolveSidebarProjectScopePhysicalKeys(projectGroups, chosenHidden);
+    for (const thread of revealThreads) {
+      const key = `${thread.environmentId}:${thread.projectId}`;
+      if (scopedKeys?.has(key) !== false && !hiddenKeys?.has(key)) continue;
+      const group = scopeGroups.find((candidate) =>
+        candidate.memberProjects.some(
+          (member) =>
+            member.environmentId === thread.environmentId &&
+            member.id === thread.projectId &&
+            member.archivedAt == null,
+        ),
+      );
+      // No project can be added for an archived or missing project.
+      if (!group) return { scope: null, hidden: new Set<string>() };
+      scope?.add(group.projectKey);
+      hidden.delete(group.projectKey);
+    }
+    return scope?.size === chosenScope?.size && hidden.size === chosenHidden.size
+      ? null
+      : { scope, hidden };
+  })();
+  const projectScopeKeys = widenedFilters === null ? chosenScope : widenedFilters.scope;
+  const hiddenProjectKeys = widenedFilters?.hidden ?? chosenHidden;
+  const scopedProjectGroups =
+    projectScopeKeys === null
+      ? []
+      : projectGroups.filter((project) => projectScopeKeys.has(project.projectKey));
+  const singleScopedProjectGroup =
+    projectScopeKeys?.size === 1 && scopedProjectGroups.length === 1
+      ? scopedProjectGroups[0]!
+      : null;
+  const resolvedProjectScopeKeys = resolveSidebarProjectScope(projectGroups, projectScopeKeys);
+  const scopedProjectKeys = resolveSidebarProjectScopePhysicalKeys(
+    projectGroups,
+    resolvedProjectScopeKeys,
+  );
+  const resolvedHiddenProjectKeys =
+    resolveSidebarProjectScope(projectGroups, hiddenProjectKeys) ?? new Set<string>();
+  const hiddenPhysicalProjectKeys =
+    resolveSidebarProjectScopePhysicalKeys(projectGroups, resolvedHiddenProjectKeys) ??
+    new Set<string>();
+  const folderScope = resolvedProjectScopeKeys;
   const folderProjectGroups =
     folderScope === null
       ? // An archived project keeps a folder for its active threads, below the rest.
         [...scopeGroups, ...projectGroups.filter((project) => project.archived)]
       : projectGroups.filter((project) => folderScope.has(project.projectKey));
-  const hiddenPhysicalProjectKeys = revealClearsProjects
-    ? new Set<string>()
-    : chosenHiddenProjectKeys;
   const environmentFilter = useSidebarEnvironmentFilter({
     environments: sidebarEnvironments,
     environmentsReady,
@@ -2099,16 +2151,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRevealSta
   // holds the filters that decide a widening.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- persists the filter widening a route reveal decided during render.
   useEffect(() => {
-    if (revealClearsProjects) {
-      updateSidebarProjectFilters(() => ({ scopeKeys: null, hiddenProjectKeys: [] }));
+    if (widenedFilters !== null) {
+      updateSidebarProjectFilters(() => ({
+        scopeKeys: widenedFilters.scope === null ? null : [...widenedFilters.scope],
+        hiddenProjectKeys: [...widenedFilters.hidden],
+      }));
     }
     if (revealClearsEnvironment) selectAllEnvironments();
-  }, [
-    revealClearsEnvironment,
-    revealClearsProjects,
-    selectAllEnvironments,
-    updateSidebarProjectFilters,
-  ]);
+  }, [revealClearsEnvironment, widenedFilters, selectAllEnvironments, updateSidebarProjectFilters]);
   const revealActiveRow = useActiveRowReveal(routeReveal, routeRevealKey, routeKeyInPlace);
   const [departingThreadKey, setDepartingThreadKey] = useState<string | null>(null);
   if (departingThreadKey !== null && departingThreadKey !== routeThreadKey) {
@@ -2313,6 +2363,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRevealSta
       !hiddenPhysicalProjectKeys.has(projectKey)
     );
   };
+  const newThreadProjectRef = (ref: ScopedProjectRef) => {
+    const ready = readNewThreadProjectRef(ref);
+    return isProjectRefVisible(ready) ? ready : ref;
+  };
   const startThreadInProjectFolder = useStableCallback((group: SidebarProjectSnapshot) => {
     const [entry] = buildSidebarProjectPickerEntries({
       groups: [group],
@@ -2328,7 +2382,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRevealSta
       (isProjectRefVisible(scopeProjectRef(group.environmentId, group.id)) ? group : null);
     if (!target) return;
     if (isMobile) setOpenMobile(false);
-    void handleNewThread(scopeProjectRef(target.environmentId, target.id), {
+    void handleNewThread(newThreadProjectRef(scopeProjectRef(target.environmentId, target.id)), {
       customGroupId: PROJECT_DEFAULT_THREAD_GROUP,
     });
   });
@@ -2384,9 +2438,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRevealSta
   // this hold so a second drop cannot replace an unconfirmed placement.
   const [optimisticDrop, setOptimisticDrop] = useState<SidebarOptimisticDrop | null>(null);
   const threadSearchInputRef = useRef<HTMLInputElement>(null);
-  const [searchHighlightKey, setSearchHighlightKey] = useState<string | null>(null);
-  const [scrollActiveSearchResult, setScrollActiveSearchResult] = useState(true);
-  const [isKeyboardSearchHighlight, setIsKeyboardSearchHighlight] = useState(false);
+  const [searchHighlight] = useState(createSearchHighlight);
+  const isSearchHighlightMoved = useStore(searchHighlight, ({ key }) => key !== null);
+  const [lostSearchHighlightKey, setLostSearchHighlightKey] = useState<string | null>(null);
+  const clearSearchHighlight = () => searchHighlight.setState({ key: null, scrollIntoView: true });
   const [renamingThreadRef, setRenamingThreadRef] = useState<ScopedThreadRef | null>(null);
   const canOperateRenamingThread = useEnvironmentScope(
     renamingThreadRef?.environmentId ?? null,
@@ -2673,24 +2728,26 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRevealSta
             thread,
           ]),
         );
+  const searchSubjectOf = (key: string) => {
+    const thread = threadByMatchKey?.get(key);
+    return thread
+      ? threadSearchSubject(
+          thread,
+          searchProjectTitleOf(thread),
+          searchEnvironmentLabelOf?.(thread),
+        )
+      : undefined;
+  };
+  // oxlint-disable-next-line react/purity -- Recency ranking samples the clock when the search matches change; the compiler recomputes it only then.
+  const searchRankedAt = Date.now();
   const rankedServerMatches =
     threadByMatchKey === null
       ? []
       : rankMessageMatches(
           threadSearch.matches,
-          (match) => {
-            const thread = threadByMatchKey.get(threadSearchMatchKey(match));
-            return thread
-              ? threadSearchSubject(
-                  thread,
-                  searchProjectTitleOf(thread),
-                  searchEnvironmentLabelOf?.(thread),
-                )
-              : undefined;
-          },
+          (match) => searchSubjectOf(threadSearchMatchKey(match)),
           foldSearchQuery(threadSearchQuery),
-          // oxlint-disable-next-line react/purity -- Recency ranking samples the clock when the search matches change; the compiler recomputes it only then.
-          Date.now(),
+          searchRankedAt,
           // A list filter, as on mobile: a pick would move rows unexplained.
           { picks: false },
         );
@@ -2703,19 +2760,34 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRevealSta
     threadSearch.query,
     [...serverMatchByKey.keys()],
     Number.POSITIVE_INFINITY,
-    { locked: searchHighlightKey !== null || threadSearch.isSettled },
+    {
+      locked: isSearchHighlightMoved || threadSearch.isSettled,
+      canLead: (key) =>
+        canLeadThreadList({
+          match: serverMatchByKey.get(key),
+          subject: searchSubjectOf(key),
+          openThreadKey: routeRowThreadKey,
+          query: threadSearch.query,
+          now: searchRankedAt,
+        }),
+    },
   );
   if (messageOrder !== shownMessageOrder) setShownMessageOrder(messageOrder);
-  const { titleMatches: threadTitleResults, contentMatches: threadContentResults } =
-    searchThreadList(searchCandidates, threadSearchQuery, new Set(messageOrder.keys), undefined, {
+  const leadKey = leadFor(messageOrder, threadSearchQuery);
+  const { results: threadSearchResults, contentMatches: threadContentResults } = searchThreadList(
+    searchCandidates,
+    threadSearchQuery,
+    new Map(messageOrder.keys.map((key) => [key, { leads: key === leadKey }])),
+    undefined,
+    {
       projectTitleOf: searchProjectTitleOf,
       ...(searchEnvironmentLabelOf === undefined
         ? {}
         : { environmentLabelOf: searchEnvironmentLabelOf }),
       // Keep the unvirtualized sidebar search list bounded when a query matches a large project name.
       titleLimit: 50,
-    });
-  const threadSearchResults = [...threadTitleResults, ...threadContentResults];
+    },
+  );
   // Only rows listed for their messages show one, and open find on it.
   const threadSearchMatchByKey = new Map(
     threadContentResults.flatMap((thread) => {
@@ -2733,21 +2805,27 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRevealSta
         scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
       );
 
-  // The highlight follows its thread, so rows that arrive late do not move
-  // it under Enter; a new query starts at the top.
-  const searchHighlightIndex =
-    searchHighlightKey === null ? -1 : searchResultKeys.indexOf(searchHighlightKey);
-  const activeSearchResultIndex = showRecentSearches
-    ? searchHighlightIndex
-    : Math.max(0, searchHighlightIndex);
-  if (searchHighlightIndex < 0 && !scrollActiveSearchResult) {
-    setScrollActiveSearchResult(true);
+  // Reads the highlight without following it, so a move does not render the sidebar.
+  const missingSearchHighlightKey = useStore(searchHighlight, ({ key }) =>
+    key === null || searchResultKeys.includes(key) ? null : key,
+  );
+  if (missingSearchHighlightKey !== null && missingSearchHighlightKey !== lostSearchHighlightKey) {
+    setLostSearchHighlightKey(missingSearchHighlightKey);
   }
-  const highlightSearchResult = (index: number, keyboard: boolean) => {
-    setScrollActiveSearchResult(keyboard);
-    setIsKeyboardSearchHighlight(keyboard);
-    setSearchHighlightKey(searchResultKeys[index] ?? null);
+  const readActiveSearchResultIndex = () =>
+    activeSearchResultIndex(searchResultKeys, searchHighlight.getState().key, showRecentSearches);
+  const highlightSearchResult = (index: number, isKeyboard: boolean) => {
+    // Setting the same null again can still render the sidebar once.
+    if (lostSearchHighlightKey !== null) setLostSearchHighlightKey(null);
+    searchHighlight.setState({
+      key: searchResultKeys[index] ?? null,
+      isKeyboard,
+      scrollIntoView: isKeyboard,
+    });
   };
+  const highlightHoveredSearchResult = useStableCallback((index: number) => {
+    if (readActiveSearchResultIndex() !== index) highlightSearchResult(index, false);
+  });
 
   const {
     expanded: archivedShelfExpanded,
@@ -2924,15 +3002,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRevealSta
 
   const changeThreadSearch = (query: string) => {
     setThreadSearchQuery(query);
-    setScrollActiveSearchResult(true);
-    setIsKeyboardSearchHighlight(false);
-    setSearchHighlightKey(null);
+    searchHighlight.setState({ key: null, isKeyboard: false, scrollIntoView: true });
   };
   const clearThreadSearch = () => {
     useSearchQueryHistoryStore.getState().remember(threadSearchQuery);
     changeThreadSearch("");
   };
-  const selectThreadSearchResult = (thread: EnvironmentThreadShell) => {
+  const selectThreadSearchResult = useStableCallback((thread: EnvironmentThreadShell) => {
     useSearchQueryHistoryStore.getState().remember(threadSearchQuery);
     const ref = scopeThreadRef(thread.environmentId, thread.id);
     // A row listed for a message match opens find on it, as the palette does.
@@ -2942,7 +3018,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRevealSta
     const query = threadSearch.query;
     openThreadFromSidebar(ref);
     if (match) openThreadFindOnQuery(scopedThreadKey(ref), findForMessageMatch(match, query));
-  };
+  });
   const handleThreadSearchKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (event.key === "Escape" && !showThreadList) {
@@ -2958,20 +3034,21 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRevealSta
         useSearchQueryHistoryStore.getState().remember(threadSearchQuery);
       return;
     }
+    const activeIndex = readActiveSearchResultIndex();
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       const step = event.key === "ArrowDown" ? 1 : -1;
-      const from = activeSearchResultIndex < 0 && step < 0 ? 0 : activeSearchResultIndex;
+      const from = activeIndex < 0 && step < 0 ? 0 : activeIndex;
       highlightSearchResult((from + step + count) % count, true);
       return;
     }
-    if (event.key === "Enter" && activeSearchResultIndex >= 0) {
+    if (event.key === "Enter" && activeIndex >= 0) {
       event.preventDefault();
       if (showRecentSearches) {
-        changeThreadSearch(recentSearches[activeSearchResultIndex]!);
+        changeThreadSearch(recentSearches[activeIndex]!);
         return;
       }
-      const result = threadSearchResults[activeSearchResultIndex];
+      const result = threadSearchResults[activeIndex];
       if (result) selectThreadSearchResult(result);
     }
   };
@@ -3130,7 +3207,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRevealSta
       else if (nextRef) navigateToThread(nextRef);
       else if (shell) {
         const openNewDraft = () =>
-          handleNewThread(scopeProjectRef(shell.environmentId, shell.projectId));
+          handleNewThread(
+            newThreadProjectRef(scopeProjectRef(shell.environmentId, shell.projectId)),
+          );
         void (advance ? openDraftInActivePane(openNewDraft) : openNewDraft());
       } else void router.navigate({ to: "/" });
     };
@@ -5044,14 +5123,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRevealSta
     });
     if (scopedProjectRef) {
       if (isMobile) setOpenMobile(false);
-      void handleNewThread(scopedProjectRef, { customGroupId: PROJECT_DEFAULT_THREAD_GROUP });
+      void handleNewThread(newThreadProjectRef(scopedProjectRef), {
+        customGroupId: PROJECT_DEFAULT_THREAD_GROUP,
+      });
       return;
     }
     const context = {
       activeDraftThread: paneDraftThread,
       activeThread: paneThread,
       defaultProjectRef: newThreadContext.defaultProjectRef,
-      handleNewThread,
+      handleNewThread: (ref: ScopedProjectRef) =>
+        handleNewThread(newThreadProjectRef(ref), { customGroupId: PROJECT_DEFAULT_THREAD_GROUP }),
     };
     const targetProjectRef = resolveThreadActionProjectRef(context);
     const targetIsVisible = targetProjectRef !== null && isProjectRefVisible(targetProjectRef);
@@ -5142,35 +5224,21 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRevealSta
                 return;
               }
               setSearchFocused(false);
-              if (showRecentSearches) setSearchHighlightKey(null);
+              if (showRecentSearches) clearSearchHighlight();
             }}
           >
             <div className="isolate flex items-center gap-1">
               <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-sm font-medium text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground">
                 <SearchIcon className="size-4 shrink-0 text-sidebar-muted-foreground/80" />
-                <input
-                  ref={threadSearchInputRef}
-                  type="search"
-                  dir={textDirection(threadSearchQuery) ?? "auto"}
-                  value={threadSearchQuery}
-                  onChange={(event) => changeThreadSearch(event.currentTarget.value)}
+                <SidebarSearchInput
+                  inputRef={threadSearchInputRef}
+                  query={threadSearchQuery}
+                  onQueryChange={changeThreadSearch}
                   onFocus={() => setSearchFocused(true)}
                   onKeyDown={handleThreadSearchKeyDown}
-                  placeholder="Search threads or PRs"
-                  aria-label="Search threads"
-                  role="combobox"
-                  aria-autocomplete="list"
-                  aria-expanded={searchResultKeys.length > 0}
-                  aria-controls={
-                    searchResultKeys.length > 0 ? "sidebar-thread-search-results" : undefined
-                  }
-                  aria-activedescendant={
-                    activeSearchResultIndex >= 0 &&
-                    activeSearchResultIndex < searchResultKeys.length
-                      ? `sidebar-thread-search-result-${activeSearchResultIndex}`
-                      : undefined
-                  }
-                  className="min-w-0 flex-1 bg-transparent text-sm font-medium text-sidebar-foreground outline-none placeholder:text-sidebar-muted-foreground"
+                  isSearching={isSearchingThreads}
+                  resultKeys={searchResultKeys}
+                  highlight={searchHighlight}
                 />
                 {isSearchingThreads ? (
                   <Button
@@ -5279,6 +5347,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRevealSta
                 <div className="relative min-w-0 flex-1">
                   <Menu open={projectScopeMenuOpen} onOpenChange={handleProjectScopeMenuOpenChange}>
                     <MenuTrigger
+                      ref={projectScopeTriggerRef}
                       render={
                         <SidebarMenuButton
                           aria-label={`Filter threads by project: ${projectScopeDetail}`}
@@ -5299,16 +5368,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRevealSta
                       ) : (
                         <ListFilterIcon className="size-4 shrink-0" />
                       )}
-                      <span className="min-w-0 flex-1 truncate">{projectScopeLabel}</span>
+                      <span dir="auto" className="min-w-0 flex-1 truncate">
+                        {projectScopeLabel}
+                      </span>
                       {singleScopedProjectGroup && showProjectEnvironments ? (
                         <ProjectEnvironmentBadge
                           group={singleScopedProjectGroup}
                           primaryEnvironmentId={primaryEnvironmentId}
                           machineByEnvironmentId={environmentMachineById}
                         />
-                      ) : null}
-                      {projectScopeKeys !== null || hiddenProjectKeys.size > 0 ? (
-                        <span aria-hidden className="size-6 shrink-0" />
                       ) : null}
                       <ChevronDownIcon className="-mr-px size-4 shrink-0" />
                     </MenuTrigger>
@@ -5453,24 +5521,39 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRevealSta
                       })}
                     </MenuPopup>
                   </Menu>
-                  {projectScopeKeys !== null || hiddenProjectKeys.size > 0 ? (
-                    <SharedTooltipTrigger
-                      render={
-                        <button
-                          type="button"
-                          data-testid="sidebar-v2-project-filter-clear"
-                          aria-label="Clear project filter"
-                          className="absolute right-8 top-1/2 z-10 inline-flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-sidebar-muted-foreground/70 outline-none transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                          onClick={clearProjectFilters}
-                        >
-                          <XIcon className="size-3.5" />
-                        </button>
-                      }
-                      label="Clear project filter"
-                    />
-                  ) : null}
                 </div>
                 {newThreadButtonInProjectRow ? newThreadButton : null}
+              </div>
+            ) : null}
+            {projectScopeKeys !== null || hiddenProjectKeys.size > 0 ? (
+              <div className="mt-1 flex px-2">
+                <SharedTooltipTrigger
+                  label={<T>Show all projects</T>}
+                  render={
+                    <Button
+                      data-testid="sidebar-v2-project-filter-clear"
+                      variant="outline"
+                      size="xs"
+                      className="max-w-full"
+                      onClick={(event) => {
+                        clearProjectFilters();
+                        // Clearing unmounts this button; keyboard clicks (detail 0) keep focus in the header.
+                        if (event.detail === 0) projectScopeTriggerRef.current?.focus();
+                      }}
+                    />
+                  }
+                >
+                  <span className="sr-only">
+                    <T>Show all projects</T>
+                  </span>
+                  <ListFilterIcon aria-hidden />
+                  <span className="truncate" dir="auto">
+                    {projectScopeKeys === null
+                      ? projectScopeDetail
+                      : projectScopeDetailParts.join(", ")}
+                  </span>
+                  <XIcon aria-hidden />
+                </SharedTooltipTrigger>
               </div>
             ) : null}
           </SidebarGroup>
@@ -5479,58 +5562,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRevealSta
         <SidebarGroup className="flex-1" role="presentation">
           {showRecentSearches ? (
             <>
-              <ul
-                id="sidebar-thread-search-results"
-                role="listbox"
-                aria-label={gt`Recent searches`}
-                className="flex flex-col gap-px"
-              >
-                {recentSearches.map((query, index) => (
-                  <li
-                    key={query}
-                    role="presentation"
-                    className="group/recent-search"
-                    ref={index === 0 ? scrollRecentSearchIntoView : undefined}
-                  >
-                    <SidebarMenuButton
-                      type="button"
-                      role="option"
-                      tabIndex={-1}
-                      id={threadSearchResultId(index)}
-                      aria-selected={activeSearchResultIndex === index}
-                      isActive={activeSearchResultIndex === index}
-                      ref={
-                        activeSearchResultIndex === index && isKeyboardSearchHighlight
-                          ? scrollRecentSearchIntoView
-                          : undefined
-                      }
-                      onMouseMove={() => {
-                        if (activeSearchResultIndex !== index) highlightSearchResult(index, false);
-                      }}
-                      onPointerDown={(event) => event.preventDefault()}
-                      onClick={() => {
-                        changeThreadSearch(query);
-                        threadSearchInputRef.current?.focus();
-                      }}
-                    >
-                      <span
-                        className="min-w-0 flex-1 truncate"
-                        dir={textDirection(query) ?? "auto"}
-                      >
-                        {query}
-                      </span>
-                      <ArrowUpLeftIcon
-                        aria-hidden
-                        className={cn(
-                          "size-3.5 rtl:-scale-x-100",
-                          activeSearchResultIndex !== index &&
-                            "opacity-60 group-hover/recent-search:opacity-100",
-                        )}
-                      />
-                    </SidebarMenuButton>
-                  </li>
-                ))}
-              </ul>
+              <SidebarRecentSearches
+                queries={recentSearches}
+                highlight={searchHighlight}
+                onHighlight={highlightHoveredSearchResult}
+                onSelect={(query) => {
+                  changeThreadSearch(query);
+                  threadSearchInputRef.current?.focus();
+                }}
+              />
               <div className="mt-2 pl-0.5">
                 <Button
                   ref={clearSearchHistoryRef}
@@ -5539,7 +5579,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRevealSta
                   onPointerDown={(event) => event.preventDefault()}
                   onBlur={() => {
                     setSearchFocused(false);
-                    setSearchHighlightKey(null);
+                    clearSearchHighlight();
                   }}
                   onClick={() => {
                     changeThreadSearch("");
@@ -5561,74 +5601,30 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRevealSta
                   contextDragKeyRef.current = String(event.active.id);
                 }}
               >
-                <ul
-                  ref={searchResultsListRef}
-                  id="sidebar-thread-search-results"
-                  role="listbox"
-                  aria-label={gt`Thread search results`}
-                  className="flex flex-col gap-px"
-                >
-                  {threadSearchResults.map((thread, index) => {
-                    const threadKey = scopedThreadKey(
-                      scopeThreadRef(thread.environmentId, thread.id),
-                    );
-                    const isHighlighted = activeSearchResultIndex === index;
-                    return (
-                      <SidebarSearchResultRow
-                        isSettled={settledThreadKeys.has(threadKey)}
-                        key={threadKey}
-                        thread={thread}
-                        project={
-                          projectByKey.get(`${thread.environmentId}:${thread.projectId}`) ?? null
-                        }
-                        projectIconFallbacks={projectIconFallbacksByKey.get(
-                          `${thread.environmentId}:${thread.projectId}`,
-                        )}
-                        projectDisplayName={
-                          projectDisplayNameByKey.get(
-                            `${thread.environmentId}:${thread.projectId}`,
-                          ) ?? null
-                        }
-                        environmentLabel={environmentLabelById.get(thread.environmentId) ?? null}
-                        environmentMachine={
-                          environmentMachineById.get(thread.environmentId) ?? "server"
-                        }
-                        providerEntryByInstanceId={
-                          providerEntriesByEnvironment.get(thread.environmentId) ??
-                          EMPTY_PROVIDER_ENTRIES
-                        }
-                        projectAccentColor={
-                          projectAccentColorByKey.get(
-                            `${thread.environmentId}:${thread.projectId}`,
-                          ) ?? null
-                        }
-                        accentTintIntensityPercent={accentTint.intensityPercent}
-                        isHighlighted={isHighlighted}
-                        isKeyboardHighlighted={isHighlighted && isKeyboardSearchHighlight}
-                        scrollIntoView={isHighlighted && scrollActiveSearchResult}
-                        isRouteActive={routeRowThreadKey === threadKey}
-                        resultId={threadSearchResultId(index)}
-                        searchMatch={
-                          threadSearchMatchByKey.get(
-                            threadSearchMatchKey({
-                              environmentId: thread.environmentId,
-                              threadId: thread.id,
-                            }),
-                          ) ?? null
-                        }
-                        searchQuery={threadSearchQuery}
-                        searchMatchQuery={threadSearch.query}
-                        onHighlight={() => {
-                          if (activeSearchResultIndex === index) return;
-                          highlightSearchResult(index, false);
-                        }}
-                        onSelect={() => selectThreadSearchResult(thread)}
-                        onContextMenu={handleSearchResultContextMenu}
-                        onFileDropThreads={handleFileDrop}
-                      />
-                    );
-                  })}
-                </ul>
+                <SidebarThreadSearchResults
+                  listRef={searchResultsListRef}
+                  results={threadSearchResults}
+                  resultKeys={searchResultKeys}
+                  highlight={searchHighlight}
+                  lostHighlightKey={lostSearchHighlightKey}
+                  routeThreadKey={routeRowThreadKey}
+                  settledThreadKeys={settledThreadKeys}
+                  projectAccentColorByKey={projectAccentColorByKey}
+                  accentTintIntensityPercent={accentTint.intensityPercent}
+                  projectByKey={projectByKey}
+                  projectIconFallbacksByKey={projectIconFallbacksByKey}
+                  projectDisplayNameByKey={projectDisplayNameByKey}
+                  environmentLabelById={environmentLabelById}
+                  environmentMachineById={environmentMachineById}
+                  providerEntriesByEnvironment={providerEntriesByEnvironment}
+                  matchByKey={threadSearchMatchByKey}
+                  searchQuery={threadSearchQuery}
+                  searchMatchQuery={threadSearch.query}
+                  onHighlight={highlightHoveredSearchResult}
+                  onSelect={selectThreadSearchResult}
+                  onContextMenu={handleSearchResultContextMenu}
+                  onFileDropThreads={handleFileDrop}
+                />
               </DndContext>
             ) : (
               <p

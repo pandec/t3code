@@ -1,17 +1,17 @@
 import { makeThreadShellFixture } from "../../test-fixtures";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import {
-  AuthOrchestrationOperateScope,
-  CommandId,
   EnvironmentId,
   ProjectId,
-  ProviderInstanceId,
   RunId,
   ThreadId,
-  type ThreadTitleRegenerationOutcome,
-} from "@t3tools/contracts";
+  CommandId,
+} from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ThreadTitleRegenerationOutcome } from "@t3tools/contracts/threadTitle";
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const state = vi.hoisted(() => ({

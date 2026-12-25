@@ -1,10 +1,11 @@
 import { Debouncer } from "@tanstack/react-pacer";
-import { PullRequestMergeMethod } from "@t3tools/contracts";
+import { PullRequestMergeMethod } from "@t3tools/contracts/pullRequest";
 import * as Schema from "effect/Schema";
 import { create } from "zustand";
 import { normalizeProjectPathForComparison } from "@t3tools/client-runtime/state/projects";
 
 export const PERSISTED_STATE_KEY = "t3code:ui-state:v1";
+const TAB_PROJECT_SCOPE_KEY = "t3code:sidebar-project-scope:v1";
 const LEGACY_PERSISTED_STATE_KEYS = [
   "t3code:renderer-state:v8",
   "t3code:renderer-state:v7",
@@ -205,6 +206,35 @@ function readPersistedState(): UiState | null {
   } catch {
     return null;
   }
+}
+
+function writeTabProjectScope({
+  sidebarProjectScopeKeys,
+  sidebarHiddenProjectKeys,
+}: UiProjectState): void {
+  try {
+    window.sessionStorage.setItem(
+      TAB_PROJECT_SCOPE_KEY,
+      JSON.stringify({ sidebarProjectScopeKeys, sidebarHiddenProjectKeys }),
+    );
+  } catch {}
+}
+
+// Each tab keeps its own project filter across reloads. The shared copy seeds
+// new tabs and app launches, where sessionStorage starts empty.
+function readInitialState(): UiState {
+  const shared = readPersistedState() ?? initialState;
+  try {
+    const raw = window.sessionStorage.getItem(TAB_PROJECT_SCOPE_KEY);
+    if (raw !== null) {
+      const { sidebarProjectScopeKeys, sidebarHiddenProjectKeys } = parsePersistedState(
+        JSON.parse(raw),
+      );
+      return { ...shared, sidebarProjectScopeKeys, sidebarHiddenProjectKeys };
+    }
+  } catch {}
+  writeTabProjectScope(shared);
+  return shared;
 }
 
 export function persistState(state: UiState): boolean {
@@ -421,7 +451,7 @@ const debouncedPersistState = new Debouncer(
 );
 
 export const useUiStateStore = create<UiStateStore>((set) => ({
-  ...(readPersistedState() ?? initialState),
+  ...readInitialState(),
   markThreadVisited: (threadId, visitedAt) =>
     set((state) => {
       const next = markThreadVisited(state, threadId, visitedAt);
@@ -502,6 +532,12 @@ useUiStateStore.subscribe((state, previous) => {
   }
   if (state.sidebarProjectScopeKeys !== previous.sidebarProjectScopeKeys) {
     pendingPreferences.sidebarProjectScopeKeys = state.sidebarProjectScopeKeys;
+  }
+  if (
+    state.sidebarProjectScopeKeys !== previous.sidebarProjectScopeKeys ||
+    state.sidebarHiddenProjectKeys !== previous.sidebarHiddenProjectKeys
+  ) {
+    writeTabProjectScope(state);
   }
   if (state.defaultAdvertisedEndpointKey !== previous.defaultAdvertisedEndpointKey) {
     pendingPreferences.defaultAdvertisedEndpointKey = state.defaultAdvertisedEndpointKey;

@@ -1,7 +1,7 @@
 import { readActivePaneThreadTarget } from "../components/thread-split/threadOpenTarget";
 import { registerCommands } from "../shortcuts/dispatcher";
-import type { KeybindingCommand } from "@t3tools/contracts";
-import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { KeybindingCommand } from "@t3tools/contracts/keybindings";
 import { Outlet, createFileRoute, redirect, useRouter } from "@tanstack/react-router";
 import { useEffect, useEffectEvent } from "react";
 import {

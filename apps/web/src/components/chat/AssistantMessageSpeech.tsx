@@ -6,13 +6,9 @@ import {
 } from "@t3tools/client-runtime/state/messageArtifacts";
 import { readAloudRecordingVoice } from "@t3tools/client-runtime/read-aloud";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import {
-  AuthOrchestrationOperateScope,
-  type EnvironmentId,
-  type MessageId,
-  type MessageSpeechSynthesisResult,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { MessageSpeechSynthesisResult } from "@t3tools/contracts/voice";
 import {
   formatIdleListeningClock,
   formatListeningClock,
@@ -24,7 +20,7 @@ import {
   type ListeningTrackRef,
 } from "@t3tools/shared/listeningPlayback";
 import { RegistryContext } from "@effect/atom-react";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { HeadphonesIcon, MinusIcon, PauseIcon, PlayIcon, PlusIcon } from "lucide-react";
 import {
   type CSSProperties,

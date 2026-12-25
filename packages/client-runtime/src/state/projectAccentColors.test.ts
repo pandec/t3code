@@ -1,4 +1,5 @@
-import type { EnvironmentId, RepositoryIdentity } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { RepositoryIdentity } from "@t3tools/contracts/environment";
 import type { SidebarProjectAccentColor } from "@t3tools/contracts/settings";
 import { describe, expect, it } from "vite-plus/test";
 

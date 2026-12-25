@@ -3,12 +3,9 @@
  * compare-and-set under the settings lock so concurrent edits are reported, not
  * overwritten; inherited defaults become the project's override on first write.
  */
-import {
-  type ProjectId,
-  type ProjectScript,
-  type ProjectScriptIcon,
-  ServerSettingsError,
-} from "@t3tools/contracts";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ProjectScript, ProjectScriptIcon } from "@t3tools/contracts/project";
+import { ServerSettingsError } from "@t3tools/contracts/settings";
 import {
   buildProjectScript,
   nextProjectScriptId,

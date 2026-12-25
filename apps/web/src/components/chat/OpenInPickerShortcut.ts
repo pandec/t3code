@@ -1,13 +1,10 @@
 import { readEnvironmentScope } from "../../state/session";
 import { useThreadPaneId } from "../thread-split/threadPaneContext";
 import { isThreadPaneActive } from "../thread-split/threadSplitStore";
-import {
-  AuthOrchestrationOperateScope,
-  buildRemoteOpenUrl,
-  type EditorId,
-  type EnvironmentId,
-  type ResolvedKeybindingsConfig,
-} from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { buildRemoteOpenUrl, type EditorId } from "@t3tools/contracts/editor";
+import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
 import { useMessages, msg } from "gt-react";
 import { useEffect } from "react";
 

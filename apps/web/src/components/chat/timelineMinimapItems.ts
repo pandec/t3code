@@ -1,5 +1,5 @@
 import { GITHUB_ALERT_MARKER } from "@t3tools/shared/markdownGithubAlerts";
-import { scriptNumber } from "@t3tools/shared/markdownClipboard";
+import { scriptNumber } from "@t3tools/shared/scriptNumber";
 import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
 import type { Nodes } from "hast";
 

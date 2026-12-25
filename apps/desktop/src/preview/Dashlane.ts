@@ -1,17 +1,21 @@
 // oxlint-disable effecttsgo/global-date, effecttsgo/global-timers -- Popup focus and toggle timing run in synchronous Electron window handlers.
 import {
-  DEFAULT_BROWSER_PROFILE_ID,
   browserExtensionRunsInProfile,
+  type BrowserExtensionSettingsById,
+} from "@t3tools/contracts/browserExtension";
+import {
+  DEFAULT_BROWSER_PROFILE_ID,
   findBrowserProfile,
   resolveBrowserProfiles,
-  type BrowserExtensionSettingsById,
   type BrowserProfile,
-  type ClientSettings,
-  type DesktopBrowserExtensionInstallation,
-  type DesktopBrowserExtensionUpdate,
-  type DesktopPreviewAnchorRect,
-  type DesktopPreviewExtensionAction,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/browserProfile";
+import type {
+  DesktopBrowserExtensionInstallation,
+  DesktopBrowserExtensionUpdate,
+  DesktopPreviewAnchorRect,
+  DesktopPreviewExtensionAction,
+} from "@t3tools/contracts/ipc";
+import type { ClientSettings } from "@t3tools/contracts/settings";
 import type { Rectangle, Session, Size, WebContents } from "electron";
 import { BrowserWindow, app, screen, shell, webContents as electronWebContents } from "electron";
 import * as Context from "effect/Context";

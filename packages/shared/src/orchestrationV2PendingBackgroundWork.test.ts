@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
-import {
-  ProviderInstanceId,
-  ProviderThreadId,
-  type OrchestrationV2PendingBackgroundTask,
-} from "@t3tools/contracts";
+import { ProviderThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2PendingBackgroundTask } from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
   backgroundWorkHoldsCompletion,
   backgroundWorkInDrainScope,

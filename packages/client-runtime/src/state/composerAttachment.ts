@@ -1,10 +1,12 @@
 import {
   EnvironmentId,
+  type EnvironmentId as EnvironmentIdType,
+} from "@t3tools/contracts/baseSchemas";
+import {
   PastedTextAttachmentSource,
   SnapShotSource,
-  type EnvironmentId as EnvironmentIdType,
   type UploadChatImageAttachment,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/chatAttachment";
 import * as Schema from "effect/Schema";
 
 const NonEmptyString = Schema.String.check(Schema.isNonEmpty());

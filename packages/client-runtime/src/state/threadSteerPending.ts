@@ -1,9 +1,8 @@
-import {
-  MessageId,
-  type OrchestrationV2Run,
-  type OrchestrationV2TurnItem,
-  type RunId,
-} from "@t3tools/contracts";
+import { MessageId, type RunId } from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2Run,
+  OrchestrationV2TurnItem,
+} from "@t3tools/contracts/orchestrationV2";
 import type { ThreadStructureTurnItem } from "./models.ts";
 
 /**
@@ -105,6 +104,22 @@ export function unreadSteerMessageIds(
       .sort((left, right) => left.ordinal - right.ordinal)
       .map((steer) => steer.messageId)
   );
+}
+
+/** Only the steers still unread, so a held structure value stays equal through tool calls. */
+export function selectUnreadSteers(
+  structure: SteerPendingThreadSnapshot | null,
+): SteerPendingThreadSnapshot | null {
+  const unread = new Set(structure === null ? [] : unreadSteerMessageIds(structure));
+  if (structure === null || unread.size === 0) return null;
+  const turnItems = structure.turnItems.filter(
+    (item) => item.type === "user_message" && unread.has(item.messageId),
+  );
+  const runIds = new Set(turnItems.map((item) => item.runId));
+  return {
+    runs: structure.runs.flatMap(({ id, status }) => (runIds.has(id) ? [{ id, status }] : [])),
+    turnItems,
+  };
 }
 
 const NO_STEER_MESSAGE_IDS: ReadonlySet<MessageId> = new Set();

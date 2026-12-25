@@ -5,7 +5,7 @@ import type { ThreadRouteTarget } from "../../threadRoutes";
  * thread lands in the pane the user is working in, instead of always
  * replacing the primary route.
  */
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 
 import type { PendingPaneSwap, ThreadPaneId } from "./threadSplitStore";

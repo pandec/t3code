@@ -1,24 +1,25 @@
+import { EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
 import {
-  EnvironmentAuthorizationError,
   EnvironmentId,
   EventId,
   MessageId,
   NodeId,
-  ORCHESTRATION_V2_WS_METHODS,
-  OrchestrationV2GetThreadProjectionError,
-  OrchestrationV2ProjectedTurnItem,
-  ProviderDriverKind,
-  ProviderInstanceId,
   RuntimeRequestId,
   RunId,
   ThreadId,
   TurnItemId,
+} from "@t3tools/contracts/baseSchemas";
+import {
+  ORCHESTRATION_V2_WS_METHODS,
+  OrchestrationV2GetThreadProjectionError,
+  OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadDetailSnapshot,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadStreamItem,
   type OrchestrationV2TurnItem,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Context from "effect/Context";
@@ -36,7 +37,8 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
-import { HttpClient, HttpClientResponse } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import { pendingBackgroundTurnItems } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 
 import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
@@ -444,7 +446,12 @@ const questionResolved = (sequence: number): OrchestrationV2ThreadStreamItem => 
     type: "runtime-request.updated",
     threadId: THREAD_ID,
     occurredAt: v2Now,
-    payload: { ...PENDING_QUESTION, status: "resolved", resolvedAt: v2Now },
+    payload: {
+      ...PENDING_QUESTION,
+      status: "resolved",
+      resolvedAt: v2Now,
+      answers: { color: "Red" },
+    },
   },
 });
 
@@ -780,42 +787,53 @@ describe("EnvironmentThreads", () => {
     }),
   );
 
-  it.effect("does not let teardown overwrite a newer cached snapshot", () =>
-    Effect.gen(function* () {
-      const stored = yield* Ref.make(
-        Option.some<OrchestrationV2ThreadDetailSnapshot>({
-          snapshotSequence: CACHED_SNAPSHOT_SEQUENCE,
-          projection: BASE_PROJECTION,
-        }),
-      );
-      const scope = yield* Scope.make();
-      const harness = yield* makeHarness({ loadCached: Ref.get(stored) }).pipe(
-        Effect.provideService(Scope.Scope, scope),
-      );
-      yield* Queue.offer(harness.inputs, titleUpdated("Live title", CACHED_SNAPSHOT_SEQUENCE + 1));
-      yield* awaitThreadState(
-        harness.observed,
-        (value) =>
-          value.status === "live" &&
-          Option.isSome(value.data) &&
-          value.data.value.thread.title === "Live title",
-      );
+  it.effect.each([
+    { log: "the same log", storedLog: undefined, keepsStored: true },
+    { log: "a log from before a restored backup", storedLog: "replaced-log", keepsStored: false },
+  ])(
+    "lets teardown overwrite a higher cached sequence only from $log",
+    ({ storedLog, keepsStored }) =>
+      Effect.gen(function* () {
+        const stored = yield* Ref.make(
+          Option.some<OrchestrationV2ThreadDetailSnapshot>({
+            snapshotSequence: CACHED_SNAPSHOT_SEQUENCE,
+            projection: BASE_PROJECTION,
+          }),
+        );
+        const scope = yield* Scope.make();
+        const harness = yield* makeHarness({ loadCached: Ref.get(stored) }).pipe(
+          Effect.provideService(Scope.Scope, scope),
+        );
+        yield* Queue.offer(
+          harness.inputs,
+          titleUpdated("Live title", CACHED_SNAPSHOT_SEQUENCE + 1),
+        );
+        yield* awaitThreadState(
+          harness.observed,
+          (value) =>
+            value.status === "live" &&
+            Option.isSome(value.data) &&
+            value.data.value.thread.title === "Live title",
+        );
 
-      // Prewarm (or another writer) populated a newer entry before the
-      // teardown flush of the older live state.
-      const prewarmed: OrchestrationV2ThreadDetailSnapshot = {
-        snapshotSequence: CACHED_SNAPSHOT_SEQUENCE + 3,
-        projection: {
-          ...BASE_PROJECTION,
-          thread: { ...BASE_PROJECTION.thread, title: "Prewarmed title" },
-        },
-      };
-      yield* Ref.set(stored, Option.some(prewarmed));
-      yield* Scope.close(scope, Exit.void);
+        // Prewarm (or another writer) populated a newer entry before the
+        // teardown flush of the older live state.
+        const prewarmed: OrchestrationV2ThreadDetailSnapshot = {
+          snapshotSequence: CACHED_SNAPSHOT_SEQUENCE + 3,
+          ...(storedLog === undefined ? {} : { eventLogId: storedLog }),
+          projection: {
+            ...BASE_PROJECTION,
+            thread: { ...BASE_PROJECTION.thread, title: "Prewarmed title" },
+          },
+        };
+        yield* Ref.set(stored, Option.some(prewarmed));
+        yield* Scope.close(scope, Exit.void);
 
-      expect(yield* Ref.get(stored)).toEqual(Option.some(prewarmed));
-      expect(yield* Ref.get(harness.savedThreads)).toEqual([]);
-    }),
+        const saved = yield* Ref.get(harness.savedThreads);
+        expect(saved.map(({ projection }) => projection.thread.title)).toEqual(
+          keepsStored ? [] : ["Live title"],
+        );
+      }),
   );
 
   it.effect("opens a cached live subagent with a snapshot instead of resuming (#44183)", () =>
@@ -2308,6 +2326,15 @@ describe("EnvironmentThreads", () => {
       // A reader that opens while the page is on its way keeps the saved copy to itself.
       yield* harness.saveLatestThreadPage(() => false);
       expect(yield* Ref.get(harness.backgroundSaves)).toHaveLength(1);
+
+      // The shell can list a finished thread over HTTP before the socket is ready.
+      yield* SubscriptionRef.set(harness.supervisorSession, Option.none());
+      const early = yield* harness
+        .saveLatestThreadPage(() => true)
+        .pipe(Effect.forkChild({ startImmediately: true }));
+      yield* harness.replaceSession;
+      yield* Fiber.join(early);
+      expect(yield* Ref.get(harness.backgroundSaves)).toHaveLength(2);
 
       // A server that does not page snapshots would answer with the whole thread.
       const unpaged = yield* makeHarness({ httpSnapshot: latestPage, completionMarker: true });

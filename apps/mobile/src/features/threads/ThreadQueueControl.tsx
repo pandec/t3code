@@ -10,6 +10,7 @@ import {
   makeQueuedRunsAtom,
   queuedRunEditBlockedReason,
 } from "@t3tools/client-runtime/queued-run-edit";
+import { composerModelMentionsToPlainText } from "@t3tools/client-runtime/composer-model-mentions";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   isAtomCommandInterrupted,
@@ -19,15 +20,11 @@ import {
   resolveUserMessagePresentation,
   withoutVoiceReferences,
 } from "@t3tools/client-runtime/user-message";
-import {
-  AuthOrchestrationOperateScope,
-  type ChatAttachment,
-  type EnvironmentId,
-  type RunId,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import { secondTick, type ClockStore } from "@t3tools/client-runtime/clock";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { Image } from "expo-image";
 import * as Haptics from "expo-haptics";
 import { msg, T, useGT, useMessages } from "gt-react-native";
@@ -56,6 +53,7 @@ import { useQuietThreadShell } from "../../state/entities";
 import { useEnvironmentQuery } from "../../state/query";
 import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
+import { useModelMentions } from "../../state/model-mentions";
 import { assetImageSource } from "../../lib/assetImageSource";
 import { appAtomRegistry } from "../../state/atom-registry";
 import {
@@ -192,6 +190,10 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
     steerClock.subscribe,
     steerClock.getSnapshot,
     steerClock.getSnapshot,
+  );
+  const mentionedModels = useModelMentions(
+    target.environmentId,
+    queuedRuns.map(({ text }) => text).join("\n"),
   );
   const canOperate = useEnvironmentScope(target.environmentId, AuthOrchestrationOperateScope);
   const movesFor = (index: number) => (canOperate ? queuedRunMoves(queuedRuns, index, m) : []);
@@ -353,7 +355,10 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
           text: withoutVoiceReferences(text, context, attachments),
         });
         const title =
-          controls.displayText || (attachments.length > 0 ? gt`Attachments` : gt`Queued message`);
+          composerModelMentionsToPlainText(
+            controls.displayText,
+            (source) => mentionedModels.find((model) => model.source === source)?.label,
+          ) || (attachments.length > 0 ? gt`Attachments` : gt`Queued message`);
         const steerLabel = formatSteerRecallLabel(steerRecallRemainingMs(run, nowMs));
         return (
           <View key={run.id} className="flex-row items-center bg-sheet">
@@ -440,10 +445,10 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
                       </Text>
                     </View>
                     {controls.isEditing ? (
-                      <Text className="shrink-0 text-2xs uppercase tracking-wide text-primary">
+                      <Text className="shrink-0 text-2xs tracking-wide text-primary">
                         {gt({
                           context: "status badge on the queued message being edited",
-                        })`Editing`}
+                        })`Editing`.toUpperCase()}
                       </Text>
                     ) : steerLabel !== null ? (
                       <Text className="shrink-0 text-xs text-foreground-muted">{steerLabel}</Text>

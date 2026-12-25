@@ -1,14 +1,13 @@
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
   resolveLabKind,
-  type EnvironmentId,
   type LabEnvironment,
   type LabHistoryItem,
   type LabRecentLease,
   type LabT3State,
   type LabsSnapshot,
-  type ProjectId,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/labs";
 import { ChevronLeftIcon, FlaskConicalIcon } from "lucide-react";
 import type { KeyboardEvent, ReactNode } from "react";
 

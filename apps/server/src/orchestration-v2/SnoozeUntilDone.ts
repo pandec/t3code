@@ -1,9 +1,9 @@
+import type { RunId } from "@t3tools/contracts/baseSchemas";
 import type {
   OrchestrationV2AppThread,
   OrchestrationV2Command,
   OrchestrationV2ThreadProjection,
-  RunId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import {
   backgroundWorkNeedsUserAction,
   derivePendingBackgroundWork,

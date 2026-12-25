@@ -1,4 +1,4 @@
-import { ThreadId } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
@@ -210,6 +210,42 @@ describe("uiStateStore persistence", () => {
         shared: later,
         unread: "2026-02-25T12:29:59.999Z",
       },
+    });
+  });
+
+  it("restores each tab's own project filter after a reload", async () => {
+    const openTab = () =>
+      Object.assign(new EventTarget(), {
+        localStorage: localStorageStub,
+        sessionStorage: createLocalStorageStub(),
+      });
+    const load = async (tab: ReturnType<typeof openTab>) => {
+      vi.stubGlobal("window", tab);
+      vi.stubGlobal("sessionStorage", tab.sessionStorage);
+      vi.resetModules();
+      return (await import("./uiStateStore")).useUiStateStore;
+    };
+    const tabA = openTab();
+    const tabB = openTab();
+
+    (await load(tabA)).getState().updateSidebarProjectFilters(() => ({
+      scopeKeys: ["project-a"],
+      hiddenProjectKeys: ["project-b"],
+    }));
+    tabA.dispatchEvent(new Event("beforeunload"));
+    (await load(tabB)).getState().updateSidebarProjectFilters(() => ({
+      scopeKeys: ["project-b"],
+      hiddenProjectKeys: ["project-a"],
+    }));
+    tabB.dispatchEvent(new Event("beforeunload"));
+
+    expect((await load(tabB)).getState()).toMatchObject({
+      sidebarProjectScopeKeys: ["project-b"],
+      sidebarHiddenProjectKeys: ["project-a"],
+    });
+    expect((await load(tabA)).getState()).toMatchObject({
+      sidebarProjectScopeKeys: ["project-a"],
+      sidebarHiddenProjectKeys: ["project-b"],
     });
   });
 

@@ -4,14 +4,11 @@ import {
   type EnvironmentShellStatus,
   type EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
+import { CommandId, EnvironmentId, IsoDateTime, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  CommandId,
-  EnvironmentId,
-  IsoDateTime,
   isListedThreadLineage,
   OrchestrationV2ThreadShell,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { withThreadGroupMode } from "@t3tools/shared/threadGroups";

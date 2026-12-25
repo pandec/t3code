@@ -1,12 +1,10 @@
 import { describe, expect, it } from "@effect/vitest";
 import type { UsageSpeed } from "@t3tools/provider-core/server/usage";
 import {
-  cacheSavingsUsd,
   createOverrideRateTable,
   lookupRate,
   parseRateTable,
   priceUsageWithCacheSavings,
-  priceUsage,
   sameRateTable,
 } from "./usagePricing.ts";
 
@@ -75,12 +73,16 @@ describe("usage pricing", () => {
     });
 
     for (const reportedCostUsd of [null, 99]) {
-      expect(priceUsage(table, record("example-model", reportedCostUsd), overrides)).toMatchObject({
+      expect(
+        priceUsageWithCacheSavings(table, record("example-model", reportedCostUsd), overrides),
+      ).toMatchObject({
         costUsd: 13.5,
         costSource: "modelPriced",
       });
     }
-    expect(cacheSavingsUsd(table, record("example-model"), overrides)).toBe(1.5);
+    expect(
+      priceUsageWithCacheSavings(table, record("example-model"), overrides).cacheSavingsUsd,
+    ).toBe(1.5);
   });
 
   it("prices one-hour cache writes at their own rate, also in fast mode", () => {
@@ -103,26 +105,26 @@ describe("usage pricing", () => {
     });
 
     // 750k five-minute writes at $5/M plus 250k one-hour writes at $8/M.
-    expect(priceUsage(table, writes("claude-opus-5-5")).categoryCostUsd?.cacheWrite).toBeCloseTo(
-      5.75,
-    );
-    expect(priceUsage(table, writes("claude-opus-5-5", "fast"))).toMatchObject({
+    expect(
+      priceUsageWithCacheSavings(table, writes("claude-opus-5-5")).categoryCostUsd?.cacheWrite,
+    ).toBeCloseTo(5.75);
+    expect(priceUsageWithCacheSavings(table, writes("claude-opus-5-5", "fast"))).toMatchObject({
       costUsd: expect.closeTo(11.5),
       speedPremiumUsd: expect.closeTo(5.75),
     });
-    expect(priceUsage(table, writes("no-hour-rate")).costUsd).toBeCloseTo(4);
+    expect(priceUsageWithCacheSavings(table, writes("no-hour-rate")).costUsd).toBeCloseTo(4);
   });
 
   it("falls back to estimates for negative costs but respects a reported zero", () => {
     const table = parseRateTable({ "example-model": rate(1e-6) });
-    expect(priceUsage(table, record("example-model", -1))).toEqual(
-      priceUsage(table, record("example-model")),
+    expect(priceUsageWithCacheSavings(table, record("example-model", -1))).toEqual(
+      priceUsageWithCacheSavings(table, record("example-model")),
     );
-    expect(priceUsage(table, record("unknown-model", -1))).toMatchObject({
+    expect(priceUsageWithCacheSavings(table, record("unknown-model", -1))).toMatchObject({
       costUsd: 0,
       costSource: "unpriced",
     });
-    expect(priceUsage(table, record("example-model", 0))).toMatchObject({
+    expect(priceUsageWithCacheSavings(table, record("example-model", 0))).toMatchObject({
       costUsd: 0,
       costSource: "providerReported",
     });
@@ -143,19 +145,21 @@ describe("usage pricing", () => {
       output: expect.closeTo(output),
     });
 
-    expect(priceUsage(table, record("claude-opus-5-5", null, "fast"))).toEqual({
+    expect(priceUsageWithCacheSavings(table, record("claude-opus-5-5", null, "fast"))).toEqual({
       costUsd: expect.closeTo(58.8),
       costSource: "modelPriced",
       categoryCostUsd: split(8, 0.8, 10, 40),
       speedPremiumUsd: expect.closeTo(29.4),
+      cacheSavingsUsd: expect.closeTo(7.2),
     });
-    expect(priceUsage(table, record("claude-opus-5-5", 29.4, "fast"))).toEqual({
+    expect(priceUsageWithCacheSavings(table, record("claude-opus-5-5", 29.4, "fast"))).toEqual({
       costUsd: 29.4,
       costSource: "providerReported",
       categoryCostUsd: split(4, 0.4, 5, 20),
       speedPremiumUsd: expect.closeTo(14.7),
+      cacheSavingsUsd: expect.closeTo(7.2),
     });
-    expect(priceUsage(table, record("unknown-model", 29.4, "fast"))).toMatchObject({
+    expect(priceUsageWithCacheSavings(table, record("unknown-model", 29.4, "fast"))).toMatchObject({
       costUsd: 29.4,
       categoryCostUsd: null,
       speedPremiumUsd: 0,
@@ -174,15 +178,15 @@ describe("usage pricing", () => {
       },
       "gpt-6-sol": rate(2e-6, 2e-7),
     });
+    const savings = (speed: UsageSpeed) =>
+      priceUsageWithCacheSavings(table, record("gpt-6-astra", null, speed)).cacheSavingsUsd!;
     const cost = (model: string, speed: UsageSpeed) =>
-      priceUsage(table, record(model, null, speed)).costUsd;
+      priceUsageWithCacheSavings(table, record(model, null, speed)).costUsd;
     const standard = cost("gpt-6-astra", "standard");
 
     expect(cost("gpt-6-astra", "fast")).toBeCloseTo(2 * standard);
     expect(cost("gpt-6-astra", "ultrafast")).toBeCloseTo(6 * standard);
-    expect(cacheSavingsUsd(table, record("gpt-6-astra", null, "ultrafast"))).toBeCloseTo(
-      6 * cacheSavingsUsd(table, record("gpt-6-astra")),
-    );
+    expect(savings("ultrafast")).toBeCloseTo(6 * savings("standard"));
     expect(cost("gpt-6-sol", "ultrafast")).toBe(cost("gpt-6-sol", "standard"));
   });
 
@@ -228,7 +232,7 @@ describe("usage pricing", () => {
     // The Claude prompt is input + cache read + cache write: 120K, above the 100K tier.
     expect
       .soft(
-        priceUsage(
+        priceUsageWithCacheSavings(
           table,
           longRequest("claude-haiku-5-5", "standard", {
             uncached: 10_000,
@@ -240,7 +244,7 @@ describe("usage pricing", () => {
       )
       .toBeCloseTo(10_000 * 2e-6 + 100_000 * 2e-7 + 10_000 * 2.5e-6 + 1_000 * 7.5e-6, 12);
     expect(
-      priceUsage(
+      priceUsageWithCacheSavings(
         table,
         longRequest("gpt-6-sol", "fast", {
           uncached: 20_000,

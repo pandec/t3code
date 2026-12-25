@@ -1,4 +1,4 @@
-import { CommandId, MessageId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { MessageId, ProjectId, ThreadId, CommandId } from "@t3tools/contracts/baseSchemas";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
 import { normalizeSearchText } from "@t3tools/shared/searchRanking";
 import * as Hex from "effect/encoding/Hex";

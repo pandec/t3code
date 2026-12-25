@@ -1,5 +1,5 @@
 import { expect, it } from "vite-plus/test";
-import type { CustomThreadGroup } from "@t3tools/contracts";
+import type { CustomThreadGroup } from "@t3tools/contracts/threadGroups";
 import {
   mergeThreadGroups,
   threadGroupSections,

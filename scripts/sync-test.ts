@@ -281,7 +281,8 @@ async function runAll(
   const env = cleanTestEnv(process.env);
   return runPool(tasks, options.concurrency, async (task) => {
     const logPath = NodePath.join(options.logDir, `${task.dir.replaceAll("/", "__")}.log`);
-    const args = ["run", `${task.name}#test`];
+    // A cached task can skip its tests, and its file tracing breaks tests that spawn relative paths.
+    const args = ["run", "--no-cache", `${task.name}#test`];
     const result = await runTask({ cwd: root, args, env, logPath, ...options });
     const label = (result.outcome === "pass" ? "pass" : result.outcome.toUpperCase()).padEnd(7);
     console.log(`  ${label} ${task.dir.padEnd(44)} ${formatDuration(result.durationMs)}`);
@@ -364,7 +365,12 @@ async function compareAtRef(
       }
       const rerun = await runTask({
         cwd: worktree,
-        args: ["run", `${task.name}#test`, ...present.map((file) => NodePath.join(worktree, file))],
+        args: [
+          "run",
+          "--no-cache",
+          `${task.name}#test`,
+          ...present.map((file) => NodePath.join(worktree, file)),
+        ],
         env,
         logPath: NodePath.join(logDir, `compare__${dir.replaceAll("/", "__")}.log`),
         ...timeouts,

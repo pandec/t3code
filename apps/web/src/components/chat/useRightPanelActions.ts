@@ -9,12 +9,10 @@ import { copyFilePathToClipboard, type FilePathCopyKind } from "~/fileContextMen
 import { useThreadPaneId } from "../thread-split/threadPaneContext";
 import { isThreadPaneActive, useThreadSplitStore } from "../thread-split/threadSplitStore";
 import { useStableCallback } from "../../hooks/useStableCallback";
-import {
-  type DeviceServiceState,
-  type ScopedThreadRef,
-  type PreviewSessionSnapshot,
-  type ServerSettings,
-} from "@t3tools/contracts";
+import type { DeviceServiceState } from "@t3tools/contracts/device";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { PreviewSessionSnapshot } from "@t3tools/contracts/preview";
+import type { ServerSettings } from "@t3tools/contracts/settings";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { sideThreadComposer, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
 import { readThreadShell } from "../../state/entities";
@@ -213,7 +211,16 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
   };
   const keepFileSurfaceStable = useStableCallback(keepFileSurface);
   const closePreviewPanel = () => {
-    if (activeThreadRef) closeRightPanel(activeThreadRef, activeRightPanelSurface);
+    if (!activeThreadRef) return;
+    // A desktop page stays mounted and focused after the panel closes, so no focus loss is seen.
+    const focusedTabId = view.document.activeElement?.getAttribute("data-preview-server-tab");
+    if (
+      focusedTabId &&
+      activeRightPanelSurface?.kind === "preview" &&
+      activeRightPanelSurface.resourceId === focusedTabId
+    )
+      requestWorkspaceContentFocus(view.document);
+    closeRightPanel(activeThreadRef, activeRightPanelSurface);
   };
   const closePreviewPanelStable = useStableCallback(closePreviewPanel);
   // Split view (fork): both panes' sheets share the right edge, so a claim from

@@ -4,16 +4,11 @@
  * Launch actions run on the environment host, so they appear only when viewing from that host;
  * copying needs only the path and is offered everywhere.
  */
-import {
-  AuthOrchestrationOperateScope,
-  buildRemoteOpenUrl,
-  EDITORS,
-  type ContextMenuItem,
-  type EditorId,
-  type EnvironmentId,
-  type ServerConfig,
-  type ContextMenuSource,
-} from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { buildRemoteOpenUrl, EDITORS, type EditorId } from "@t3tools/contracts/editor";
+import type { ContextMenuItem, ContextMenuSource } from "@t3tools/contracts/ipc";
+import type { ServerConfig } from "@t3tools/contracts/server";
 
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { contextMenuSourceOf } from "./contextMenuSource";
@@ -22,6 +17,7 @@ import {
   revealInFileExplorerLabelForKind,
   revealInFileExplorerLabelForOs,
 } from "~/components/preview/fileExplorerLabel";
+import { useFileCopy } from "./components/files/useFileCopy";
 import { useEditorMenuIcons } from "./editorMenuIcons";
 import { namedClipboardTarget, writeTextToClipboard } from "./hooks/useCopyToClipboard";
 import { readLocalApi } from "./localApi";
@@ -49,7 +45,9 @@ export type FileContextMenuAction =
   | "open-with"
   | `editor:${EditorId}`
   | "copy-relative-path"
-  | "copy-full-path";
+  | "copy-full-path"
+  /** Puts the file itself, not its path, on the clipboard. */
+  | "copy-file";
 
 export type FilePathCopyKind = "relative" | "full";
 
@@ -116,13 +114,15 @@ export interface FileContextMenuCapabilities {
 /**
  * Menu items for a resolved file: default-app open, reveal (with
  * server-provided wording), and an "Open with" submenu, each offered only when
- * the environment's config advertises it, then the copy-path pair. Empty
+ * the environment's config advertises it, then the copy actions. Empty
  * without an absolute path, since nothing here can act on the file.
  */
 export function buildFileContextMenuItems(input: {
   readonly hasAbsolutePath: boolean;
   /** False for a host file, whose only path is the full one. */
   readonly hasRelativePath: boolean;
+  /** Only the desktop app can copy a file itself, and never a folder. */
+  readonly canCopyFile: boolean;
   readonly capabilities: FileContextMenuCapabilities;
   readonly editorIcons: ReadonlyMap<EditorId, string>;
   readonly resolve: MessageResolver;
@@ -173,6 +173,9 @@ export function buildFileContextMenuItems(input: {
     icon: "copy",
     separatorBefore: separatorBefore && !input.hasRelativePath,
   });
+  if (input.canCopyFile) {
+    items.push({ id: "copy-file", label: input.resolve(msg("Copy file")), icon: "copy" });
+  }
   return items;
 }
 
@@ -268,10 +271,12 @@ export function useFileContextMenu(environmentId: EnvironmentId | null) {
     editorIds: availableEditors,
   };
   const editorIcons = useEditorMenuIcons(availableEditors);
+  const copyFile = useFileCopy(environmentId);
   const buildItems = (target: FileContextMenuTarget) =>
     buildFileContextMenuItems({
       hasAbsolutePath: resolveFileContextMenuAbsolutePath(target) !== null,
       hasRelativePath: !isAbsolutePath(target.filePath),
+      canCopyFile: copyFile !== null && target.isDirectory !== true,
       capabilities,
       editorIcons,
       resolve,
@@ -296,6 +301,12 @@ export function useFileContextMenu(environmentId: EnvironmentId | null) {
     }
     if (action === "copy-full-path") {
       await copyFilePathToClipboard(absolutePath, "full");
+      return;
+    }
+    if (action === "copy-file") {
+      if (target.isDirectory !== true) {
+        copyFile?.(target.workspaceRoot ?? absolutePath, absolutePath);
+      }
       return;
     }
     if (environmentId === null) return;
@@ -352,7 +363,7 @@ export function useFileContextMenu(environmentId: EnvironmentId | null) {
     if (items.length === 0 || api === undefined) return;
     const clicked = await api.contextMenu.show(items, position, source);
     if (clicked === null) return;
-    await activate(clicked as FileContextMenuAction, target);
+    await activate(clicked, target);
   };
 
   return { buildItems, capabilities, activate, show };

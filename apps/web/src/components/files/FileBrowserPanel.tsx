@@ -7,7 +7,9 @@ import type {
   ContextMenuItem as TreeContextMenuItem,
   ContextMenuOpenContext as TreeContextMenuOpenContext,
 } from "@pierre/trees";
-import type { ContextMenuSource, EnvironmentId, ProjectEntry } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ContextMenuSource } from "@t3tools/contracts/ipc";
+import type { ProjectEntry } from "@t3tools/contracts/project";
 import { FileTree, useFileTree, useFileTreeSearch, useFileTreeSelector } from "@pierre/trees/react";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import { serializeComposerFileLink } from "@t3tools/shared/composerTrigger";
@@ -18,6 +20,7 @@ import { T, useGT, useMessages } from "gt-react";
 import { ChevronsDownUpIcon, ChevronsUpDownIcon } from "lucide-react";
 import { type Ref, useEffect, useEffectEvent, useRef, useState } from "react";
 
+import { dismissChatOverlaysIn } from "~/components/chat/dismissChatOverlaysIn";
 import { Button } from "~/components/ui/button";
 import { InputGroup, InputGroupInput } from "~/components/ui/input-group";
 import { toastManager } from "~/components/ui/toast";
@@ -115,6 +118,7 @@ function FileSearchField({
     <InputGroup variant="ghost" className="h-7 min-w-0 flex-1">
       {/* Native search inputs clear on Escape even during IME composition. */}
       <InputGroupInput
+        dir="ltr"
         ref={ref}
         type="text"
         role="searchbox"
@@ -198,6 +202,7 @@ export default function FileBrowserPanel({
   const messages = useMessages();
   const { resolvedTheme } = useTheme();
   const composerRef = useComposerHandleContext();
+  const view = useOwnerWindow();
   const fileContextMenu = useFileContextMenu(environmentId);
   const downloadFile = useFileDownload(environmentId);
   const {
@@ -246,9 +251,7 @@ export default function FileBrowserPanel({
         return;
       }
       const relativePath = item.path.replace(/\/$/, "");
-      const mention = serializeComposerFileLink(
-        hostFolder ? hostEntryPath(relativePath) : relativePath,
-      );
+      const mention = serializeComposerFileLink(panelPath(relativePath));
       const pointer = contextMenuPointerRef.current;
       const pointerIsFresh = pointer !== null && performance.now() - pointer.at < 1000;
       const anchorRect = context.anchorElement.getBoundingClientRect();
@@ -299,7 +302,7 @@ export default function FileBrowserPanel({
           return;
         }
         if (clicked === "download") {
-          downloadFile?.(cwd, relativePath);
+          downloadFile?.(cwd, projectPanelPath(relativePath));
           return;
         }
         if (clicked === "copy-mention") {
@@ -331,7 +334,9 @@ export default function FileBrowserPanel({
               title: gt`Unable to add to chat`,
               description: gt`The chat isn't ready to accept input right now.`,
             });
+            return;
           }
+          dismissChatOverlaysIn(view);
         }
       }).then((result) => {
         if (!AsyncResult.isSuccess(result)) throw Cause.squash(result.cause);
@@ -343,7 +348,7 @@ export default function FileBrowserPanel({
   const revalidateDirectory = useStableCallback(revalidate);
   const dragMention = createFileTreeDragMentionController({
     mentionScope: mentionScope ?? environmentId,
-    ...(hostFolder ? { mentionPath: hostEntryPath } : {}),
+    mentionPath: panelPath,
   });
   const { model } = useFileTree({
     composition: {
@@ -421,7 +426,6 @@ export default function FileBrowserPanel({
     searchInputRef.current?.focus();
     searchInputRef.current?.select();
   };
-  const view = useOwnerWindow();
   const onPanelAction = useEffectEvent((action: PreviewAction) => {
     // Hidden panel tabs stay mounted; only the visible Files tab answers.
     if (action === "find" && searchInputRef.current?.getClientRects().length) focusSearch();

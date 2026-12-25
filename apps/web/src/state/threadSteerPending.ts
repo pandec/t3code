@@ -6,7 +6,7 @@ import {
   unreadSteerSet,
   type SteerPendingThreadSnapshot,
 } from "@t3tools/client-runtime/state/thread-steer-pending";
-import type { MessageId } from "@t3tools/contracts";
+import type { MessageId } from "@t3tools/contracts/baseSchemas";
 import { useEffect, useState } from "react";
 
 const NO_REVEALED_MESSAGE_IDS: ReadonlySet<MessageId> = new Set();

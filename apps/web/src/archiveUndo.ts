@@ -48,6 +48,7 @@ export function readEmptyNewThreadDraftId(router: ReturnType<typeof useRouter>):
 
 const ARCHIVE_UNDO_BLOCKING_LAYER_SELECTOR = [
   '[data-slot="dialog-popup"]',
+  '[data-slot="media-dialog-popup"]',
   '[data-slot="alert-dialog-popup"]',
   '[data-slot="sheet-popup"]',
   '[data-slot="menu-popup"]',

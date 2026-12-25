@@ -1,10 +1,5 @@
-import {
-  EnvironmentId,
-  MessageId,
-  ThreadId,
-  type KeybindingCommand,
-  type ResolvedKeybindingsConfig,
-} from "@t3tools/contracts";
+import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { KeybindingCommand, ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
 import { Schema } from "@tiptap/pm/model";
 import { EditorState } from "@tiptap/pm/state";
 import { EditorView } from "@tiptap/pm/view";
@@ -640,6 +635,7 @@ it("runs a custom Cmd+E binding in the composer when Find is closed", async () =
 });
 
 it("steps an open find before the branch picker even after focus leaves the input", async () => {
+  using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
   const branchOpens: string[] = [];
   const steps: number[] = [];
   await using screen = await render(
@@ -647,26 +643,26 @@ it("steps an open find before the branch picker even after focus leaves the inpu
     options,
   );
   await userEvent.click(screen.getByRole("searchbox", { name: "Find in thread" }));
-  await userEvent.keyboard("{ControlOrMeta>}g{/ControlOrMeta}");
-  await userEvent.keyboard("{ControlOrMeta>}{Shift>}G{/Shift}{/ControlOrMeta}");
+  await userEvent.keyboard("{Control>}g{/Control}");
+  await userEvent.keyboard("{Control>}{Shift>}G{/Shift}{/Control}");
   expect(steps).toEqual([1, -1]);
   expect(branchOpens).toEqual([]);
 
   await userEvent.click(screen.getByRole("button", { name: "Previous match" }));
   steps.length = 0;
-  await userEvent.keyboard("{ControlOrMeta>}{Shift>}G{/Shift}{/ControlOrMeta}");
+  await userEvent.keyboard("{Control>}{Shift>}G{/Shift}{/Control}");
   expect(steps).toEqual([-1]);
 
   const composer = screen.getByRole("textbox", { name: "Composer" });
   await userEvent.click(composer);
-  await userEvent.keyboard("{ControlOrMeta>}g{/ControlOrMeta}");
-  await userEvent.keyboard("{ControlOrMeta>}{Shift>}G{/Shift}{/ControlOrMeta}");
+  await userEvent.keyboard("{Control>}g{/Control}");
+  await userEvent.keyboard("{Control>}{Shift>}G{/Shift}{/Control}");
   expect(steps).toEqual([-1, 1, -1]);
   await expect.element(composer).toHaveFocus();
   expect(branchOpens).toEqual([]);
 
   await screen.rerender(<ChatWithFindBar closed branchOpens={branchOpens} steps={steps} />);
-  await userEvent.keyboard("{ControlOrMeta>}{Shift>}G{/Shift}{/ControlOrMeta}");
+  await userEvent.keyboard("{Control>}{Shift>}G{/Shift}{/Control}");
   expect(branchOpens).toEqual(["open"]);
 });
 

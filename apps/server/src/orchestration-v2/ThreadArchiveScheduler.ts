@@ -4,13 +4,12 @@
  * `thread.archive.complete`; a restart continuation and a checkpoint capture are
  * re-checked explicitly because a declined continuation or failed capture emits no event.
  */
-import {
-  CommandId,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2ThreadArchiveRequest,
-  type OrchestrationV2ThreadShell,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { CommandId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2DomainEvent,
+  OrchestrationV2ThreadArchiveRequest,
+  OrchestrationV2ThreadShell,
+} from "@t3tools/contracts/orchestrationV2";
 import { makeDrainableWorker } from "@t3tools/shared/DrainableWorker";
 import { turnItemUpdateCanEndBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as Cause from "effect/Cause";

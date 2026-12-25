@@ -3,7 +3,7 @@
  * time. In-memory only: usage is a live account condition, and re-learning it
  * after a restart is safer than persisting a stale snapshot.
  */
-import type { ProviderInstanceId } from "@t3tools/contracts";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

@@ -10,7 +10,7 @@ import {
   type LabT3Operation,
   type LabT3State,
   type LabsSnapshot,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/labs";
 
 import type { DraftLabIntent } from "../../composerDraftStore";
 

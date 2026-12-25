@@ -1,17 +1,14 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import {
-  EnvironmentId,
-  type OrchestrationV2ThreadShell,
-  ProjectId,
-  ProviderInstanceId,
-  ThreadId,
-} from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
+import * as ServerConfig from "../config.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
@@ -88,12 +85,22 @@ const inProject = (projectId: ProjectId | undefined) =>
 const layer = OrchestratorMcpService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
+      ServerConfig.layerTest(process.cwd(), { prefix: "t3-thread-list-" }).pipe(
+        Layer.provide(NodeServices.layer),
+      ),
       NodeServices.layer,
       ThreadManagementService.layer.pipe(
         Layer.provide(
           Layer.mock(Orchestrator.OrchestratorV2)({
             // Like the projection store, a project-scoped read returns only that project.
             listActiveThreads: (projectId) => Effect.succeed(inProject(projectId)),
+            listActiveThreadPage: ({ projectId, cursor, limit }) => {
+              const sorted = inProject(projectId ?? undefined).toReversed();
+              return Effect.succeed({
+                total: sorted.length,
+                threads: sorted.slice(cursor, cursor + limit),
+              });
+            },
             getShellSnapshot: (options) =>
               Effect.succeed({
                 schemaVersion: 1,
@@ -163,6 +170,7 @@ it.effect("lists the threads bound to a worktree and reports each one's checkout
       projectId: projectA,
       worktreePath: "/work/trees/feature",
     });
+    expect(inProject.total).toBe(1);
     expect(inProject.threads.map((thread) => thread.threadId)).toEqual(["thread:a-tree"]);
   }).pipe(Effect.provide(layer)),
 );

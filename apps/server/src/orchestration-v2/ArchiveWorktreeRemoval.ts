@@ -4,7 +4,8 @@
  * worktrees); the branch is always kept. Callers get the reason a worktree was kept instead of an
  * error.
  */
-import type { ThreadId, OrchestrationV2ThreadShell } from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -278,7 +279,8 @@ const make = Effect.gen(function* () {
             .pipe(
               Effect.as(null),
               Effect.catchTags({
-                GitCommandError: () => Effect.succeed(WORKTREE_KEPT_DETAIL.gitRefused),
+                GitCommandError: (error) =>
+                  Effect.succeed(`${WORKTREE_KEPT_DETAIL.gitRefused} ${error.detail}`),
               }),
             );
         }).pipe(Effect.scoped),

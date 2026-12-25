@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import * as Schema from "effect/Schema";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
+import { ExecutionEnvironmentCapabilities } from "@t3tools/contracts/environment";
 import {
   DEFAULT_SERVER_SETTINGS,
-  ExecutionEnvironmentCapabilities,
-  ProjectId,
   ServerSettings,
   ServerSettingsPatch,
-  type CustomThreadGroup,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
+import type { CustomThreadGroup } from "@t3tools/contracts/threadGroups";
 import { resolveProjectSettings } from "./projectSettings.ts";
 import { applyServerSettingsPatch } from "./serverSettings.ts";
 import {

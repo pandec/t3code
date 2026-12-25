@@ -1,4 +1,4 @@
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -367,8 +367,10 @@ describe("mobile database operation ordering", () => {
 });
 
 describe("offline pull request cache", () => {
-  const environmentId = "cached-environment" as import("@t3tools/contracts").EnvironmentId;
-  const otherEnvironment = "other-environment" as import("@t3tools/contracts").EnvironmentId;
+  const environmentId =
+    "cached-environment" as import("@t3tools/contracts/baseSchemas").EnvironmentId;
+  const otherEnvironment =
+    "other-environment" as import("@t3tools/contracts/baseSchemas").EnvironmentId;
 
   async function sqliteDatabase() {
     const { DatabaseSync } = await import("node:sqlite");

@@ -4,7 +4,7 @@
  * "set secondary to the old primary, then navigate to the old secondary"
  * under the store's pendingSwap latch (see threadSplitStore).
  */
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { activateThreadPane, useThreadSplitStore } from "./threadSplitStore";

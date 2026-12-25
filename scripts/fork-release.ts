@@ -110,6 +110,13 @@ function nextVersion(): string {
   return `${base}-${FORK_RELEASE_PRERELEASE_ID}.${date}.${String(Math.max(0, ...used) + 1)}`;
 }
 
+function pinnedNodeVersion(): string {
+  const { engines } = JSON.parse(
+    NodeFS.readFileSync(NodePath.join(repoRoot, "package.json"), "utf8"),
+  ) as { engines: { node: string } };
+  return engines.node;
+}
+
 async function buildArchive(
   target: HostTarget,
   version: string,
@@ -131,7 +138,16 @@ async function buildArchive(
       NodePath.join(repoRoot, "native/resource-monitor/target/release/t3-resource-monitor"),
       NodePath.join(resourceMonitorDir, "t3-resource-monitor"),
     );
-    await run("node", ["apps/server/scripts/cli.ts", "build-exe"]);
+    // `vp` picks the newest installed Node, but the native build accepts only the pinned one.
+    await run("vp", [
+      "env",
+      "exec",
+      "--node",
+      pinnedNodeVersion(),
+      "node",
+      "apps/server/scripts/cli.ts",
+      "build-exe",
+    ]);
     await run(
       "node",
       [

@@ -1,7 +1,8 @@
 import { createLabsEnvironmentAtoms } from "@t3tools/client-runtime/state/labs";
-import type { EnvironmentId, LabsInventory, LabsSnapshot, ProjectId } from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { LabsInventory, LabsSnapshot } from "@t3tools/contracts/labs";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { appAtomRegistry } from "../rpc/atomRegistry";

@@ -1,12 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
-import {
-  AuthOrchestrationOperateScope,
-  buildRemoteOpenUrl,
-  EditorId,
-  type EnvironmentId,
-} from "@t3tools/contracts";
-import { mSource, T, useGT, useMessages, Var } from "gt-react";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { buildRemoteOpenUrl, EditorId } from "@t3tools/contracts/editor";
+import { mSource, T, useGT, useMessages } from "gt-react";
 import { memo, use, useRef } from "react";
 import { BackgroundThreadContext } from "./backgroundThread";
 import type { FileManagerAction } from "./OpenInPicker.logic";
@@ -37,9 +34,6 @@ import {
   MenuPopup,
   MenuSeparator,
   MenuShortcut,
-  MenuSub,
-  MenuSubTrigger,
-  MenuSubPopup,
   MenuTrigger,
 } from "../ui/menu";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -72,6 +66,7 @@ const FILE_PICKER_ACTIONS: ReadonlySet<FileContextMenuAction> = new Set<FileCont
   "reveal-in-folder",
   "copy-relative-path",
   "copy-full-path",
+  "copy-file",
 ]);
 
 /**
@@ -123,7 +118,6 @@ export const OpenInPicker = memo(function OpenInPicker({
   openInCwd,
   fileRelativePath,
   openInCwdIsFile = false,
-  presentation = "toolbar",
   compact = false,
   enableShortcut = true,
   displayMode = "toolbar",
@@ -135,13 +129,12 @@ export const OpenInPicker = memo(function OpenInPicker({
   openInCwd: string | null;
   /**
    * Set when `openInCwd` is a file rather than a folder: relabels the
-   * file-manager entry and appends reveal and copy-path actions for it. A
+   * file-manager entry and appends reveal and copy actions for it. A
    * string, so the memoized picker still skips renders with unchanged props.
    */
   fileRelativePath?: string | undefined;
   /** Whether a remote editor link should open `openInCwd` as a file. */
   openInCwdIsFile?: boolean;
-  presentation?: "toolbar" | "menu";
   compact?: boolean;
   enableShortcut?: boolean;
   displayMode?: "toolbar" | "panel";
@@ -247,32 +240,19 @@ export const OpenInPicker = memo(function OpenInPicker({
   const editorItems = (
     <>
       {unavailableReason !== null ? (
-        <MenuItem density={presentation === "menu" ? "touch" : "default"} disabled>
-          {unavailableReason}
-        </MenuItem>
+        <MenuItem disabled>{unavailableReason}</MenuItem>
       ) : (
         <>
           {options.length === 0 && (
-            <MenuItem density={presentation === "menu" ? "touch" : "default"} disabled>
+            <MenuItem disabled>
               <T>No installed editors found</T>
             </MenuItem>
           )}
           {options.map(({ label, Icon, value, kind }) => (
             <MenuItem
-              density={presentation === "menu" ? "touch" : "default"}
-              disabled={
-                !openInCwd ||
-                !canOpenEditor ||
-                (presentation === "menu" && isEditorUnavailable(value))
-              }
+              disabled={!openInCwd || !canOpenEditor}
               key={value}
-              onClick={() => {
-                if (presentation === "menu") {
-                  void openInEditor(value);
-                } else {
-                  setPreferredEditor(value);
-                }
-              }}
+              onClick={() => setPreferredEditor(value)}
             >
               <Icon aria-hidden="true" className={getOpenInIconClass(kind)} />
               <MenuItemLabel>{label}</MenuItemLabel>
@@ -282,7 +262,7 @@ export const OpenInPicker = memo(function OpenInPicker({
             </MenuItem>
           ))}
           {remote.mode === "remote-links" && !remoteHintSeen && (
-            <MenuItem density={presentation === "menu" ? "touch" : "default"} disabled>
+            <MenuItem disabled>
               {environmentLabel !== null
                 ? gt`Opens over SSH. Needs your key on ${{ environment: environmentLabel }}`
                 : gt`Opens over SSH. Needs your key on this machine`}
@@ -292,7 +272,6 @@ export const OpenInPicker = memo(function OpenInPicker({
       )}
     </>
   );
-  const density = presentation === "menu" ? "touch" : "default";
   // The shared builder decides which file actions apply (reveal only on the
   // host, no relative path for a host file); the picker only adds icons.
   const fileMenuItems = fileTarget
@@ -305,7 +284,6 @@ export const OpenInPicker = memo(function OpenInPicker({
         {fileMenuItems.map((item) => (
           <MenuItem
             key={item.id}
-            density={density}
             onClick={() => void fileContextMenu.activate(item.id, fileTarget)}
           >
             {item.id === "reveal-in-folder" ? (
@@ -318,40 +296,6 @@ export const OpenInPicker = memo(function OpenInPicker({
         ))}
       </>
     ) : null;
-
-  if (presentation === "menu") {
-    return (
-      <>
-        {primaryOption && (
-          <MenuItem
-            density={presentation === "menu" ? "touch" : "default"}
-            disabled={!openInCwd || !canOpenEditor || isEditorUnavailable(preferredEditor)}
-            onClick={() => openInEditor(preferredEditor)}
-          >
-            <primaryOption.Icon className={cn("size-4", getOpenInIconClass(primaryOption.kind))} />
-            <MenuItemLabel>
-              <T>
-                Open in <Var>{primaryOption.label}</Var>
-              </T>
-            </MenuItemLabel>
-            {openFavoriteEditorShortcutLabel && (
-              <MenuShortcut>{openFavoriteEditorShortcutLabel}</MenuShortcut>
-            )}
-          </MenuItem>
-        )}
-        <MenuSub>
-          <MenuSubTrigger density="touch" disabled={isHostEditorDenied}>
-            <SquareArrowOutUpRightIcon className="size-4" />
-            <MenuItemLabel>
-              <T>Open in…</T>
-            </MenuItemLabel>
-          </MenuSubTrigger>
-          <MenuSubPopup>{editorItems}</MenuSubPopup>
-        </MenuSub>
-        {fileItems}
-      </>
-    );
-  }
 
   const primaryControlLabel = compact ? gt`Open file in preferred editor` : primaryLabel;
   const primaryControl = (

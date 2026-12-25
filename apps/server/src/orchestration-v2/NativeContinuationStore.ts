@@ -5,11 +5,8 @@
  *
  * @module orchestration-v2/NativeContinuationStore
  */
-import {
-  type OrchestrationV2ProviderThread,
-  type ProviderDriverKind,
-  ProviderInstanceId,
-} from "@t3tools/contracts";
+import type { OrchestrationV2ProviderThread } from "@t3tools/contracts/orchestrationV2";
+import { type ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

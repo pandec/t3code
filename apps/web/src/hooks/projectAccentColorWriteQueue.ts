@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ProjectAccentColorMap } from "@t3tools/client-runtime/state/project-accent-colors";
 
 type MutableProjectAccentColorMap = Record<string, ProjectAccentColorMap[string]>;

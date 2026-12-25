@@ -1,9 +1,6 @@
-import {
-  type MessageId,
-  ModelSelection,
-  type MessageSummaryThreadEntry,
-  type ThreadId,
-} from "@t3tools/contracts";
+import type { MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { MessageSummaryThreadEntry } from "@t3tools/contracts/voice";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";

@@ -1,13 +1,13 @@
 import {
   EventId,
   MessageId,
-  type ModelSelection,
   NodeId,
-  type OrchestrationV2ConversationMessage,
   ProjectId,
   RunId,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { OrchestrationV2ConversationMessage } from "@t3tools/contracts/orchestrationV2";
 import { fromRunner } from "@t3tools/provider-core/server/textGenerationOperations";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

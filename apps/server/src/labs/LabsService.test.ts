@@ -1,13 +1,12 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
+import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   type LabEnvironment,
   type LabLease,
   type LabsSnapshot,
   LabsError,
-  ProjectId,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/labs";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
@@ -19,7 +18,7 @@ import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
-import { TestClock } from "effect/testing";
+import * as TestClock from "effect/testing/TestClock";
 
 import ForkThreadHiddenNotesMigration from "../persistence/ForkMigrations/007_ForkThreadHiddenNotes.ts";
 import * as ThreadHiddenNotes from "../orchestration-v2/ThreadHiddenNotes.ts";

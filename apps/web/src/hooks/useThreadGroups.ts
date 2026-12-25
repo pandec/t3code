@@ -1,10 +1,8 @@
 import { randomUUID } from "~/lib/utils";
 import { useEffect, useRef } from "react";
-import {
-  AuthSettingsWriteScope,
-  type EnvironmentId,
-  type CustomThreadGroup,
-} from "@t3tools/contracts";
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { CustomThreadGroup } from "@t3tools/contracts/threadGroups";
 import {
   canSyncThreadGroups,
   customThreadGroupsMode,

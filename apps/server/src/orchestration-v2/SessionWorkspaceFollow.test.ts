@@ -5,18 +5,19 @@ import { assert, it } from "@effect/vitest";
 import {
   CommandId,
   MessageId,
-  type ModelSelection,
-  type OrchestrationV2ProviderCapabilities,
-  type OrchestrationV2ProviderThread,
-  type OrchestrationV2ProviderSession,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ProviderSessionId,
   ProviderThreadId,
   ProviderTurnId,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type {
+  OrchestrationV2ProviderCapabilities,
+  OrchestrationV2ProviderThread,
+  OrchestrationV2ProviderSession,
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -27,7 +28,8 @@ import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ServerConfig from "../config.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -328,6 +330,7 @@ it.live("a followed move keeps the session; a T3 move restarts it in the new wor
         const followed = yield* send("second");
         assert.equal(followed.thread.worktreePath, entered);
         assert.equal(followed.thread.branch, "feature");
+        assert.deepEqual((yield* Ref.get(state)).openedCwds, [start]);
 
         // A move T3 makes restarts the session in the new worktree.
         const moveCommandId = CommandId.make(`${name}:move`);

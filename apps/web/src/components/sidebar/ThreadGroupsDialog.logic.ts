@@ -1,4 +1,4 @@
-import type { CustomThreadGroup } from "@t3tools/contracts";
+import type { CustomThreadGroup } from "@t3tools/contracts/threadGroups";
 import { pinOrderKeyBetween } from "@t3tools/client-runtime/state/thread-sort";
 import { threadGroupSections } from "@t3tools/shared/threadGroups";
 

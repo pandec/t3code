@@ -1,26 +1,28 @@
-import { UsageProviderKind } from "@t3tools/contracts";
+import { UsageProviderKind } from "@t3tools/contracts/usage";
 import type {
   TranscriptUsageFormat,
   UsageRecord,
   UsageSpeed,
 } from "@t3tools/provider-core/server/usage";
+import { PI_FAUX_PROVIDER } from "@t3tools/provider-pi/server/usage";
 import * as Schema from "effect/Schema";
 
 import { CLAUDE_SYNTHETIC_MODEL } from "../provider/Drivers/claudeUsage.ts";
 import { mergeUsageCopies } from "./usageAggregation.ts";
 import { GUARD_LENGTH, type TranscriptParsePosition } from "./usageTranscriptReader.ts";
 
-// Fork and upstream v4-v13 and v18-v21 share versions with different layouts, identified by `x`/`tx`.
-const USAGE_SCAN_CACHE_VERSION = 22 as const;
+// Fork and upstream v4-v13 and v18-v22 share versions with different layouts, identified by `x`/`tx`.
+const USAGE_SCAN_CACHE_VERSION = 23 as const;
 const OLDEST_MIGRATED_VERSION = 4;
 
 /**
  * Each cache version writes its own file, so an older server sharing the state dir cannot replace a
  * newer cache and drop saved usage. Without its own file, this server migrates older builds' files:
- * fork v4/v5 and upstream v4 share the unversioned name, upstream v5 has its own, v6-v13 and v18-v21 share theirs.
+ * fork v4/v5 and upstream v4 share the unversioned name, upstream v5 has its own, v6-v13 and v18-v22 share theirs.
  */
 export const SCAN_CACHE_FILE_NAME = `usage-scan-cache-v${USAGE_SCAN_CACHE_VERSION}.json`;
 export const LEGACY_SCAN_CACHE_FILE_NAMES = [
+  "usage-scan-cache-v22.json",
   "usage-scan-cache-v21.json",
   "usage-scan-cache-v20.json",
   "usage-scan-cache-v19.json",
@@ -110,6 +112,7 @@ interface SerializedFile {
 
 interface SerializedCache {
   readonly grokTurnFallback?: boolean;
+  readonly piCacheWrite1h?: boolean;
   readonly version: number;
   readonly models: readonly string[];
   readonly sessions: readonly string[];
@@ -201,6 +204,7 @@ export function makeScanCacheWriter(): (
       ...extra,
       version: USAGE_SCAN_CACHE_VERSION,
       grokTurnFallback: true,
+      piCacheWrite1h: true,
       models: tables.models,
       sessions: tables.sessions,
     });
@@ -210,37 +214,74 @@ export function makeScanCacheWriter(): (
   return (cache, extra) => encode([...cache], extra);
 }
 
+type PathRange = [start: number, count: number];
+const isPathOrder = Schema.is(Schema.Array(Schema.Tuple([Schema.Int, Schema.Int])));
+
+function rowCount(entry: CachedFile) {
+  return (
+    1 +
+    entry.records.length +
+    entry.tailRecords.length +
+    entry.malformedRecords.length +
+    entry.tailMalformedRecords.length
+  );
+}
+
 /**
- * Entries changed since the base snapshot, or undefined when the base must be rewritten: file
- * order carries dedupe precedence, so only appended paths are allowed, and large deltas compact.
+ * File order carries dedupe precedence, so a changes file saves it as ranges over the base paths
+ * followed by the paths the changes add. A path in no range was removed.
  */
-export function scanCacheBase(id: string, files: ScanCache) {
-  const paths = [...files.keys()];
+export function scanCacheBase(id: string, files: ScanCache, paths = [...files.keys()]) {
+  const indexes = new Map(paths.map((path, index) => [path, index]));
   const entries = new WeakSet(files.values());
+  let baseRows = 0;
+  for (const entry of files.values()) baseRows += rowCount(entry);
   return {
     id,
-    changes(current: ScanCache): ScanCache | undefined {
+    /** Undefined when the base must be rewritten: a quarter of either side is new or obsolete. */
+    changes(current: ScanCache) {
       const changes: ScanCache = new Map();
-      let index = 0;
+      const order: PathRange[] = [];
+      let next = indexes.size;
       let totalRows = 0;
-      let changedRows = 0;
+      let unchangedRows = 0;
       for (const [path, entry] of current) {
-        if (index < paths.length && paths[index] !== path) return undefined;
-        index += 1;
-        const rows =
-          1 +
-          entry.records.length +
-          entry.tailRecords.length +
-          entry.malformedRecords.length +
-          entry.tailMalformedRecords.length;
+        const baseIndex = indexes.get(path);
+        const index = baseIndex ?? next++;
+        const last = order.at(-1);
+        if (last !== undefined && last[0] + last[1] === index) last[1] += 1;
+        else order.push([index, 1]);
+        const rows = rowCount(entry);
         totalRows += rows;
-        if (!entries.has(entry)) {
-          changedRows += rows;
-          changes.set(path, entry);
+        if (baseIndex !== undefined && entries.has(entry)) unchangedRows += rows;
+        else changes.set(path, entry);
+      }
+      if (
+        (totalRows - unchangedRows) * 4 >= totalRows ||
+        (baseRows - unchangedRows) * 4 >= baseRows
+      ) {
+        return undefined;
+      }
+      const appendOnly = order.length === 1 && current.size === next;
+      return { files: changes, order: appendOnly ? undefined : order };
+    },
+    /** Undefined when the saved order does not fit this base. */
+    restoreOrder(
+      overlaid: ScanCache,
+      patch: { readonly paths: readonly string[]; readonly order?: unknown },
+    ): ScanCache | undefined {
+      if (patch.order === undefined) return overlaid;
+      if (!isPathOrder(patch.order)) return undefined;
+      const ordered = [...paths, ...patch.paths.filter((path) => !indexes.has(path))];
+      const restored: ScanCache = new Map();
+      for (const [start, count] of patch.order) {
+        if (start < 0 || count <= 0 || start + count > ordered.length) return undefined;
+        for (const path of ordered.slice(start, start + count)) {
+          const entry = overlaid.get(path);
+          if (entry !== undefined) restored.set(path, entry);
         }
       }
-      if (index < paths.length || changedRows * 4 >= totalRows) return undefined;
-      return changes;
+      return restored;
     },
   };
 }
@@ -267,6 +308,7 @@ function decodeTimestamps(value: unknown): readonly number[] | null {
  */
 type EntryLayout =
   | "current"
+  | "forkV22"
   | "forkV21"
   | "forkV20"
   | "forkV19"
@@ -281,6 +323,7 @@ type EntryLayout =
   | "forkV6"
   | "forkV5"
   | "forkV4"
+  | "upstreamV22"
   | "upstreamV21"
   | "upstreamV20"
   | "upstreamV19"
@@ -303,6 +346,7 @@ type EntryLayout =
 function entryLayout(version: number, entry: Partial<SerializedFile>): EntryLayout | null {
   if (version === USAGE_SCAN_CACHE_VERSION) return "current";
   const fork = entry.x !== undefined || entry.tx !== undefined;
+  if (version === 22) return fork ? "forkV22" : "upstreamV22";
   if (version === 21) return fork ? "forkV21" : "upstreamV21";
   if (version === 20) return fork ? "forkV20" : "upstreamV20";
   if (version === 19) return fork ? "forkV19" : "upstreamV19";
@@ -327,6 +371,7 @@ function entryLayout(version: number, entry: Partial<SerializedFile>): EntryLayo
 /** Shortest row each layout writes; the columns after it are absent. */
 const ROW_LENGTH: Record<EntryLayout, number> = {
   current: 12,
+  forkV22: 12,
   forkV21: 12,
   forkV20: 12,
   forkV19: 12,
@@ -341,6 +386,7 @@ const ROW_LENGTH: Record<EntryLayout, number> = {
   forkV6: 12,
   forkV5: 12,
   forkV4: 10,
+  upstreamV22: 11,
   upstreamV21: 11,
   upstreamV20: 11,
   upstreamV19: 11,
@@ -364,6 +410,7 @@ const ROW_LENGTH: Record<EntryLayout, number> = {
 /** Layouts whose speed column may hold ultrafast, not just the legacy `fast` flag. */
 const ULTRAFAST_LAYOUTS: ReadonlySet<EntryLayout> = new Set([
   "current",
+  "forkV22",
   "forkV21",
   "forkV20",
   "forkV19",
@@ -376,6 +423,7 @@ const ULTRAFAST_LAYOUTS: ReadonlySet<EntryLayout> = new Set([
   "forkV8",
   "forkV7",
   "forkV6",
+  "upstreamV22",
   "upstreamV21",
   "upstreamV20",
   "upstreamV19",
@@ -398,6 +446,7 @@ const ULTRAFAST_LAYOUTS: ReadonlySet<EntryLayout> = new Set([
 /** Layouts whose rows always carry `rateModel`; upstream's may append it. */
 const RATE_MODEL_LAYOUTS: ReadonlySet<EntryLayout> = new Set([
   "current",
+  "forkV22",
   "forkV21",
   "forkV20",
   "forkV19",
@@ -452,8 +501,10 @@ export function decodeScanCache(
     // Fork v7+ layouts append provisional and one-hour columns, v8+ a tier turn, and v20+ model
     // calls; upstream v7+ put a nullable tier turn where the fork's provisional flag sits, v13+
     // their one-hour count after it, and v18+ model calls where the fork's tier turn sits.
-    const forkModelCalls = layout === "current" || layout === "forkV21" || layout === "forkV20";
+    const forkModelCalls =
+      layout === "current" || layout === "forkV22" || layout === "forkV21" || layout === "forkV20";
     const upstreamModelCalls =
+      layout === "upstreamV22" ||
       layout === "upstreamV21" ||
       layout === "upstreamV20" ||
       layout === "upstreamV19" ||
@@ -490,6 +541,7 @@ export function decodeScanCache(
     const isUpstreamLayout = layout.startsWith("upstream");
     const recordsUltrafast = ULTRAFAST_LAYOUTS.has(layout);
     const isClaude = provider === "claude";
+    const isPi = provider === "pi";
     const isLegacyGrok =
       provider === "grok" &&
       !forkModelCalls &&
@@ -557,8 +609,9 @@ export function decodeScanCache(
       }
 
       // Unchanged and deleted transcripts may only exist in the cache, so the
-      // parser cannot remove their previously saved local placeholders.
+      // parser cannot remove their previously saved synthetic rows.
       if (isClaude && model === CLAUDE_SYNTHETIC_MODEL) continue;
+      if (isPi && model.startsWith(`${PI_FAUX_PROVIDER}/`)) continue;
 
       const record: { -readonly [K in keyof UsageRecord]: UsageRecord[K] } = {
         provider,
@@ -645,6 +698,7 @@ export function decodeScanCache(
       entry.reparse === true ||
       !countsMalformed ||
       layout === "forkV4" ||
+      (entry.p === "pi" && root.piCacheWrite1h !== true) ||
       // Older Codex reducers lack request ledgers, rewind repair, and dated baselines.
       (entry.p === "codex" && version < 18) ||
       // Fork caches through v20 did not count advisor thinking tokens.

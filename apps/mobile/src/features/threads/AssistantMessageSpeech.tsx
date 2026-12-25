@@ -7,14 +7,12 @@ import {
 } from "@t3tools/client-runtime/state/messageArtifacts";
 import { readAloudRecordingVoice } from "@t3tools/client-runtime/read-aloud";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  AuthOrchestrationOperateScope,
-  type EnvironmentId,
-  type MessageId,
   type MessageSpeechSynthesisResult,
   speechAudioFileExtension,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/voice";
 import {
   formatIdleListeningClock,
   formatListeningClock,

@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -10,6 +10,8 @@ import type { SQLiteDatabase } from "expo-sqlite";
 import { diagnosticEnvironmentKey } from "../diagnostics/events";
 import { recordMobileDiagnostic } from "../diagnostics/journal";
 import { type ScheduledAsyncOperation, SerializedAsyncQueue } from "../lib/serialized-async-queue";
+
+import { decompressText } from "../native/textCompression";
 
 const DATABASE_NAME = "t3code-client.db";
 const DATABASE_SCHEMA_VERSION = 3;
@@ -247,7 +249,7 @@ export async function saveBoundedCacheRecord(
   database: CacheSqliteDatabase,
   input: CacheIdentity & {
     readonly schemaVersion: number;
-    readonly payload: string;
+    readonly payload: string | Uint8Array;
   },
   options: {
     readonly maxRowBytes?: number;
@@ -255,7 +257,8 @@ export async function saveBoundedCacheRecord(
     readonly now?: number;
   } = {},
 ): Promise<CacheSaveResult> {
-  const payloadBytes = utf8ByteLength(input.payload);
+  const payloadBytes =
+    typeof input.payload === "string" ? utf8ByteLength(input.payload) : input.payload.byteLength;
   const maxRowBytes = options.maxRowBytes ?? MOBILE_CACHE_MAX_ROW_BYTES;
   if (payloadBytes > maxRowBytes) {
     const removed = await database.runAsync(
@@ -338,8 +341,8 @@ export async function loadCacheRecord(
   database: CacheSqliteDatabase,
   identity: CacheIdentity,
   now = Date.now(),
-): Promise<{ readonly payload: string } | null> {
-  const row = await database.getFirstAsync<{ readonly payload: string }>(
+): Promise<{ readonly payload: string | Uint8Array } | null> {
+  const row = await database.getFirstAsync<{ readonly payload: string | Uint8Array }>(
     `SELECT payload
      FROM client_cache
      WHERE environment_id = ? AND kind = ? AND cache_key = ?
@@ -508,7 +511,7 @@ export class MobileDatabase extends Context.Service<
       kind: ClientCacheKind,
       cacheKey: string,
       schemaVersion: number,
-      payload: string,
+      payload: string | Uint8Array,
     ) => Effect.Effect<void, MobileDatabaseError>;
     readonly removeCache: (
       environmentId: EnvironmentId,
@@ -735,13 +738,14 @@ const makeLazy = Effect.gen(function* () {
     service: MobileDatabase.of({
       loadCache: Effect.fn("MobileDatabase.loadCache")(function* (environmentId, kind, cacheKey) {
         const now = yield* Clock.currentTimeMillis;
-        const row = yield* withSerializedDatabase("load-cache", (database) =>
-          loadCacheRecord(database, { environmentId, kind, cacheKey }, now),
-        );
-        return Option.fromNullishOr(row?.payload);
+        const payload = yield* withSerializedDatabase("load-cache", async (database) => {
+          const row = await loadCacheRecord(database, { environmentId, kind, cacheKey }, now);
+          return row?.payload instanceof Uint8Array ? decompressText(row.payload) : row?.payload;
+        });
+        return Option.fromNullishOr(payload);
       }),
       listCache: Effect.fn("MobileDatabase.listCache")((kind) =>
-        withDatabase("list-cache", (database) =>
+        withSerializedDatabase("list-cache", (database) =>
           database.getAllAsync<{ readonly payload: string }>(
             "SELECT payload FROM client_cache WHERE kind = ? ORDER BY updated_at",
             kind,

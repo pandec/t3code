@@ -5,7 +5,7 @@
  *
  * @module usageGatewayAttribution
  */
-import type { UsageBucket, UsageProviderKind } from "@t3tools/contracts";
+import type { UsageBucket, UsageProviderKind } from "@t3tools/contracts/usage";
 
 /**
  * The pool a model name belongs to, or `null` when the name says nothing.
@@ -26,6 +26,7 @@ function modelPool(model: string): UsageProviderKind | null {
  * other bucket is returned unchanged, by identity.
  */
 export function attributeGatewayBucket(bucket: UsageBucket): UsageBucket {
+  if (bucket.provider === "githubCopilot") return bucket;
   const pool = modelPool(bucket.model);
   if (pool === null || pool === bucket.provider) return bucket;
   return { ...bucket, provider: pool };

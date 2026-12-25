@@ -1,5 +1,5 @@
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 
 import type { ResolvedSettingsScope } from "./components/settings/settingsScope";
 import { derivePhysicalProjectKey } from "@t3tools/client-runtime/state/project-grouping";

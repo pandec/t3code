@@ -1,4 +1,5 @@
-import type { SessionImportCandidate, VcsRef } from "@t3tools/contracts";
+import type { VcsRef } from "@t3tools/contracts/git";
+import type { SessionImportCandidate } from "@t3tools/contracts/sessionImport";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useNavigate } from "@tanstack/react-router";
 import { ChevronRightIcon } from "lucide-react";

@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { SidebarProjectAccentColor } from "@t3tools/contracts/settings";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 

@@ -1,4 +1,4 @@
-import type { MessageInputOrigin } from "@t3tools/contracts";
+import type { MessageInputOrigin } from "@t3tools/contracts/orchestrationV2";
 
 const VOICE_TRANSCRIPTION_NOTICE =
   "<voice_transcription_notice>This message was transcribed from speech and may contain recognition errors. If any wording, names, identifiers, or code seem implausible, ask the user a brief follow-up question instead of guessing.</voice_transcription_notice>";

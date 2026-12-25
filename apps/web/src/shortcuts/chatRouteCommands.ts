@@ -1,5 +1,7 @@
 import { readActivePaneThreadTarget } from "../components/thread-split/threadOpenTarget";
-import { AuthPreviewOperateScope, type EnvironmentId } from "@t3tools/contracts";
+import { AuthPreviewOperateScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import type { AnyRouter } from "@tanstack/react-router";
 import { msg, mSource, type M } from "gt-react";
 
@@ -23,6 +25,7 @@ import {
 import { createScratchProjectActions } from "../hooks/useScratchProject";
 import { getClientSettings } from "../hooks/useSettings";
 import { PROJECT_DEFAULT_THREAD_GROUP, startNewThreadFromContext } from "../lib/chatThreadActions";
+import { readNewThreadProjectRef } from "../lib/newThreadProject";
 import {
   pickableProjectGroups,
   selectProjectGroupingSettings,
@@ -102,7 +105,10 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
         readSidebarProjectFilter(),
         selectProjectGroupingSettings(getClientSettings()),
       ),
-      handleNewThread,
+      handleNewThread: (ref: ScopedProjectRef) =>
+        handleNewThread(readNewThreadProjectRef(ref), {
+          customGroupId: PROJECT_DEFAULT_THREAD_GROUP,
+        }),
     };
   };
   // Grouped like the sidebar, so the shortcut and the New thread button agree.
@@ -175,7 +181,10 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
         });
         if (scopedProjectRef) {
           claim(event);
-          void handleNewThread(scopedProjectRef, { customGroupId: PROJECT_DEFAULT_THREAD_GROUP });
+          const readyRef = readNewThreadProjectRef(scopedProjectRef);
+          void handleNewThread(isProjectVisible(readyRef) ? readyRef : scopedProjectRef, {
+            customGroupId: PROJECT_DEFAULT_THREAD_GROUP,
+          });
           return;
         }
         if (

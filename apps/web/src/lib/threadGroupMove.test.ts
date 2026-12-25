@@ -1,5 +1,5 @@
-import { AsyncResult } from "effect/reactivity";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Cause from "effect/Cause";
 import { describe, expect, it } from "vite-plus/test";
 import { groupMovableThreads, moveThreadsToGroup } from "./threadGroupMove";

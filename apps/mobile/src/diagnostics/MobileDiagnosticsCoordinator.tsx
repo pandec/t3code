@@ -1,10 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { ConnectionTarget } from "@t3tools/client-runtime/connection";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import Constants from "expo-constants";
 import * as Network from "expo-network";
 import * as Updates from "expo-updates";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useEffect } from "react";
 import { AppState, Platform } from "react-native";
 

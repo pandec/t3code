@@ -3,7 +3,10 @@
  * EnterWorktree/ExitWorktree). `thread.workspace.follow-session` names the session process, so
  * the decider keeps it running instead of detaching it as for a T3-driven move.
  */
-import type { OrchestrationV2AppThread, OrchestrationV2ProviderSession } from "@t3tools/contracts";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2ProviderSession,
+} from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

@@ -3,7 +3,7 @@
  * reach every client. Keys are machine-independent (repo canonical key, else workspace path);
  * reads prefer project-owning environments in a stable order; writes fan out to every owner.
  */
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { SidebarProjectAccentColor } from "@t3tools/contracts/settings";
 
 import type { EnvironmentProject } from "./models.ts";

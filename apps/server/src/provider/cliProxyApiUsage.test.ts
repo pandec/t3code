@@ -1,12 +1,14 @@
 import { assert, beforeEach, describe, expect, it } from "@effect/vitest";
-import { ProviderDriverKind } from "@t3tools/contracts";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
-import { HttpClient, type HttpClientRequest, HttpClientResponse } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import type * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import {
   makeCliProxyApiUsageProbe,
@@ -424,6 +426,11 @@ describe("makeCliProxyApiUsageProbe", () => {
                     used_percent: 33,
                     limit_window_seconds: 604_800,
                     reset_at: 1_785_475_320,
+                    reset_after_seconds: 30,
+                  },
+                  secondary_window: {
+                    used_percent: 27,
+                    reset_after_seconds: 90,
                   },
                 },
               }),
@@ -435,6 +442,7 @@ describe("makeCliProxyApiUsageProbe", () => {
     );
 
     return Effect.gen(function* () {
+      yield* TestClock.setTime(1_785_475_000_000);
       const payload = (yield* makeCliProxyApiUsageProbe(target)().pipe(
         Effect.provideService(HttpClient.HttpClient, client),
       )) as CliProxyApiUsagePayload;
@@ -450,6 +458,7 @@ describe("makeCliProxyApiUsageProbe", () => {
             windowDurationMins: 10_080,
             resetsAt: 1_785_475_320,
           },
+          secondary: { usedPercent: 27, resetsAt: 1_785_475_090 },
         },
       });
       expect(payload.accounts[2]).toMatchObject({

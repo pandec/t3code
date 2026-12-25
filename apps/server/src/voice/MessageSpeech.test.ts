@@ -1,4 +1,5 @@
-import { DEFAULT_SERVER_SETTINGS, MESSAGE_SPEECH_MAX_SOURCE_CHARS } from "@t3tools/contracts";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
+import { MESSAGE_SPEECH_MAX_SOURCE_CHARS } from "@t3tools/contracts/voice";
 import { it as effectIt } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

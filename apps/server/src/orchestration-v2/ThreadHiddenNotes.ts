@@ -3,7 +3,7 @@
  * the transcript. Acknowledged only once the provider accepts the message, so
  * each note is delivered once; persisted so it survives a restart before then.
  */
-import type { ThreadId } from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

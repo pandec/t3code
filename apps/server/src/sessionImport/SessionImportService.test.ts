@@ -1,15 +1,9 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import {
-  EventId,
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  RunId,
-  type SessionImportError,
-  ThreadId,
-} from "@t3tools/contracts";
+import { EventId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { SessionImportError } from "@t3tools/contracts/sessionImport";
 import { formatForkedThreadTitle } from "@t3tools/shared/composerTrigger";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

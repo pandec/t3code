@@ -3,19 +3,19 @@ import { assert, it } from "@effect/vitest";
 import {
   MessageId,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ProviderSessionId,
   ProviderThreadId,
   ProviderTurnId,
   RunAttemptId,
   RunId,
   ThreadId,
-  type OrchestrationV2ThreadProjection,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EffectWorker from "./EffectWorker.ts";
@@ -112,6 +112,7 @@ const recover = Effect.fn("recover")(function* (projection: Projection) {
         Layer.mock(ProjectionStore.ProjectionStoreV2)({
           getRecoveryThreadIds: () => Effect.succeed([threadId]),
           getRuntimeRecoveryProjection: () => Effect.succeed(projection),
+          endDeletedThreadProviderWork: Effect.void,
         }),
         Layer.mock(EventSink.EventSinkV2)({
           commitCommand: (input) =>
@@ -121,6 +122,7 @@ const recover = Effect.fn("recover")(function* (projection: Projection) {
             }),
         }),
         IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
+        SqlitePersistence.layerMemory,
         Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({
           runRecoveryOnce: Effect.succeed(false),
         }),

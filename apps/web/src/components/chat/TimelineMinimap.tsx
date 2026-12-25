@@ -9,7 +9,16 @@ import {
   type TimelineMinimapItem,
 } from "./MessagesTimeline.minimap";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
-import { memo, useImperativeHandle, useRef, useState, type MouseEvent, type Ref } from "react";
+import {
+  memo,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type ComponentProps,
+  type SyntheticEvent,
+  type MouseEvent,
+  type Ref,
+} from "react";
 import { useGT, useMessages } from "gt-react";
 import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
 import { Button } from "../ui/button";
@@ -41,6 +50,8 @@ function onMouseButtonsReleased(target: HTMLElement, onRelease: () => void): () 
   view.addEventListener("mousemove", check);
   return stop;
 }
+
+type MinimapControl = "rail" | "previous" | "next";
 
 export const TimelineMinimap = memo(function TimelineMinimap({
   ref,
@@ -80,6 +91,25 @@ export const TimelineMinimap = memo(function TimelineMinimap({
   const [atEnd, setAtEnd] = useState(false);
   const pressedOnStripRef = useRef(false);
   const [passThrough, setPassThrough] = useState(false);
+  // The painted layer is not a descendant of the hit targets, so CSS :hover and :focus can't reach it.
+  const [hoveredControl, setHoveredControl] = useState<MinimapControl | null>(null);
+  const [focus, setFocus] = useState<{ control: MinimapControl; visible: boolean } | null>(null);
+  const trackControl = (control: MinimapControl) => {
+    const updateFocus = (event: SyntheticEvent<HTMLElement>) =>
+      setFocus({
+        control,
+        visible: event.currentTarget.matches(":focus-visible, :has(:focus-visible)"),
+      });
+    return {
+      onMouseEnter: () => setHoveredControl(control),
+      onMouseLeave: () => setHoveredControl(null),
+      onFocus: updateFocus,
+      // A key press makes a mouse-focused control :focus-visible without another focus event.
+      onKeyDown: updateFocus,
+      onBlur: () => setFocus(null),
+    };
+  };
+
   const [keyboardNavigating, setKeyboardNavigating] = useState(false);
   const [railHeight, setRailHeight] = useState(0);
   const [railRef] = useState(() => (node: HTMLDivElement | null) => {
@@ -137,6 +167,13 @@ export const TimelineMinimap = memo(function TimelineMinimap({
   const nextItem =
     resolvedCurrentIndex === null || atEnd ? null : (items[resolvedCurrentIndex + 1] ?? null);
 
+  // A focused button that becomes disabled loses focus without a blur event.
+  if (
+    (focus?.control === "previous" && previousItem === null) ||
+    (focus?.control === "next" && nextItem === null)
+  ) {
+    setFocus(null);
+  }
   useImperativeHandle(ref, () => ({
     setAnchorIndex,
     setCurrentIndex,
@@ -172,48 +209,51 @@ export const TimelineMinimap = memo(function TimelineMinimap({
     return null;
   }
 
-  const minimap = (
+  const railControl = trackControl("rail");
+  const gridClassName = cn(
+    "grid h-full w-full grid-rows-[minmax(0,1fr)] items-center select-none",
+    hasNavigationRoom &&
+      (side === "left"
+        ? "grid-cols-[minmax(0,max-content)_minmax(1rem,1fr)]"
+        : "grid-cols-[minmax(1rem,1fr)_minmax(0,max-content)]"),
+  );
+  const spacer = hasNavigationRoom ? (
+    <span
+      className={
+        side === "left"
+          ? cn(
+              "pl-(--workspace-gutter-start) [[data-panel-animations=true]_&]:motion-safe:transition-[padding-left] [[data-panel-animations=true]_&]:motion-safe:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:motion-safe:ease-out",
+              COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
+            )
+          : "order-last pr-(--workspace-gutter-end)"
+      }
+    />
+  ) : null;
+  const railClassName = cn(
+    "relative max-h-full w-full",
+    side === "right" && "justify-self-end",
+    hasNavigationRoom ? "max-w-10" : "max-w-2",
+  );
+  const railStyle = { height: resolveTimelineMinimapHeightStyle(items.length) };
+  const hitArea = (
     <div
       className={cn(
         "pointer-events-none absolute bottom-0 h-[calc(100cqh+var(--chat-header-height,0px))]",
         side === "left"
           ? "left-[calc(50%-var(--chat-viewport-width)/2+(var(--chat-lane-inset-end,0px)-var(--chat-lane-inset-start,0px))/2)]"
           : "right-[calc(50%-var(--chat-viewport-width)/2+(var(--chat-lane-inset-start,0px)-var(--chat-lane-inset-end,0px))/2)]",
-        hasPersistentGutter
-          ? "opacity-100"
-          : "hidden opacity-0 transition-opacity duration-150 hover:opacity-100 focus-within:opacity-100 [@media(pointer:fine)]:block",
+        !hasPersistentGutter && "hidden [@media(pointer:fine)]:block",
       )}
       data-minimap-side={side}
       data-testid={testId}
       style={{ width: gutter }}
       data-persistent-gutter={hasPersistentGutter ? "true" : "false"}
     >
-      <div
-        className={cn(
-          "grid h-full w-full grid-rows-[minmax(0,1fr)] items-center select-none",
-          hasNavigationRoom &&
-            (side === "left"
-              ? "grid-cols-[minmax(0,max-content)_minmax(1rem,1fr)]"
-              : "grid-cols-[minmax(1rem,1fr)_minmax(0,max-content)]"),
-        )}
-      >
-        {hasNavigationRoom ? (
-          <span
-            className={
-              side === "left"
-                ? cn(
-                    "pl-(--workspace-gutter-start) [[data-panel-animations=true]_&]:motion-safe:transition-[padding-left] [[data-panel-animations=true]_&]:motion-safe:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:motion-safe:ease-out",
-                    COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
-                  )
-                : "order-last pr-(--workspace-gutter-end)"
-            }
-          />
-        ) : null}
+      <div className={gridClassName}>
+        {spacer}
         <div
           className={cn(
-            "relative max-h-full w-full",
-            side === "right" && "justify-self-end",
-            hasNavigationRoom ? "max-w-10" : "max-w-2",
+            railClassName,
             gutter > 0 && !passThrough ? "pointer-events-auto" : "pointer-events-none",
           )}
           ref={railRef}
@@ -229,11 +269,12 @@ export const TimelineMinimap = memo(function TimelineMinimap({
             setPassThrough(true);
             onMouseButtonsReleased(event.currentTarget, () => setPassThrough(false));
           }}
-          style={{ height: resolveTimelineMinimapHeightStyle(items.length) }}
+          style={railStyle}
         >
           {side === "left" ? (
             <TimelineMinimapNavigationButton
               direction="previous"
+              controlProps={trackControl("previous")}
               disabled={previousItem === null}
               interactive={navigationInteractive}
               onClick={() => {
@@ -248,8 +289,9 @@ export const TimelineMinimap = memo(function TimelineMinimap({
               primaryText: activeItem?.primaryText ?? null,
               side,
             })}
-            className="absolute inset-y-0 left-0 w-full cursor-pointer bg-transparent before:absolute before:inset-x-0 before:-inset-y-1 before:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+            className="absolute inset-y-0 left-0 w-full cursor-pointer bg-transparent before:absolute before:inset-x-0 before:-inset-y-1 before:content-[''] focus-visible:outline-none"
             onBlur={() => {
+              railControl.onBlur();
               setActiveIndex(null);
               setKeyboardNavigating(false);
             }}
@@ -264,9 +306,10 @@ export const TimelineMinimap = memo(function TimelineMinimap({
               }
               if (!withoutPointer) event.currentTarget.blur();
             }}
-            onFocus={() =>
-              setActiveIndex((current) => current ?? resolvedCurrentIndex ?? anchorIndex ?? 0)
-            }
+            onFocus={(event) => {
+              railControl.onFocus(event);
+              setActiveIndex((current) => current ?? resolvedCurrentIndex ?? anchorIndex ?? 0);
+            }}
             // Capture so Escape dismisses the preview before embedded side-chat bubble listeners.
             onKeyDownCapture={(event) => {
               if (event.key !== "Escape" || activeItem === null || event.defaultPrevented) return;
@@ -276,6 +319,7 @@ export const TimelineMinimap = memo(function TimelineMinimap({
               setActiveIndex(null);
             }}
             onKeyDown={(event) => {
+              railControl.onKeyDown(event);
               if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
                 setKeyboardNavigating(true);
               }
@@ -293,7 +337,11 @@ export const TimelineMinimap = memo(function TimelineMinimap({
                 setActiveIndex(items.length - 1);
               }
             }}
-            onMouseLeave={() => setActiveIndex(null)}
+            onMouseEnter={railControl.onMouseEnter}
+            onMouseLeave={() => {
+              railControl.onMouseLeave();
+              setActiveIndex(null);
+            }}
             onMouseMove={(event) => {
               if (event.buttons !== 0 && !pressedOnStripRef.current) return;
               // The pointer ends keyboard leading, so hit-test against the reading offset it restores.
@@ -302,7 +350,57 @@ export const TimelineMinimap = memo(function TimelineMinimap({
             }}
             onMouseDown={(event) => event.preventDefault()}
             type="button"
-          >
+          />
+          {side === "left" ? (
+            <TimelineMinimapNavigationButton
+              direction="next"
+              controlProps={trackControl("next")}
+              disabled={nextItem === null}
+              interactive={navigationInteractive}
+              onClick={() => {
+                if (nextItem) onSelect(nextItem);
+              }}
+            />
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
+  return (
+    <>
+      {createPortal(
+        <div className="pointer-events-none visible sticky bottom-0 z-40 h-0">{hitArea}</div>,
+        scrollNode,
+      )}
+      {/* macOS scroll bounce moves the hit targets with the messages. Paint both rails outside. */}
+      <div
+        aria-hidden="true"
+        className={cn(
+          "pointer-events-none absolute bottom-0 top-[calc(-1*var(--chat-header-height,0px))] z-40 select-none",
+          side === "left" ? "left-0" : "right-0",
+          !hasPersistentGutter &&
+            "hidden transition-opacity duration-150 [@media(pointer:fine)]:block",
+          !hasPersistentGutter && hoveredControl === null && focus === null && "opacity-0",
+        )}
+        style={{ width: gutter }}
+      >
+        <div className={gridClassName}>
+          {spacer}
+          <div className={railClassName} style={railStyle}>
+            {focus?.control === "rail" && focus.visible ? (
+              <span className="absolute inset-0 ring-2 ring-inset ring-ring/70" />
+            ) : null}
+            {side === "left" &&
+              (["previous", "next"] as const).map((direction) => (
+                <TimelineMinimapNavigationIcon
+                  key={direction}
+                  direction={direction}
+                  disabled={(direction === "previous" ? previousItem : nextItem) === null}
+                  hovered={hoveredControl === direction}
+                  focused={focus?.control === direction}
+                  focusVisible={focus?.control === direction && focus.visible}
+                />
+              ))}
             <div
               className="absolute -inset-y-1 inset-x-0 overflow-y-clip"
               style={{ maskImage: railFadeMask }}
@@ -391,18 +489,17 @@ export const TimelineMinimap = memo(function TimelineMinimap({
                       m,
                     )}
                   </span>
-                  <span className="block max-w-full overflow-hidden text-ellipsis whitespace-nowrap text-sm font-medium leading-5">
+                  <span
+                    dir="auto"
+                    className="block max-w-full truncate text-sm font-medium leading-5"
+                  >
                     {activeItem.primaryText ??
                       (side === "left" ? gt`User message` : "Agent response")}
                   </span>
                   {activeItem.secondaryText ? (
                     <span
-                      className="mt-1 max-h-[3.75rem] overflow-hidden text-muted-foreground text-sm leading-5"
-                      style={{
-                        display: "-webkit-box",
-                        WebkitBoxOrient: "vertical",
-                        WebkitLineClamp: 3,
-                      }}
+                      dir="auto"
+                      className="mt-1 line-clamp-3 max-h-[3.75rem] text-muted-foreground text-sm leading-5"
                     >
                       {activeItem.secondaryText}
                     </span>
@@ -410,52 +507,46 @@ export const TimelineMinimap = memo(function TimelineMinimap({
                 </span>
               </span>
             ) : null}
-          </button>
-          {side === "left" ? (
-            <TimelineMinimapNavigationButton
-              direction="next"
-              disabled={nextItem === null}
-              interactive={navigationInteractive}
-              onClick={() => {
-                if (nextItem) onSelect(nextItem);
-              }}
-            />
-          ) : null}
+          </div>
         </div>
       </div>
-    </div>
-  );
-  return createPortal(
-    <div className="pointer-events-none visible sticky bottom-0 z-40 h-0">{minimap}</div>,
-    scrollNode,
+    </>
   );
 });
 
+const NAVIGATION_PLACEMENT = {
+  previous: "absolute left-1 z-10 inline-flex -translate-x-1/2 bottom-[calc(100%+6px)]",
+  next: "absolute left-1 z-10 inline-flex -translate-x-1/2 top-[calc(100%+6px)]",
+};
+
+/** The invisible hit target; `TimelineMinimapNavigationIcon` paints it. */
 function TimelineMinimapNavigationButton({
   direction,
   disabled,
   interactive,
+  controlProps,
   onClick,
 }: {
   direction: "previous" | "next";
   disabled: boolean;
   interactive: boolean;
+  controlProps: ComponentProps<"span">;
   onClick: () => void;
 }) {
   const gt = useGT();
   const previous = direction === "previous";
   const label = previous ? gt`Previous turn` : gt`Next turn`;
-  const Icon = previous ? ChevronUpIcon : ChevronDownIcon;
 
   return (
     <Tooltip>
       <TooltipTrigger
         render={
           <span
+            {...controlProps}
             className={cn(
-              "absolute left-1 z-10 inline-flex -translate-x-1/2 opacity-0 transition-opacity duration-150 hover:opacity-100 focus-within:opacity-100",
+              NAVIGATION_PLACEMENT[direction],
+              "opacity-0",
               interactive ? "pointer-events-auto" : "pointer-events-none",
-              previous ? "bottom-[calc(100%+6px)]" : "top-[calc(100%+6px)]",
             )}
           />
         }
@@ -467,11 +558,47 @@ function TimelineMinimapNavigationButton({
           size="icon-micro"
           type="button"
           variant="ghost-muted"
-        >
-          <Icon className="size-4 text-foreground/90" />
-        </Button>
+        />
       </TooltipTrigger>
       <TooltipPopup side={previous ? "top" : "bottom"}>{label}</TooltipPopup>
     </Tooltip>
+  );
+}
+
+function TimelineMinimapNavigationIcon({
+  direction,
+  disabled,
+  hovered,
+  focused,
+  focusVisible,
+}: {
+  direction: "previous" | "next";
+  disabled: boolean;
+  hovered: boolean;
+  focused: boolean;
+  focusVisible: boolean;
+}) {
+  const Icon = direction === "previous" ? ChevronUpIcon : ChevronDownIcon;
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        NAVIGATION_PLACEMENT[direction],
+        "rounded-sm transition-opacity duration-150",
+        focusVisible && "ring-2 ring-inset ring-ring",
+        hovered || focused ? "opacity-100" : "opacity-0",
+      )}
+      data-minimap-navigation-icon={direction}
+    >
+      <Button
+        aria-disabled={disabled}
+        data-pressed={hovered && !disabled ? "" : undefined}
+        render={<span />}
+        size="icon-micro"
+        variant="ghost-muted"
+      >
+        <Icon className="size-4 text-foreground/90" />
+      </Button>
+    </span>
   );
 }

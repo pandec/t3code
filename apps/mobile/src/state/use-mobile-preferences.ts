@@ -11,7 +11,8 @@ import {
   type SteerGraceWindowMs,
 } from "@t3tools/contracts/settings";
 import type { ThreadWorkFilter } from "@t3tools/client-runtime/state/thread-active-work";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useContext, useMemo } from "react";
 
 import { resolveAccentTintAlphas, type AccentTintAlphas } from "../lib/accentTint";

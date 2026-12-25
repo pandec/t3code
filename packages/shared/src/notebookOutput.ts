@@ -1,10 +1,16 @@
 import {
   beforeCanceledEscapes,
+  canceledCsiControls,
   stripSavedOsc,
   terminalOutputCollapseRedraws,
   terminalOutputPlainText,
   terminalOutputReplayLineEdits,
 } from "./terminalOutput.ts";
+
+const ESC_STRING_END = /\u001b(?:\0*\\)?|\u009c|[\u0018\u001a]/gu;
+const OSC_END = /\u001b(?:\0*\\)?|\u009c|[\u0007\u0018\u001a]/gu;
+// No final byte, CAN, SUB or non-ASCII character, any of which would end the CSI first.
+const UNFINISHED_CSI = /^\u001b\0*\[[\0-\u0017\u0019\u001c-?]*$/u;
 
 // Rewrites each DCS, SOS, PM or APC string that ESC opens, across lines. One that nothing
 // ends, as in output cut off inside an image, runs to the end of the text.
@@ -14,12 +20,11 @@ function replaceEscStrings(
   replace: (before: string, controlString: string) => string,
 ): string {
   const start = /\u001b\0*[PX^_]/gu;
-  const end = /\u001b(?:\0*\\)?|\u009c|[\u0018\u001a]/gu;
   let result = "";
   let cursor = 0;
   for (let match = start.exec(text); match; match = start.exec(text)) {
-    end.lastIndex = start.lastIndex;
-    const terminator = end.exec(text);
+    ESC_STRING_END.lastIndex = start.lastIndex;
+    const terminator = ESC_STRING_END.exec(text);
     // A bare ESC ends the string and begins the next command.
     const stop = !terminator
       ? text.length
@@ -30,12 +35,50 @@ function replaceEscStrings(
   return result + text.slice(cursor);
 }
 
-// Drops the string together with an unfinished escape before it, which the string canceled.
-export const notebookStripEscStrings = (text: string) =>
-  replaceEscStrings(text, (before) => beforeCanceledEscapes(before, true));
+// Drops unfinished escapes canceled by a later ESC, matching live terminal output, while
+// keeping 7-bit string payloads intact for replay or downstream OSC stripping.
+function dropCanceledEscapes(text: string): string {
+  if (!text.includes("\u001b")) return text;
+  let result = "";
+  let cursor = 0;
+  for (let search = 0; ;) {
+    const esc = text.indexOf("\u001b", search);
+    if (esc === -1) return result + text.slice(cursor);
+    if (esc > cursor) {
+      const span = text.slice(cursor, esc);
+      // A 7-bit CSI with no final byte stays open across lines until this ESC cancels it.
+      result += UNFINISHED_CSI.test(span) ? canceledCsiControls(span) : beforeCanceledEscapes(span);
+    }
+    let after = esc + 1;
+    while (text[after] === "\0") after += 1;
+    const intro = text[after];
+    if (intro && "]PX^_".includes(intro)) {
+      const end = intro === "]" ? OSC_END : ESC_STRING_END;
+      end.lastIndex = after + 1;
+      const terminator = end.exec(text);
+      if (!terminator) return result + text.slice(esc);
+      const bareEsc = terminator[0] === "\u001b";
+      const stop = terminator.index + (bareEsc ? 0 : terminator[0].length);
+      // Let a bare-ESC OSC pass through beforeCanceledEscapes so same-line ones drop
+      // without eating later lines; keep non-OSC strings so stream replay hides them.
+      if (!bareEsc || intro !== "]") result += text.slice(esc, stop);
+      cursor = bareEsc && intro === "]" ? esc : stop;
+      search = stop;
+      continue;
+    }
+    cursor = esc;
+    search = after;
+  }
+}
+
+// Anything but colors and styles (SGR). Every cleanup below leaves text without these unchanged.
+const COMPLEX_CONTROL = /[\b\u0080-\u009f]|\u001b(?!\[[\d;]*m)/u;
+
+const stripEscStrings = (text: string) =>
+  dropCanceledEscapes(replaceEscStrings(text, (before) => beforeCanceledEscapes(before, true)));
 
 export const notebookPlainText = (text: string) =>
-  terminalOutputPlainText(notebookStripEscStrings(stripSavedOsc(text)));
+  terminalOutputPlainText(COMPLEX_CONTROL.test(text) ? stripEscStrings(stripSavedOsc(text)) : text);
 
 const LINE_EDIT =
   /(?:\u001b\0*\[|\u009b)(?:[\d;\0]*[@CDGIKPXZ`ab]|[0\0]*J|\0*[su])|\u001b\0*[78c]|\u0008/u;
@@ -48,17 +91,19 @@ const NEXT_LINE = new RegExp(
   "gu",
 );
 
-export function notebookStreamText(
-  text: string,
-  stripControls: (text: string) => string = terminalOutputPlainText,
-): string {
+export function notebookStreamText(text: string): string {
+  if (!COMPLEX_CONTROL.test(text))
+    return terminalOutputCollapseRedraws(terminalOutputPlainText(text));
   // A payload that spans lines joins its first row, where replay hides it like any other.
   text = replaceEscStrings(
     stripSavedOsc(text),
-    (before, controlString) => before + controlString.replace(/\r?\n/gu, ""),
-  ).replace(NEXT_LINE, (_match, payload?: string) => payload ?? "\n");
+    (before, controlString) =>
+      beforeCanceledEscapes(before, true) + controlString.replace(/\r?\n/gu, ""),
+  );
+  // Drop escapes canceled by any later ESC before turning ESC E into a newline.
+  text = dropCanceledEscapes(text).replace(NEXT_LINE, (match, payload) => (payload ? match : "\n"));
   if (!LINE_EDIT.test(text) && !CONTROL_STRING.test(text))
-    return terminalOutputCollapseRedraws(stripControls(text));
+    return terminalOutputCollapseRedraws(terminalOutputPlainText(text));
 
   // Replay horizontal edits, including cursor restores within a line. Keep each line
   // independent so a saved stream cannot overwrite previous rows.
@@ -68,8 +113,8 @@ export function notebookStreamText(
     // Replay also hides control strings that a new line split from the row's edits.
     lines[index] =
       LINE_EDIT.test(line) || CONTROL_STRING.test(line)
-        ? (terminalOutputReplayLineEdits(line) ?? stripControls(line))
-        : stripControls(line);
+        ? (terminalOutputReplayLineEdits(line) ?? terminalOutputPlainText(line))
+        : terminalOutputPlainText(line);
   }
   return terminalOutputCollapseRedraws(lines.join(""));
 }

@@ -1,9 +1,7 @@
 import * as Effect from "effect/Effect";
-import type {
-  ExecutionEnvironmentCapabilities,
-  ServerSettings,
-  CustomThreadGroup,
-} from "@t3tools/contracts";
+import type { ExecutionEnvironmentCapabilities } from "@t3tools/contracts/environment";
+import type { ServerSettings } from "@t3tools/contracts/settings";
+import type { CustomThreadGroup } from "@t3tools/contracts/threadGroups";
 
 /** Only write catalogs where placement survives decoding, including repair pushes. */
 export function canSyncThreadGroups(

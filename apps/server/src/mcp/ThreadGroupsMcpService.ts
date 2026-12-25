@@ -1,10 +1,7 @@
-import {
-  CommandId,
-  isListedThreadLineage,
-  OrchestratorMcpFailure,
-  type CustomThreadGroup,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { CommandId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import { isListedThreadLineage } from "@t3tools/contracts/orchestrationV2";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import type { CustomThreadGroup } from "@t3tools/contracts/threadGroups";
 import { pinOrderKeyBetween } from "@t3tools/client-runtime/state/thread-sort";
 import {
   nextThreadGroupRevision,

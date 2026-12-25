@@ -1,15 +1,14 @@
+import type { EnvironmentId, MessageId } from "@t3tools/contracts/baseSchemas";
 import type {
-  EnvironmentId,
-  MessageId,
   MessageSpeechSynthesisResult,
   MessageSummaryRequest,
   MessageSummaryResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/voice";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import type { HttpClient } from "effect/http";
-import type { Atom } from "effect/reactivity";
+import type * as HttpClient from "effect/http/HttpClient";
+import type * as Atom from "effect/reactivity/Atom";
 
 import { RemoteEnvironmentAuthorization } from "../authorization/service.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";

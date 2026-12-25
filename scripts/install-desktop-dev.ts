@@ -13,7 +13,8 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import {
   MAC_DEV_APP_ID,
   resolveMacDevSigningTeam,
@@ -719,7 +720,7 @@ const main = Effect.fn("installDesktopDev.main")(function* () {
       cause: undefined,
     });
   }
-  // The app's backend exits when the service owns its T3 home, leaving only an error dialog.
+  // When the service owns its T3 home, the app stops at a prompt that an unattended install cannot answer.
   const service = installedBackgroundService(hostPlatform);
   const home = defaultT3Home();
   yield* runDesktopInstallLifecycle(

@@ -1,14 +1,11 @@
 import { describe, expect, it } from "@effect/vitest";
 import { EnvironmentNotRegisteredError } from "@t3tools/client-runtime/connection";
-import {
-  CommandId,
-  EnvironmentId,
-  OrchestrationDispatchCommandError,
-  type OrchestrationV2DispatchCommandResult,
-  ThreadId,
-} from "@t3tools/contracts";
+import { CommandId, EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { OrchestrationDispatchCommandError } from "@t3tools/contracts/orchestrationDispatch";
+import type { OrchestrationV2DispatchCommandResult } from "@t3tools/contracts/orchestrationV2";
 import * as Cause from "effect/Cause";
-import { AsyncResult, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import { makeRawThreadShell, makeThreadShellFixture } from "../test-fixtures";
 import {

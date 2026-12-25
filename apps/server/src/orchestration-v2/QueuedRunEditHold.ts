@@ -1,4 +1,7 @@
-import { QUEUED_RUN_EDIT_HOLD_LEASE_MS, type OrchestrationV2Run } from "@t3tools/contracts";
+import {
+  QUEUED_RUN_EDIT_HOLD_LEASE_MS,
+  type OrchestrationV2Run,
+} from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 
 /**

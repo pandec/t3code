@@ -3,13 +3,13 @@
  * work ends. New work, a stopped run, a checkout change, or an archive (even pending) cancels it;
  * a failed final checkpoint records an error. Pure: shared with `ThreadWorktreeSwitchScheduler`.
  */
+import type { CommandId } from "@t3tools/contracts/baseSchemas";
 import type {
-  CommandId,
   OrchestrationV2AppThread,
   OrchestrationV2PendingBackgroundTask,
   OrchestrationV2ThreadWorktreeSwitch,
-  ProviderDriverKind,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
 

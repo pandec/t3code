@@ -4,7 +4,7 @@
  * fan out to every `savedPrompts` environment, and stale environments are repaired on reconnect.
  * Whole-library LWW keeps deletion simple; a per-prompt merge would resurrect deleted prompts.
  */
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { SavedPrompt, SavedPromptLibrary } from "@t3tools/contracts/settings";
 import { EMPTY_SAVED_PROMPT_LIBRARY } from "@t3tools/contracts/settings";
 

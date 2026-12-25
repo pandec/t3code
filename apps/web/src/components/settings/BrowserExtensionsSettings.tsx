@@ -1,10 +1,10 @@
 import {
   browserExtensionSettings,
-  resolveBrowserProfiles,
   updateBrowserExtensionSettings,
   type BrowserExtensionSettings,
-  type DesktopBrowserExtensionInstallation,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/browserExtension";
+import { resolveBrowserProfiles } from "@t3tools/contracts/browserProfile";
+import type { DesktopBrowserExtensionInstallation } from "@t3tools/contracts/ipc";
 import { useEffect, useState } from "react";
 
 import { previewBridge } from "~/components/preview/previewBridge";

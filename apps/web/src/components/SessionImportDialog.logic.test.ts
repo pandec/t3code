@@ -1,4 +1,5 @@
-import { SessionImportCandidate, SessionImportError, VcsRef } from "@t3tools/contracts";
+import { VcsRef } from "@t3tools/contracts/git";
+import { SessionImportCandidate, SessionImportError } from "@t3tools/contracts/sessionImport";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 

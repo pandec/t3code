@@ -17,7 +17,7 @@ import {
   providerUsageBarPercent,
   shouldRefreshProviderUsageOnOpen,
 } from "@t3tools/client-runtime/state/provider-usage-presentation";
-import type { ProviderInstanceId } from "@t3tools/contracts";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { formatUsd } from "@t3tools/shared/usageFormat";
 import { CircleDollarSignIcon, Minimize2Icon, RefreshCwIcon } from "lucide-react";
 import { Fragment, useRef, useState } from "react";

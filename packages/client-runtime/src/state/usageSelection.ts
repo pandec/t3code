@@ -1,4 +1,5 @@
-import type { EnvironmentId, UsageAccessRequest, UsageSummary } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { UsageAccessRequest, UsageSummary } from "@t3tools/contracts/usage";
 
 /** One environment's answer for a usage window, as a usage page lists it. */
 export interface EnvironmentUsageStatus {

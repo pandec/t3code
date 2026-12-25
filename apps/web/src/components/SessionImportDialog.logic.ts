@@ -1,4 +1,5 @@
-import type { SessionImportCandidate, SessionImportError, VcsRef } from "@t3tools/contracts";
+import type { VcsRef } from "@t3tools/contracts/git";
+import type { SessionImportCandidate, SessionImportError } from "@t3tools/contracts/sessionImport";
 
 export function getSessionImportCandidateKey(candidate: SessionImportCandidate): string {
   return `${candidate.instanceId}:${candidate.nativeSessionId}`;

@@ -1,14 +1,15 @@
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
   ChatAttachment,
   ChatFileAttachment,
   ChatImageAttachment,
+} from "@t3tools/contracts/chatAttachment";
+import type {
   ComposerContextId,
   ComposerContextRecord,
-  EnvironmentId,
-  ModelSelection,
   OrchestrationMessageContext,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/composerContext";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import * as Equal from "effect/Equal";
 import {
   composerDraftHasUserContent,
@@ -24,6 +25,10 @@ import { getMessages, msg } from "gt-react";
 import { randomUUID } from "~/lib/utils";
 import { applyMessageContextRestore, planMessageContextRestore } from "./messageContextRestore";
 import { movePendingKeys } from "./pendingKeys";
+import {
+  countPreparingComposerImages,
+  movePreparingComposerImagesToThread,
+} from "./preparingComposerImages";
 import { discardComposerDraftContent } from "../../lib/discardComposerDraft";
 import {
   attachmentContextRecord,
@@ -126,28 +131,39 @@ export function recoverQueuedMessageEdit(input: {
   const modelChanged =
     editModelSelection !== undefined &&
     !Equal.equals(editModelSelection, input.originalModelSelection);
+  const editKey = composerTargetKey(input.editTarget);
+  const hasPreparingImages = countPreparingComposerImages(editKey) > 0;
   const dirty =
-    edit !== null &&
-    (edit.prompt !== input.originalText ||
-      edit.replyTo?.contextId !== input.originalReplyContextId ||
-      edit.images.length > 0 ||
-      edit.files.length > 0 ||
-      edit.terminalContexts.length > 0 ||
-      edit.previewAnnotations.length > 0 ||
-      edit.reviewComments.length > 0 ||
-      modelChanged ||
-      input.removedSavedAttachments === true);
+    hasPreparingImages ||
+    (edit !== null &&
+      (edit.prompt !== input.originalText ||
+        edit.replyTo?.contextId !== input.originalReplyContextId ||
+        edit.images.length > 0 ||
+        edit.files.length > 0 ||
+        edit.terminalContexts.length > 0 ||
+        edit.previewAnnotations.length > 0 ||
+        edit.reviewComments.length > 0 ||
+        modelChanged ||
+        input.removedSavedAttachments === true));
   // An edit emptied to nothing has nothing to append, so it leaves like an unchanged one.
   const hasContent =
-    composerDraftHasUserContent(edit) || (input.original?.savedAttachmentLocalIds.size ?? 0) > 0;
+    hasPreparingImages ||
+    composerDraftHasUserContent(edit) ||
+    (input.original?.savedAttachmentLocalIds.size ?? 0) > 0;
   // Keys can join an occupied draft without copying the original queued message back into it.
-  const movedKeys = movePendingKeys(
-    composerTargetKey(input.editTarget),
-    composerTargetKey(input.threadTarget),
-  );
-  if (edit === null || !dirty || !hasContent) {
+  const movedKeys = movePendingKeys(editKey, composerTargetKey(input.threadTarget));
+  if (!dirty || !hasContent) {
     discardQueuedEditDraft(input.editTarget);
     return { outcome: movedKeys ? "keys" : "clean", skippedAttachmentCount: 0 };
+  }
+  // Before the edit draft is discarded, which cancels whatever it is still preparing.
+  movePreparingComposerImagesToThread(editKey, input.threadTarget);
+  if (edit === null) {
+    if (input.modelSelection !== undefined) {
+      store.setModelSelection(input.threadTarget, input.modelSelection, { replaceOptions: true });
+    }
+    discardQueuedEditDraft(input.editTarget);
+    return { outcome: "kept", skippedAttachmentCount: 0 };
   }
   const destination = store.getComposerDraft(input.threadTarget);
   const restoredContext =

@@ -1,5 +1,5 @@
 import { ConnectionTransientError } from "@t3tools/client-runtime/connection";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "@effect/vitest";
 
 import { connectionDiagnosticDetails, diagnosticEnvironmentKey } from "./events";

@@ -1,10 +1,10 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
-  type EnvironmentId,
   LAB_DEFAULT_BASE_REF,
   type LabEnvironment,
   type LabKind,
   resolveLabKind,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/labs";
 import { FlaskConicalIcon } from "lucide-react";
 import { memo, useId, useState } from "react";
 

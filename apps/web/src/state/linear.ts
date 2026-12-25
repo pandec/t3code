@@ -1,9 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import { createLinearEnvironmentAtoms } from "@t3tools/client-runtime/state/linear";
-import { LinearRpcError, type LinearRpcErrorReason } from "@t3tools/contracts";
+import { LinearRpcError, type LinearRpcErrorReason } from "@t3tools/contracts/linear";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 

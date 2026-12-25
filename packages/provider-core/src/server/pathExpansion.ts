@@ -12,18 +12,16 @@ export function expandHomePath(value: string, home: string): string {
   return value;
 }
 
-/**
- * Whether `value` currently resolves to a directory.
- *
- * Used before reusing a persisted working directory: a worktree can be removed
- * between sessions, and spawning a provider in a directory that no longer
- * exists fails at process start rather than surfacing a usable error.
- */
 export function isExistingDirectory(value: string): boolean {
   return NodeFS.statSync(value, { throwIfNoEntry: false })?.isDirectory() === true;
 }
 
-const HOME_PATH_VARIABLES = new Set(["CODEX_HOME", "CLAUDE_CONFIG_DIR", "GROK_HOME"]);
+const HOME_PATH_VARIABLES = new Set([
+  "CODEX_HOME",
+  "CLAUDE_CONFIG_DIR",
+  "COPILOT_HOME",
+  "GROK_HOME",
+]);
 
 export function expandHomeVariable(name: string, value: string, home: string): string {
   return HOME_PATH_VARIABLES.has(name) ? expandHomePath(value, home) : value;

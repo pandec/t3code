@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import * as Schema from "effect/Schema";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   matchesActiveWorkFilter,
   nextActiveWorkThreadKeys as nextSharedActiveWorkThreadKeys,

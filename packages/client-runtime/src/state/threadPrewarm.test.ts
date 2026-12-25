@@ -1,14 +1,11 @@
-import {
-  EnvironmentId,
-  MessageId,
-  ProviderInstanceId,
-  RunId,
-  ThreadId,
-  type OrchestrationV2ShellSnapshot,
-  type OrchestrationV2ThreadDetailSnapshot,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2ThreadShell,
-} from "@t3tools/contracts";
+import { EnvironmentId, MessageId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2ShellSnapshot,
+  OrchestrationV2ThreadDetailSnapshot,
+  OrchestrationV2ThreadProjection,
+  OrchestrationV2ThreadShell,
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -270,7 +267,7 @@ describe("makeEnvironmentThreadPrewarm", () => {
             options?.load?.(threadId) ??
               ({
                 _tag: "present",
-                snapshot: detail(threadId, 12),
+                snapshot: { ...detail(threadId, 12), eventLogId: "log-1" },
                 history: { historyCursor: "cursor-1", hasMoreHistory: true },
               } satisfies ThreadSnapshotLoadResult),
           ),
@@ -346,6 +343,7 @@ describe("makeEnvironmentThreadPrewarm", () => {
         const stored = yield* Ref.get(harness.stored);
         expect(stored.get("missing")).toMatchObject({
           snapshotSequence: 12,
+          eventLogId: "log-1",
           historyCursor: "cursor-1",
           hasMoreHistory: true,
           latestLocalTurnOrdinal: null,

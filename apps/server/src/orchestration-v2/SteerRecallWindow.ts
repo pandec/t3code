@@ -1,8 +1,8 @@
-import {
-  MAX_STEER_GRACE_WINDOW_MS,
-  type OrchestrationV2Command,
-  type OrchestrationV2Run,
-} from "@t3tools/contracts";
+import type {
+  OrchestrationV2Command,
+  OrchestrationV2Run,
+} from "@t3tools/contracts/orchestrationV2";
+import { MAX_STEER_GRACE_WINDOW_MS } from "@t3tools/contracts/settings";
 import * as DateTime from "effect/DateTime";
 
 /**

@@ -2,7 +2,7 @@
 // stays untouched. A Claude config dir accumulates per-account state, so the
 // shadow overlay shares an explicit whitelist; unlisted entries stay local to
 // whichever config dir the CLI writes them in.
-import type { ClaudeSettings } from "@t3tools/contracts";
+import type { ClaudeSettings } from "@t3tools/contracts/settings";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";

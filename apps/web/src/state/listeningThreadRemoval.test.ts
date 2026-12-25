@@ -1,6 +1,6 @@
 import { EMPTY_SHELL_STATE, type EnvironmentShellState } from "@t3tools/client-runtime/state/shell";
 import { createListeningPlaybackCoordinator } from "@t3tools/shared/listeningPlayback";
-import type { OrchestrationV2ShellSnapshot } from "@t3tools/contracts";
+import type { OrchestrationV2ShellSnapshot } from "@t3tools/contracts/orchestrationV2";
 import * as Option from "effect/Option";
 import { describe, expect, it, vi } from "vite-plus/test";
 

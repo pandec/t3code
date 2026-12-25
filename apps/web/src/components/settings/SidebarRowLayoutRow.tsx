@@ -33,11 +33,11 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { useAtomValue } from "@effect/atom-react";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
   DEFAULT_ACCENT_TINT_INTENSITY_PERCENT,
-  ProviderInstanceId,
   type ClientSettings,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
 
 import * as Schema from "effect/Schema";
 
@@ -259,6 +259,7 @@ function SidebarRowLayoutEditor({
   const sensors = useSensors(
     useSensor(SidebarPointerSensor, {
       distance: 4,
+      touchNone: true,
       onAttach: (sensor) => {
         sensorRef.current = sensor;
       },

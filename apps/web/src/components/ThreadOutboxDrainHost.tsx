@@ -1,11 +1,10 @@
 import { threadSubmissionRetryDelayMs } from "@t3tools/client-runtime/state/thread-submission-outbox";
 import { remainingSteerGraceWindowMs } from "@t3tools/client-runtime/state/thread-workflows";
+import { CommandId, type MessageId } from "@t3tools/contracts/baseSchemas";
 import {
-  CommandId,
   DEFAULT_PROVIDER_INTERACTION_MODE,
   DEFAULT_RUNTIME_MODE,
-  type MessageId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerPolicy";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { useSteerGraceWindowMs } from "../hooks/useSettings";

@@ -4,19 +4,21 @@
  * Claude only: other providers carry no session id the gateway recognizes.
  * Every unsupported or failed path answers null.
  */
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
   OrchestrationV2AppThread,
   OrchestrationV2ProviderSession,
   OrchestrationV2ProviderThread,
-  ProviderInstanceId,
+} from "@t3tools/contracts/orchestrationV2";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type {
   ProviderUsageThreadAccountInput,
   ProviderUsageThreadAccountResult,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerUsage";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import { HttpClient } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
 
 import type {
   ProjectionStoreV2Error,

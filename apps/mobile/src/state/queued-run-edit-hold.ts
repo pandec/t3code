@@ -5,7 +5,7 @@
  */
 import { useAtomValue } from "@effect/atom-react";
 import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
-import { QUEUED_RUN_EDIT_HOLD_RENEW_MS } from "@t3tools/contracts";
+import { QUEUED_RUN_EDIT_HOLD_RENEW_MS } from "@t3tools/contracts/orchestrationV2";
 import { useEffect, useRef } from "react";
 
 import { uuidv4 } from "../lib/uuid";

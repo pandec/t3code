@@ -1,4 +1,4 @@
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useNavigate, useParams, type HistoryState } from "@tanstack/react-router";
 import type { MouseEvent } from "react";
 

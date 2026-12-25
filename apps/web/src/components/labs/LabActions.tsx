@@ -1,14 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import {
-  type EnvironmentId,
-  type LabAction,
-  type LabEnvironment,
-  type LabT3State,
-  type ProjectId,
-  ThreadId,
-} from "@t3tools/contracts";
+import { type EnvironmentId, type ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { LabAction, LabEnvironment, LabT3State } from "@t3tools/contracts/labs";
 import {
   AppWindowIcon,
   FlaskConicalIcon,

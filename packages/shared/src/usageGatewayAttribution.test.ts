@@ -1,4 +1,4 @@
-import type { UsageBucket, UsageDay } from "@t3tools/contracts";
+import type { UsageBucket, UsageDay } from "@t3tools/contracts/usage";
 import { describe, expect, it } from "vite-plus/test";
 
 import { attributeGatewayBucket } from "./usageGatewayAttribution.ts";
@@ -26,6 +26,11 @@ function bucket(overrides: Partial<UsageBucket> = {}): UsageBucket {
 }
 
 describe("attributeGatewayBucket", () => {
+  it.each(["gpt-5.6-sol", "anthropic/claude-opus-5"])("keeps %s on GitHub Copilot", (model) => {
+    const copilot = bucket({ provider: "githubCopilot", model });
+    expect(attributeGatewayBucket(copilot)).toBe(copilot);
+  });
+
   it("credits an OpenAI model scanned as Claude to Codex", () => {
     const attributed = attributeGatewayBucket(bucket({ model: "gpt-5.6-sol" }));
     expect(attributed.provider).toBe("codex");

@@ -1,14 +1,14 @@
+import { worstHostPressureLevel } from "@t3tools/contracts/resourceTelemetry";
 import {
   applyServerProviderCheckStamps,
   applyServerProviderDeltas,
-  applyServerSettingsWirePatch,
   applyUsageLimitSourceCheckStamps,
   expandCompactServerConfig,
   expandProviderModelCapabilities,
-  worstHostPressureLevel,
   type ServerConfig,
   type ServerConfigStreamEvent,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/server";
+import { applyServerSettingsWirePatch } from "@t3tools/contracts/settings";
 import { mergeWithDefaultKeybindings } from "@t3tools/shared/keybindings";
 import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
@@ -191,16 +191,21 @@ export function expandServerConfigStreamEvent(
             payload: { providers: expandProviderModelCapabilities(providers, profiles) },
           };
     }
-    case "settingsPatched":
-      return currentConfig === undefined
-        ? event
-        : {
-            version: 1,
-            type: "settingsUpdated",
-            payload: {
-              settings: applyServerSettingsWirePatch(currentConfig.settings, event.payload),
-            },
-          };
+    case "settingsPatched": {
+      if (currentConfig === undefined) return event;
+      const { set, reset, ...telemetryStatus } = event.payload;
+      return {
+        version: 1,
+        type: "settingsUpdated",
+        payload: {
+          settings: applyServerSettingsWirePatch(currentConfig.settings, {
+            set,
+            ...(reset === undefined ? {} : { reset }),
+          }),
+          ...telemetryStatus,
+        },
+      };
+    }
     default:
       return event;
   }
@@ -273,19 +278,28 @@ export function applyServerConfigProjection(
       });
     case "settingsUpdated":
       return Option.map(current, (projection) => {
+        const { telemetry, relayTracingAllowed } = event.payload;
         const settings = reuseUnchanged(projection.config.settings, event.payload.settings);
         const textToSpeech =
           event.payload.textToSpeech === undefined
             ? projection.config.textToSpeech
             : reuseUnchanged(projection.config.textToSpeech, event.payload.textToSpeech);
+        // A host sends its telemetry status with the push when the status changed.
+        const observability = reuseUnchanged(projection.config.observability, {
+          ...projection.config.observability,
+          ...(telemetry === undefined ? {} : { telemetry }),
+          ...(relayTracingAllowed === undefined ? {} : { relayTracingAllowed }),
+        });
         return {
           config:
             settings === projection.config.settings &&
-            textToSpeech === projection.config.textToSpeech
+            textToSpeech === projection.config.textToSpeech &&
+            observability === projection.config.observability
               ? projection.config
               : {
                   ...projection.config,
                   settings,
+                  observability,
                   ...(textToSpeech === undefined ? {} : { textToSpeech }),
                 },
           latestEvent: event,

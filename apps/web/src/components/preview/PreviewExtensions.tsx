@@ -1,8 +1,8 @@
 import {
   browserExtensionSettings,
   updateBrowserExtensionSettings,
-  type DesktopPreviewExtensionAction,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/browserExtension";
+import type { DesktopPreviewExtensionAction } from "@t3tools/contracts/ipc";
 import { PuzzleIcon } from "lucide-react";
 import { useEffect, useRef, useState, type RefObject } from "react";
 

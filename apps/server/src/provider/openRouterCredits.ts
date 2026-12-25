@@ -4,14 +4,18 @@
  * Cache and single-flight state are process-wide because the WS handler layer is
  * built per connection and concurrent clients must share one upstream request.
  */
-import type { OpenRouterCreditsResult, OpenRouterCreditsSnapshot } from "@t3tools/contracts";
+import type {
+  OpenRouterCreditsResult,
+  OpenRouterCreditsSnapshot,
+} from "@t3tools/contracts/openRouterCredits";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
-import { HttpClient, HttpClientRequest } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 

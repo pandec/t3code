@@ -1,7 +1,7 @@
 import { useGT } from "gt-react-native";
 import { Pressable, ScrollView } from "react-native";
 import { SymbolView } from "../../components/ui/AppSymbol";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { Chip } from "../../components/ui/Chip";
 import { useActiveWorkFilter } from "../../state/use-mobile-preferences";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";

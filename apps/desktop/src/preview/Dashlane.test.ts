@@ -2,10 +2,10 @@ import { assert, describe, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
-  DEFAULT_CLIENT_SETTINGS,
   type BrowserExtensionSettings,
   updateBrowserExtensionSettings,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/browserExtension";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Electron from "electron";
 import type { Session, WebContents } from "electron";
 import * as Deferred from "effect/Deferred";

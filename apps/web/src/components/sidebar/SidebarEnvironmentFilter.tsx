@@ -243,7 +243,7 @@ function SidebarEnvironmentFilterMenuImpl({
               <EnvironmentIcon className="size-4 shrink-0" aria-hidden />
               <span
                 className="min-w-0 flex-1 truncate text-sm"
-                dir={textDirection(environment.label)}
+                dir={textDirection(environment.label) ?? "auto"}
               >
                 {environment.label}
                 {environment.isPrimary ? (

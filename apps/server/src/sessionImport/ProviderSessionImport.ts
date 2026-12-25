@@ -3,12 +3,12 @@
  * over the instance's own home and environment so it targets the transcripts that
  * instance resumes. `cwd` is always a canonical (realpath) directory.
  */
-import type { ClaudeSettings } from "@t3tools/contracts";
+import type { ClaudeSettings } from "@t3tools/contracts/settings";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import { ChildProcessSpawner } from "effect/process";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { runClaudeHistoryProcess } from "../claudeHistoryProcess.ts";
 import {

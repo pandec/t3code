@@ -1,4 +1,4 @@
-import type { LabEnvironment, LabRuntime } from "@t3tools/contracts";
+import type { LabEnvironment, LabRuntime } from "@t3tools/contracts/labs";
 import { describe, expect, it } from "vite-plus/test";
 
 import { DEFAULT_DRAFT_LAB_INTENT, normalizeDraftLabIntent } from "../../composerDraftStore";

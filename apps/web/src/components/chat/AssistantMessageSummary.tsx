@@ -5,7 +5,8 @@ import {
   subscribeMessageArtifactSession,
 } from "@t3tools/client-runtime/state/messageArtifacts";
 import { currentThreadMessageSummary } from "@t3tools/client-runtime/state/voice";
-import type { EnvironmentId, MessageId, MessageSummaryResult, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { MessageSummaryResult } from "@t3tools/contracts/voice";
 import { FileTextIcon } from "lucide-react";
 import { type ReactNode, useState, useSyncExternalStore } from "react";
 

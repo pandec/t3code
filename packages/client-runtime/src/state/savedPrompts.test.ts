@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { SavedPromptLibrary } from "@t3tools/contracts/settings";
 import { describe, expect, it } from "vite-plus/test";
 

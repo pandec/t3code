@@ -1,21 +1,25 @@
 import {
-  AGENT_VOICE_REPLY_MAX_SCRIPT_CHARS,
-  AgentVoiceReplyError,
-  type AgentVoiceReplyResult,
   type EventId,
-  MESSAGE_SPEECH_MAX_SCRIPT_CHARS,
   MessageId,
   type NodeId,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2ExecutionNode,
-  type OrchestrationV2Run,
   type ProviderThreadId,
   type RunAttemptId,
   type RunId,
-  type SpeechAudioMimeType,
   type ThreadId,
   TurnItemId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2DomainEvent,
+  OrchestrationV2ExecutionNode,
+  OrchestrationV2Run,
+} from "@t3tools/contracts/orchestrationV2";
+import {
+  AGENT_VOICE_REPLY_MAX_SCRIPT_CHARS,
+  AgentVoiceReplyError,
+  type AgentVoiceReplyResult,
+  MESSAGE_SPEECH_MAX_SCRIPT_CHARS,
+  type SpeechAudioMimeType,
+} from "@t3tools/contracts/voice";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

@@ -5,6 +5,7 @@
  */
 import * as NodeOS from "node:os";
 
+import { type ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   type LabEnvironment,
   type LabReleaseBlocker,
@@ -21,7 +22,6 @@ import {
   type LabT3Operation,
   type LabT3State,
   type LabKind,
-  type ProjectId,
   findFreeLab,
   isLabStackStopped,
   LAB_DEFAULT_BASE_REF,
@@ -32,8 +32,7 @@ import {
   LabsError,
   LabsHistoryResult,
   LabsLogsResult,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/labs";
 import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
 import { buildTemporaryWorktreeBranchName } from "@t3tools/shared/git";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";

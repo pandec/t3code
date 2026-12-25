@@ -4,12 +4,11 @@
  * instance only re-declares the driver as its slot's owner, dropping any pooled
  * snapshot left behind when its usage source was turned off.
  */
+import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type {
-  ProviderDriverKind,
-  ProviderInstanceId,
   ProviderUsageThreadAccountInput,
   ProviderUsageThreadAccountResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerUsage";
 import * as Context from "effect/Context";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -20,7 +19,7 @@ import * as Ref from "effect/Ref";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
-import { HttpClient } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
 
 import {
   cliProxyApiUsageProbeTargetsEqual,

@@ -3,16 +3,17 @@ import {
   CommandId,
   MessageId,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ProviderThreadId,
   ProviderTurnId,
-  QUEUED_RUN_EDIT_HOLD_LEASE_MS,
   ThreadId,
   type RunId,
+} from "@t3tools/contracts/baseSchemas";
+import {
+  QUEUED_RUN_EDIT_HOLD_LEASE_MS,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ProviderTurn,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

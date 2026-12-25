@@ -9,15 +9,11 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-import {
-  AuthDiagnosticsReadScope,
-  AuthOrchestrationOperateScope,
-  type EnvironmentId,
-  type ProviderInstanceId,
-  type ProviderUsageRefreshResult,
-  type ServerProvider,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { AuthDiagnosticsReadScope, AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ProviderUsageRefreshResult } from "@t3tools/contracts/providerUsage";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { useEffect, useRef, useState } from "react";
 
 import { useNowMinute } from "../../hooks/useNowMinute";

@@ -1,12 +1,9 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import {
-  type OrchestrationProjectShell,
-  type OrchestrationV2ThreadShellSnapshot,
-  ProjectId,
-  ThreadId,
-} from "@t3tools/contracts";
+import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
+import type { OrchestrationV2ThreadShellSnapshot } from "@t3tools/contracts/orchestrationV2";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
@@ -175,6 +172,18 @@ const seedSessionStop = (status: "pending" | "failed", stoppedThreadId: ThreadId
   });
 
 it.layer(TestLayer)("archive worktree removal", (it) => {
+  it.effect("reports Git's original diagnostic when a worktree is locked", () =>
+    Effect.gen(function* () {
+      const removal = yield* ArchiveWorktreeRemoval;
+      const { repository, worktreePath } = yield* setup("feature/locked");
+      yield* git(repository, ["worktree", "lock", "--reason", "archive test", worktreePath]);
+      const reason = yield* removal.remove({ threadId, worktreePath });
+      assert.include(reason!, WORKTREE_KEPT_DETAIL.gitRefused);
+      assert.include(reason!, "archive test");
+      assert.isTrue(yield* (yield* FileSystem.FileSystem).exists(worktreePath));
+    }),
+  );
+
   it.effect("removes a clean, unshared worktree and keeps its branch", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

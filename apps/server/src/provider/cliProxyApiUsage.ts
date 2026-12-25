@@ -8,13 +8,14 @@ import type {
   ProviderDriverKind,
   ProviderInstanceEnvironment,
   ProviderInstanceUsageSource,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerInstance";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
-import { HttpClient, HttpClientRequest } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
 export const CLIPROXYAPI_USAGE_SOURCE_KIND = "cliproxyapi";
 const CLIPROXYAPI_USAGE_PAYLOAD_SOURCE = "cliproxyapi.management";
@@ -296,7 +297,10 @@ function parseModelProviders(payload: unknown): Record<string, string> | null {
  * Translate `wham/usage` into the Codex app-server's rate-limit window shape.
  * `additional_rate_limits` are dropped for parity with direct Codex instances.
  */
-function translateCodexUsage(body: Record<string, unknown>): {
+function translateCodexUsage(
+  body: Record<string, unknown>,
+  receivedAtMs: number,
+): {
   readonly usage: unknown;
   readonly planType: string | null;
 } {
@@ -307,10 +311,16 @@ function translateCodexUsage(body: Record<string, unknown>): {
     const usedPercent = asFiniteNumber(window.used_percent);
     if (usedPercent === null) return undefined;
     const windowSeconds = asFiniteNumber(window.limit_window_seconds);
+    const delay = asFiniteNumber(window.reset_after_seconds);
+    const resetsAt =
+      asFiniteNumber(window.reset_at) ??
+      (delay !== null && Number.isSafeInteger(delay) && delay > 0
+        ? receivedAtMs / 1000 + delay
+        : null);
     return {
       usedPercent,
       ...(windowSeconds !== null ? { windowDurationMins: Math.round(windowSeconds / 60) } : {}),
-      ...(asFiniteNumber(window.reset_at) !== null ? { resetsAt: window.reset_at } : {}),
+      ...(resetsAt !== null ? { resetsAt } : {}),
     };
   };
   const primary = translateWindow(rateLimit?.primary_window);
@@ -551,7 +561,7 @@ export function makeCliProxyApiUsageProbe(
     }
 
     if (entry.account.provider === "codex") {
-      const translated = translateCodexUsage(body);
+      const translated = translateCodexUsage(body, yield* Clock.currentTimeMillis);
       if (Object.keys(asRecord(translated.usage) ?? {}).length === 0) {
         return failed("Upstream usage body had no rate-limit windows.");
       }

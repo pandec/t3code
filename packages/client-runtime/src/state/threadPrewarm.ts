@@ -1,13 +1,15 @@
-import { isListedThreadLineage } from "@t3tools/contracts";
 import type {
   EnvironmentId as EnvironmentIdType,
-  OrchestrationV2ShellSnapshot,
-  OrchestrationV2ShellThreadStatus,
-  OrchestrationV2ThreadDetailSnapshot,
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2ThreadShell,
   ThreadId as ThreadIdType,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import {
+  isListedThreadLineage,
+  type OrchestrationV2ShellSnapshot,
+  type OrchestrationV2ShellThreadStatus,
+  type OrchestrationV2ThreadDetailSnapshot,
+  type OrchestrationV2ThreadProjection,
+  type OrchestrationV2ThreadShell,
+} from "@t3tools/contracts/orchestrationV2";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -21,7 +23,8 @@ import * as Result from "effect/Result";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { EnvironmentSupervisor } from "../connection/supervisor.ts";
@@ -230,6 +233,7 @@ function prewarmedCacheEntry(
   if (result.history === undefined) return result.snapshot;
   return {
     snapshotSequence: result.snapshot.snapshotSequence,
+    ...(result.snapshot.eventLogId === undefined ? {} : { eventLogId: result.snapshot.eventLogId }),
     projection: result.snapshot.projection,
     historyCursor: result.history.historyCursor,
     hasMoreHistory: result.history.hasMoreHistory,

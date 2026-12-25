@@ -1,4 +1,4 @@
-import { LINEAR_ISSUE_NUMBER_SOURCE } from "@t3tools/contracts";
+import { LINEAR_ISSUE_NUMBER_SOURCE } from "@t3tools/contracts/linear";
 import type { ElementContent } from "hast";
 
 /**

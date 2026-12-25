@@ -1,11 +1,10 @@
+import type { SpeechSynthesisError } from "@t3tools/contracts/readAloud";
 import type {
-  RecordingVoice,
   ServerSettings,
   ServerSettingsError,
-  SpeechAudioMimeType,
-  SpeechSynthesisError,
   VoiceSettings,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
+import type { RecordingVoice, SpeechAudioMimeType } from "@t3tools/contracts/voice";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

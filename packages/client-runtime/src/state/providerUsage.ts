@@ -1,9 +1,9 @@
+import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import type { ProviderInstanceUsageSnapshot } from "@t3tools/contracts/providerUsage";
 import type {
-  ProviderDriverKind,
-  ProviderInstanceUsageSnapshot,
   ServerProviderUsageLimits,
   ServerProviderUsageWindow,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerUsageLimits";
 import * as DateTime from "effect/DateTime";
 
 /**

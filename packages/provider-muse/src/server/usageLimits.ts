@@ -1,4 +1,7 @@
-import type { ServerProviderUsageLimits, ServerProviderUsageWindow } from "@t3tools/contracts";
+import type {
+  ServerProviderUsageLimits,
+  ServerProviderUsageWindow,
+} from "@t3tools/contracts/providerUsageLimits";
 import {
   clampPercent,
   makeUnavailableUsageLimits,
@@ -98,9 +101,8 @@ export function museUsageOutputToLimits(
   return windows.length > 0 ? makeUsageLimits({ checkedAt: observedAt, windows }) : probeFailed;
 }
 
-/** Muse's account-wide report as Limits windows, with its tier as the plan. */
+/** Muse's account-wide report as Limits windows, excluding the opaque tier ID. */
 export function museUsageToLimits(usage: MuseSubscriptionUsage): ProviderUsageLimitsReport {
-  const tier = usage.tier.trim();
   return {
     checkedAt: isoMillis(usage.observedAtMs),
     windows: [
@@ -121,7 +123,6 @@ export function museUsageToLimits(usage: MuseSubscriptionUsage): ProviderUsageLi
         windowDurationMins: 7 * 24 * 60,
       },
     ],
-    ...(tier ? { authLabel: tier } : {}),
   };
 }
 

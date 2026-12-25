@@ -14,6 +14,7 @@ Rules that change how a future sync resolves or verifies a merge. This file hold
 
 - Resolve `README.md` conflicts with the fork version and port useful upstream text deliberately. `docs/user` pages follow upstream's structure and voice, with fork sections re-added.
 - Take `.github/workflows/` unchanged from upstream and run fork verification locally. Upstream's `github.repository` guards keep the Release, AUR and Mobile EAS Production workflows inert here; do not delete them.
+- `@t3tools/contracts` has no barrel: give each fork module its own subpath export in `packages/contracts/package.json` and import from the module. When upstream rewrites imports repo-wide, apply the same rewrite to the base and fork versions before the three-way merge; most conflicts disappear.
 - Fork schema goes only through fork-owned tables and `ForkMigrations`; upstream migrations keep their ids.
 - When upstream's lockfile pins packages inside the release-age window, add those exact versions to `minimumReleaseAgeExclude` as upstream does.
 - `ws.ts` builds its handler map (`makeWsRpcHandlers`) and its layer (upstream's two-group `toHandlers` split) in separate statements to stay under tsc-rs's TS2589 budget; keep that split when upstream edits the handler block. Add services that new upstream handlers need to the explicit `WsRpcServices` union, and follow upstream renames there: a stale name resolves to `any` and leaks into the CLI's requirements (`binCli.ts` errors).

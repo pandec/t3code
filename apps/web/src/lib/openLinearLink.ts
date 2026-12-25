@@ -1,7 +1,8 @@
-import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
-import { LINEAR_ISSUE_NUMBER_SOURCE, LINEAR_TEAM_KEY_SOURCE } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { LINEAR_ISSUE_NUMBER_SOURCE, LINEAR_TEAM_KEY_SOURCE } from "@t3tools/contracts/linear";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type { MouseEvent } from "react";
 
 import { useRightPanelStore } from "../rightPanelStore";

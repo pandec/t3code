@@ -1,6 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { ProjectId, ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -185,6 +186,11 @@ it.effect("reads each enabled provider instance's own home, not the default one"
       path.join(home, ".codex", "config.toml"),
       '[mcp_servers.codex-default]\ncommand = "echo"\n',
     );
+    yield* fs.makeDirectory(path.join(home, ".copilot-work"));
+    yield* fs.writeFileString(
+      path.join(home, ".copilot-work", "mcp-config.json"),
+      JSON.stringify({ mcpServers: { "copilot-work": server("c") } }),
+    );
     yield* fs.makeDirectory(path.join(home, ".codex-t3-native"));
     yield* fs.writeFileString(
       path.join(home, ".codex-t3-native", "config.toml"),
@@ -197,6 +203,7 @@ it.effect("reads each enabled provider instance's own home, not the default one"
     );
     assert.deepStrictEqual(servers.map(({ name }) => name).toSorted(), [
       "codex-native",
+      "copilot-work",
       "server-b",
     ]);
   }).pipe(
@@ -209,6 +216,11 @@ it.effect("reads each enabled provider instance's own home, not the default one"
               [ProviderInstanceId.make("claudeAgent")]: {
                 driver: ProviderDriverKind.make("claudeAgent"),
                 enabled: false,
+              },
+              [ProviderInstanceId.make("githubCopilot")]: {
+                driver: ProviderDriverKind.make("githubCopilot"),
+                enabled: true,
+                environment: [{ name: "COPILOT_HOME", value: "~/.copilot-work", sensitive: false }],
               },
               [ProviderInstanceId.make("claude_personal")]: {
                 driver: ProviderDriverKind.make("claudeAgent"),

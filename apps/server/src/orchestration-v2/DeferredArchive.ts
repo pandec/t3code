@@ -4,9 +4,8 @@
  * a stop or failure in the chain, or a workspace change cancels it. Pure apart from
  * `restartContinuationPending`; the orchestrator and `ThreadArchiveScheduler` share these rules.
  */
+import type { CommandId, MessageId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
-  CommandId,
-  MessageId,
   OrchestrationV2AppThread,
   OrchestrationV2Checkpoint,
   OrchestrationV2DomainEvent,
@@ -14,9 +13,7 @@ import type {
   OrchestrationV2Run,
   OrchestrationV2ThreadArchiveRequest,
   OrchestrationV2ThreadShell,
-  RunId,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
 import * as DateTime from "effect/DateTime";

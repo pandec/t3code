@@ -4,7 +4,7 @@
  * silently starting a fresh native session would drop the imported history
  * the user chose to continue.
  */
-import type { ProviderThreadId } from "@t3tools/contracts";
+import type { ProviderThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

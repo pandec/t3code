@@ -3,7 +3,8 @@ import {
   unloadedOlderSettledCount,
   type OlderSettled,
 } from "@t3tools/client-runtime/state/threads";
-import { isListedThreadLineage, type EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { isListedThreadLineage } from "@t3tools/contracts/orchestrationV2";
 
 import { toggleSidebarProjectScope } from "../Sidebar.logic";
 

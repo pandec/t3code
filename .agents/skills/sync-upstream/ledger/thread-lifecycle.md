@@ -8,21 +8,22 @@
 
 ## Holds and PR watches
 
-- Every PR watch holds completion (`orchestrationV2PendingBackgroundWork.ts`) until `PullRequestWatchReactor`'s merge wake or upstream's wakeless end of a merge the agent made. Upstream's post-CI release is not adopted: `until` is recorded only, and the model-facing text says so. Adapt upstream tests that settle on merge or wait for Stop.
+- Every PR watch holds completion (`orchestrationV2PendingBackgroundWork.ts`) until `PullRequestWatchReactor`'s merge wake or upstream's wakeless end of a merge the agent made. Upstream's post-CI release is not adopted: `until` never releases a completion hold (upstream also reads it to pause goals), and the model-facing text says so. Adapt upstream tests that settle on merge or wait for Stop.
 - A watch sync matches the duplicate link whose watch has its `startedAt`, the watch commands fold duplicate links (`foldDuplicatesInto`), and `PullRequestWatchReactor` reads one watch per thread and pull request, so a merge ends a watch held under an older link form with one wake.
 - A Codex process exit ends its background commands at once.
+- An agent archiving its own thread stays on the fork's `ThreadArchiveScheduler` (persisted, cancellable, removes worktrees); upstream's in-memory `closeThread` serves settle only.
 - Upstream refuses sends to archived threads; the fork exempts plain user sends (`reopensArchivedThread`), which reopen the thread and its side chats atomically. Agent, scheduled and maintenance sends stay refused with `archivedThreadSendRefusal`, which MCP paths share.
 - Mobile bulk archive splits threads with `planBulkArchive` like the single archive toggle: ready ones archive, held ones archive when done, running ones stay out, a pending archive stays, and threads whose archive discards queued messages share one confirm. Route upstream edits of `archiveThreads` through it.
-- Only explicit resume or a non-steering user send releases a held queue; upstream's `releaseUnattendedHolds` is not adopted. Upstream's early steers (`steerWhenReadyRunId`) count as steering: they never release a held queue, inherit a hold, or set queue-tail model inheritance.
+- Only explicit resume or a non-steering user send releases a held queue; upstream's `releaseUnattendedHolds` is not adopted. Upstream's early steers (`steerWhenReadyRunId`) count as steering: they never release a held queue, inherit a hold, or set queue-tail model inheritance. Upstream's `preserveQueueHold` (answers to question cards) passes through the fork's `dispatchMessage` wrapper into `dispatchMessageCore`.
 
 ## Runs and projections
 
 - Fork run presentation (`latestUnheldRun`, SQL `presentedShellRunId`) ranks a cancelled-before-start run last: route upstream shell and snapshot run selection through it, and restate upstream tests that expect that run as the shell's latest.
 - On a failed stream, `endOrphanedToolTurnItems` leaves root tool calls to upstream's lost-tool-call path and the releaser; ending them races upstream's `ProviderCommitBatch`.
-- Upstream's message pruning (`threadHistoryPaging`) keeps the presented run's messages. Every fork shell field needs a `keep` entry in `orchestrationV2ShellWire.ts` and in the shell patch schema.
+- Upstream's message pruning (`threadHistoryPaging`) keeps the presented run's messages. Fork thread fields that settlement reads must be listed in `ProjectionStore`'s `SweepThread`; a missing optional field compiles and is silently stripped. Every fork shell field needs a `keep` entry in `orchestrationV2ShellWire.ts` and in the shell patch schema.
 
 ## Forks and side chats
 
 - With `threadGroupsEnabled` on, `thread.create` drops `customGroupId` (explicit and project default) and `ThreadGroupsMcpService` refuses every call; with it off, upstream drops `group`. Keep both gates when upstream edits thread creation. Forks still inherit the source's stored custom group in either mode.
 - Forks keep `formatForkedThreadTitle` through their first message, beside upstream's `titleRenamed`; side chats get generated titles.
-- Upstream's side-chat archive cascade and lock wrapper live in the fork's `cascadeSideChatLifecycle`/`withSideChatLocks`: port upstream edits of that loop there.
+- Upstream's side-chat archive cascade and lock wrapper live in the fork's `cascadeSideChatLifecycle`/`withSideChatLocks`: port upstream edits of that loop there. `dispatchCascade` runs on top of `dispatchWith` and `withArchiveRemovalClaim`, or an unarchive races worktree removal.

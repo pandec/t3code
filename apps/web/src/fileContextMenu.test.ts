@@ -1,4 +1,5 @@
-import { EnvironmentId, type ServerConfig } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ServerConfig } from "@t3tools/contracts/server";
 import { mSource } from "gt-react";
 import * as NodeAssert from "node:assert/strict";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -22,6 +23,7 @@ const state = vi.hoisted(() => ({
   remoteOpen: { state: { mode: "local-exec" }, isResolved: true } as RemoteOpenResolution,
   openInEditor: vi.fn(async () => ({ _tag: "Success" })),
   openRemoteEditorUrl: vi.fn(async (_url: string) => true),
+  copyFile: null as ((cwd: string, filePath: string) => void) | null,
 }));
 
 vi.mock("@effect/atom-react", () => ({
@@ -36,6 +38,7 @@ vi.mock(import("./state/session"), async (original) => ({
   ...(await original()),
   useEnvironmentScope: () => true,
 }));
+vi.mock("./components/files/useFileCopy", () => ({ useFileCopy: () => state.copyFile }));
 vi.mock("./editorMenuIcons", () => ({ useEditorMenuIcons: () => new Map() }));
 vi.mock("./state/use-atom-command", () => ({ useAtomCommand: () => state.openInEditor }));
 vi.mock(import("./remoteOpen"), async (original) => ({
@@ -114,6 +117,7 @@ describe("buildFileContextMenuItems", () => {
     const items = buildFileContextMenuItems({
       hasAbsolutePath: true,
       hasRelativePath: true,
+      canCopyFile: false,
       editorIcons: NO_EDITOR_ICONS,
       resolve: mSource,
       capabilities: {
@@ -145,6 +149,7 @@ describe("buildFileContextMenuItems", () => {
     const items = buildFileContextMenuItems({
       hasAbsolutePath: true,
       hasRelativePath: true,
+      canCopyFile: false,
       capabilities: EMPTY_CAPABILITIES,
       editorIcons: NO_EDITOR_ICONS,
       resolve: mSource,
@@ -158,6 +163,7 @@ describe("buildFileContextMenuItems", () => {
     const items = buildFileContextMenuItems({
       hasAbsolutePath: true,
       hasRelativePath: false,
+      canCopyFile: false,
       capabilities: { ...EMPTY_CAPABILITIES, revealLabel: "Reveal in Finder" },
       editorIcons: NO_EDITOR_ICONS,
       resolve: mSource,
@@ -225,6 +231,28 @@ describe("revealInFileManagerLabel", () => {
 });
 
 describe("useFileContextMenu", () => {
+  it("copies the file itself through the shared items, but never a folder", async () => {
+    const copyFile = vi.fn();
+    state.copyFile = copyFile;
+    const menu = useFileContextMenu(BASE_TARGET.environmentId);
+    const folder = { ...BASE_TARGET, filePath: "src", isDirectory: true };
+    // A file surface passes the resolved path and no workspace root.
+    const hostFile = {
+      ...BASE_TARGET,
+      workspaceRoot: undefined,
+      absolutePath: "/workspace/project/src/index.ts",
+    };
+
+    expect(menu.buildItems(BASE_TARGET).at(-1)?.id).toBe("copy-file");
+    expect(menu.buildItems(folder).map((item) => item.id)).not.toContain("copy-file");
+    for (const target of [BASE_TARGET, folder, hostFile]) await menu.activate("copy-file", target);
+    expect(copyFile.mock.calls).toEqual([
+      ["/workspace/project", "/workspace/project/src/index.ts"],
+      ["/workspace/project/src/index.ts", "/workspace/project/src/index.ts"],
+    ]);
+    state.copyFile = null;
+  });
+
   it.each<[string, RemoteOpenResolution]>([
     ["remote-unavailable", { state: { mode: "remote-unavailable" }, isResolved: true }],
     ["unresolved", { state: { mode: "local-exec" }, isResolved: false }],

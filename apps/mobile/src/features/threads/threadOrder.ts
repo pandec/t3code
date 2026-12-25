@@ -14,8 +14,8 @@ export {
   type OrderRow,
   type PendingThreadOrder,
   type ThreadDragSection,
-  type ThreadMoveAvailability,
   type ThreadMoveDestination,
+  type ThreadMoveAvailability,
 } from "@t3tools/client-runtime/state/thread-order";
 
 export function threadDragAction(

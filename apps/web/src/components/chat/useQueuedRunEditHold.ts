@@ -1,9 +1,5 @@
-import {
-  QUEUED_RUN_EDIT_HOLD_RENEW_MS,
-  type EnvironmentId,
-  type RunId,
-  type ThreadId,
-} from "@t3tools/contracts";
+import type { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { QUEUED_RUN_EDIT_HOLD_RENEW_MS } from "@t3tools/contracts/orchestrationV2";
 import { useEffect, useRef } from "react";
 
 import { randomUUID } from "~/lib/utils";

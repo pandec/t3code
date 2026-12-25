@@ -1,8 +1,6 @@
-import type {
-  ProviderInstanceId,
-  ProviderInstanceUsageSnapshot,
-  ServerProvider,
-} from "@t3tools/contracts";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ProviderInstanceUsageSnapshot } from "@t3tools/contracts/providerUsage";
+import type { ServerProvider } from "@t3tools/contracts/server";
 
 import {
   deriveProviderUsageAccountsFromServerSnapshot,

@@ -1,12 +1,12 @@
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import {
   MESSAGE_SUMMARY_MAX_SOURCE_CHARS,
   MESSAGE_SUMMARY_MAX_TEXT_CHARS,
-  type ModelSelection,
-  ProviderDriverKind,
-  ThreadId,
   type MessageSummaryRequest,
   type MessageSummaryResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/voice";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

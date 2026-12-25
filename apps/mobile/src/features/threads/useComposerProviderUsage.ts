@@ -9,14 +9,10 @@ import {
   type ProviderUsageThreadAccountProbe,
   type ProviderUsageThreadAccountState,
 } from "@t3tools/client-runtime/state/provider-usage-presentation";
-import {
-  AuthDiagnosticsReadScope,
-  AuthOrchestrationOperateScope,
-  type EnvironmentId,
-  type ProviderInstanceId,
-  type ServerProvider,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { AuthDiagnosticsReadScope, AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {

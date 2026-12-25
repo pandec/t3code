@@ -1,5 +1,6 @@
 import { threadGroupId } from "@t3tools/shared/threadGroups";
-import type { EnvironmentId, CustomThreadGroup } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { CustomThreadGroup } from "@t3tools/contracts/threadGroups";
 import { mSource, msg, type M } from "gt-i18n";
 
 import type { EnvironmentThreadShell } from "./models.ts";

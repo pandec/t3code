@@ -3,7 +3,7 @@ import type {
   SupervisorConnectionState,
 } from "@t3tools/client-runtime/connection";
 import { safeTraceId } from "@t3tools/client-runtime/errors";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 
 export type MobileDiagnosticValue = string | number | boolean | null;
 export type MobileDiagnosticDetails = Readonly<Record<string, MobileDiagnosticValue>>;

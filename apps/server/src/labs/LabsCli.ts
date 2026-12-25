@@ -3,7 +3,8 @@
  * repo's `docs/t3.md`). Every command prints one JSON value; a failure exits 1
  * with `{ "error": string }`.
  */
-import { LabsError, type ThreadId } from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { LabsError } from "@t3tools/contracts/labs";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

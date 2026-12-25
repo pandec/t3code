@@ -1,7 +1,8 @@
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
-import type { CommandId, OrchestrationV2DispatchCommandResult } from "@t3tools/contracts";
+import type { CommandId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2DispatchCommandResult } from "@t3tools/contracts/orchestrationV2";
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 import type { ThreadLifecycleOutboxManager } from "./thread-lifecycle-outbox-manager";
 import {

@@ -1,23 +1,20 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { mSource } from "gt-react-native";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import {
   ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
   formatComposerContextReference,
   restoreAttachmentOnlyBootstrapPrompt,
 } from "@t3tools/shared/composerContextReferences";
+import { MessageId, RunId, EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ChatAttachmentId, type ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import {
-  ChatAttachmentId,
   ComposerContextId,
-  MessageId,
-  EnvironmentId,
-  ThreadId,
-  ProviderInstanceId,
-  RunId,
-  type ChatAttachment,
   type ComposerContextRecord,
   type OrchestrationMessageContext,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/composerContext";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { startComposerDraftOperation } from "./composerDraftOperations";
 
 const harness = vi.hoisted(() => ({
   shells: new Map<string, unknown>(),
@@ -56,7 +53,7 @@ vi.mock("../lib/uuid", () => {
 });
 
 vi.mock("./threads", async () => {
-  const { Atom } = await import("effect/reactivity");
+  const Atom = await import("effect/reactivity/Atom");
   const key = (ref: { environmentId: string; threadId: string }) =>
     `${ref.environmentId}:${ref.threadId}`;
   return {
@@ -90,7 +87,12 @@ import {
   type QueuedRunEdit,
 } from "./queued-run-edit";
 import { threadComposerErrorsAtom } from "./thread-composer-error";
-import { getComposerDraftSnapshot, setComposerDraftText } from "./use-composer-drafts";
+import {
+  flushComposerDrafts,
+  getComposerDraftSnapshot,
+  setComposerDraftText,
+  waitForComposerDraftsLoaded,
+} from "./use-composer-drafts";
 import { getStagedThreadSettings } from "./use-thread-staged-settings";
 
 const image = (id: string): ChatAttachment => ({
@@ -394,6 +396,25 @@ describe("beginQueuedRunEdit", () => {
     expect(appAtomRegistry.get(threadComposerErrorsAtom)[threadKey]?.message).toBe(
       "That message is no longer queued, so the edit was discarded.",
     );
+  });
+
+  it("keeps an edit whose only change is an image still importing, and the image follows", async () => {
+    await waitForComposerDraftsLoaded();
+    const threadKey = "env-exit:thread-importing";
+    const runId = RunId.make("run-1");
+    const runs = queuedRuns(runId);
+    setComposerDraftText(threadKey, "other work");
+    beginQueuedRunEdit(threadKey, edit([]), runs);
+    const paste = startComposerDraftOperation(queuedEditDraftKey(threadKey, runId));
+    paste.startAttachmentImport();
+
+    appAtomRegistry.set(runs, [{ id: runId, status: "running" }]);
+    await flushComposerDrafts();
+
+    expect(getComposerDraftSnapshot(threadKey).text).toBe("other work\n\noriginal");
+    expect(paste.signal.aborted).toBe(false);
+    expect(paste.draftKey()).toBe(threadKey);
+    paste.finish();
   });
 
   it("removes a server attachment's chip from the edit text along with its thumbnail", () => {

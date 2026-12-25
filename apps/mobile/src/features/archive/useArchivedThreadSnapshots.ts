@@ -7,7 +7,7 @@ import {
   makeRecentArchivedThreadsKey,
   type RecentArchivedThreadSnapshotsState,
 } from "@t3tools/client-runtime/state/threads";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { customThreadGroupsActive } from "@t3tools/shared/threadGroups";

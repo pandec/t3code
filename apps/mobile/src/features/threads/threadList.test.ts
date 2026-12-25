@@ -1,3 +1,9 @@
+import {
+  layoutThreadListRowMenuActions,
+  resolveThreadListSnoozeMenuSelection,
+  resolveThreadListSnoozePresets,
+  resolveThreadListWokeAt,
+} from "@t3tools/client-runtime/state/thread-list";
 import { threadSearchMatchKey } from "@t3tools/client-runtime/state/thread-search";
 import {
   areAllVisibleThreadsSelected,
@@ -7,7 +13,6 @@ import {
   finishThreadSelectionDelete,
   IDLE_THREAD_SELECTION,
   pruneThreadSelection,
-  removeSelectedThreadKeys,
   resolveBulkThreadActions,
   threadSelectionKey,
   toggleSelectAllThreads,
@@ -34,13 +39,13 @@ import {
   CommandId,
   EnvironmentId,
   MessageId,
-  OrchestrationV2ThreadShell,
   ProjectId,
-  ProviderInstanceId,
   RunId,
-  RuntimeRequestId,
   ThreadId,
-} from "@t3tools/contracts";
+  RuntimeRequestId,
+} from "@t3tools/contracts/baseSchemas";
+import { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { MenuAction } from "@react-native-menu/menu";
 import { mSource } from "gt-react-native";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -52,14 +57,10 @@ import {
   buildThreadListItems,
   buildThreadListRowItems,
   getThreadListOrderedSection,
-  layoutThreadListRowMenuActions,
-  resolveThreadListSnoozeMenuSelection,
-  resolveThreadListSnoozePresets,
   resolveThreadListSnoozePresetsByEnvironment,
   resolveThreadListRowStatus,
   resolveThreadListStatus,
   resolveThreadRowSwipes,
-  resolveThreadListWokeAt,
   threadListRowsAreEqual,
   threadListRowAccessibilityLabel,
   threadListShowMoreAccessibilityLabel,
@@ -87,15 +88,13 @@ describe("resolveThreadListSnoozeMenuSelection", () => {
     const presets = [{ kind: "after", minutes: 360 }] as const;
     const displayedPresets = resolveSnoozePresets(new Date(2026, 4, 8, 10), { presets });
     const selectedAt = new Date(2026, 4, 8, 10, 30);
-    const selection = resolveThreadListSnoozeMenuSelection(
-      {
-        event: "snooze:after:360",
-        displayedPresets,
-        now: selectedAt,
-        presets,
-      },
-      mSource,
-    );
+    const selection = resolveThreadListSnoozeMenuSelection({
+      event: "snooze:after:360",
+      displayedPresets,
+      now: selectedAt,
+      presets,
+      resolve: mSource,
+    });
 
     expect(selection._tag).toBe("selected");
     if (selection._tag === "selected") {
@@ -562,7 +561,10 @@ describe("search lists ranked matches", () => {
       ],
       environmentId: null,
       searchQuery: "deploy",
-      matchedThreadKeys: new Set([matchKey("mentioned"), matchKey("notes")]),
+      messageMatches: new Map([
+        [matchKey("mentioned"), {}],
+        [matchKey("notes"), {}],
+      ]),
       settledShelfExpanded: false,
       now: NOW,
     });
@@ -2133,7 +2135,6 @@ function buildTickList(
   clockMs: number,
   pendingTasks: ReadonlyArray<PendingNewTask>,
   options?: {
-    readonly snoozeEnvironmentIds?: ReadonlySet<EnvironmentId>;
     readonly queuedThreadKeys?: ReadonlySet<string>;
     readonly moveAvailability?: ReadonlyMap<string, ThreadMoveAvailability>;
     readonly shelfPreferencesLoading?: boolean;
@@ -2156,9 +2157,6 @@ function buildTickList(
     settledCount: layout.settledCount,
     settledShelfHeaderIndex: layout.settledShelfHeaderIndex,
     snoozeLabelNow: now,
-    ...(options?.snoozeEnvironmentIds
-      ? { snoozeEnvironmentIds: options.snoozeEnvironmentIds }
-      : {}),
     ...(options?.queuedThreadKeys ? { queuedThreadKeys: options.queuedThreadKeys } : {}),
     ...(options?.moveAvailability ? { moveAvailability: options.moveAvailability } : {}),
     ...(options?.shelfPreferencesLoading !== undefined
@@ -2420,7 +2418,6 @@ describe("buildThreadListRowItems row-state stamps", () => {
     settledOverride: "settled",
     settledAt: isoAt(BASE_MS - 3 * 24 * 60 * MINUTE_MS),
   });
-  const allEnvironments = new Set<EnvironmentId>([environmentId]);
 
   it("ages a read row from its latest reply unless background work replaces its time", () => {
     using _timers = { [Symbol.dispose]: () => vi.useRealTimers() };
@@ -2452,11 +2449,9 @@ describe("buildThreadListRowItems row-state stamps", () => {
   it("stamps queued outbox messages onto the matching row and notices removal", () => {
     const queued = buildTickList([readyThread, settledThread], BASE_MS, [], {
       queuedThreadKeys: new Set([`${environmentId}:stamp-ready`]),
-      snoozeEnvironmentIds: allEnvironments,
     });
     const plain = buildTickList([readyThread, settledThread], BASE_MS, [], {
       queuedThreadKeys: new Set<string>(),
-      snoozeEnvironmentIds: allEnvironments,
     });
     const byKey = (items: ThreadListRowItem[]) => itemsByThreadKey(items);
     const readyQueued = byKey(queued).get(`list-thread:${environmentId}:stamp-ready`)!;
@@ -2479,11 +2474,9 @@ describe("buildThreadListRowItems row-state stamps", () => {
     ]);
     const open = buildTickList([readyThread, settledThread], BASE_MS, [], {
       moveAvailability: permissive,
-      snoozeEnvironmentIds: allEnvironments,
     });
     const closed = buildTickList([readyThread, settledThread], BASE_MS, [], {
       moveAvailability: blocked,
-      snoozeEnvironmentIds: allEnvironments,
     });
     const readyOpen = itemsByThreadKey(open).get(`list-thread:${environmentId}:stamp-ready`)!;
     const readyClosed = itemsByThreadKey(closed).get(`list-thread:${environmentId}:stamp-ready`)!;
@@ -3034,14 +3027,6 @@ describe("thread multi-select state and bulk action planning", () => {
     const pruned = pruneThreadSelection(selectedAll, new Set(["env:a", "env:c"]));
     expect(pruned.active ? [...pruned.selectedKeys].toSorted() : []).toEqual(["env:a", "env:c"]);
 
-    // Pruning + deleting the last visible selected thread exits selection instead of leaving 0 visible selected rows.
-    const removedWithHiddenLeftover = removeSelectedThreadKeys(
-      selectedAll,
-      new Set(["env:a", "env:c"]),
-      new Set(["env:a", "env:c"]),
-    );
-    expect(removedWithHiddenLeftover).toEqual({ active: false });
-
     const deleting = beginThreadSelectionDelete(pruned);
     expect(deleting).toMatchObject({ active: true, phase: "deleting" });
     expect(toggleThreadSelection(deleting, "env:a")).toBe(deleting);
@@ -3066,8 +3051,6 @@ describe("thread multi-select state and bulk action planning", () => {
     );
     expect(finished).toEqual({ active: false });
 
-    const removed = removeSelectedThreadKeys(pruned, new Set(["env:a", "env:c"]));
-    expect(removed).toEqual({ active: false });
     expect(exitThreadSelection()).toEqual({ active: false });
   });
 

@@ -1,6 +1,7 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { workflowReferenceThreadId } from "@t3tools/client-runtime/workflows";
-import { EnvironmentId, type WorkflowRunSubject } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { WorkflowRunSubject } from "@t3tools/contracts/workflow";
 import { Link, useNavigate, useRouter, useSearch } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 import { FileCode2Icon } from "lucide-react";
@@ -299,7 +300,10 @@ export function WorkflowsPage() {
                 onValueChange={(value) => {
                   if (value === null) return;
                   if (value === "") select({ definitions: "all" });
-                  else select(editing ? { env: value, definitions: true } : { env: value });
+                  else
+                    select(
+                      editing ? { env: value, definitions: true } : { env: value, ...scopeView },
+                    );
                 }}
               >
                 <SelectTrigger
@@ -380,7 +384,9 @@ export function WorkflowsPage() {
                       }
                     >
                       {label === null ? null : (
-                        <h2 className="truncate text-sm font-medium">{label}</h2>
+                        <h2 dir="auto" className="truncate text-sm font-medium">
+                          {label}
+                        </h2>
                       )}
                       <WorkflowDefinitionEditor
                         environmentId={owner}

@@ -1,19 +1,18 @@
 // oxlint-disable effecttsgo/node-builtin-import -- the synchronous recipe hash uses SHA-256
 import * as NodeCrypto from "node:crypto";
 
+import { MessageId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
   MESSAGE_SPEECH_MAX_SOURCE_CHARS,
-  MessageId,
   MessageSpeechFailureReason,
   SpeechAudioMimeType,
   type MessageSpeechSynthesisRequest,
   type MessageSpeechSynthesisResult,
   type MessageSpeechThreadState,
   type MessageSpeechThreadUpdate,
-  type ModelSelection,
   type RecordingVoice,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/voice";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

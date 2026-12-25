@@ -1,5 +1,5 @@
 import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
-import type { UsageSummary } from "@t3tools/contracts";
+import type { UsageSummary } from "@t3tools/contracts/usage";
 
 export type EnvironmentUsageState =
   | { readonly kind: "reported"; readonly summary: UsageSummary }

@@ -1,19 +1,18 @@
+import { EnvironmentId, type ThreadId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
-  EnvironmentId,
+  type OrchestrationV2ArchivedShellSnapshot,
   isListedThreadLineage,
   ORCHESTRATION_V2_WS_METHODS,
-  ProjectId,
-  type OrchestrationV2ArchivedShellSnapshot,
   type OrchestrationV2ThreadShell,
-  type ServerConfig,
-  type ScopedThreadRef,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import type { ServerConfig } from "@t3tools/contracts/server";
 import * as Arr from "effect/Array";
-import { pipe } from "effect/Function";
+import * as Function from "effect/Function";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { scopedThreadKey, scopeThreadRef } from "../environment/scoped.ts";
@@ -40,7 +39,7 @@ const environmentIdOrder = Order.String as Order.Order<EnvironmentId>;
 export function makeArchivedThreadsEnvironmentKey(
   environmentIds: ReadonlyArray<EnvironmentId>,
 ): string {
-  return pipe(environmentIds, Arr.sort(environmentIdOrder), (sortedEnvironmentIds) =>
+  return Function.pipe(environmentIds, Arr.sort(environmentIdOrder), (sortedEnvironmentIds) =>
     sortedEnvironmentIds.join(ARCHIVED_THREADS_ENVIRONMENT_KEY_SEPARATOR),
   );
 }
@@ -49,7 +48,7 @@ function parseArchivedThreadsEnvironmentKey(key: string): ReadonlyArray<Environm
   if (key.length === 0) {
     return [];
   }
-  return pipe(
+  return Function.pipe(
     key.split(ARCHIVED_THREADS_ENVIRONMENT_KEY_SEPARATOR),
     Arr.map((environmentId) => EnvironmentId.make(environmentId)),
   );
@@ -171,14 +170,14 @@ export function makeRecentArchivedThreadsKey(
   projectIdsByEnvironment?: ReadonlyMap<EnvironmentId, ReadonlyArray<ProjectId>>,
 ): string {
   return JSON.stringify({
-    targets: pipe(
+    targets: Function.pipe(
       environmentIds,
       Arr.sort(environmentIdOrder),
       Arr.map((environmentId) => {
         const projectIds = projectIdsByEnvironment?.get(environmentId);
         return projectIds === undefined
           ? [environmentId]
-          : [environmentId, pipe(projectIds, Arr.sort(Order.String))];
+          : [environmentId, Function.pipe(projectIds, Arr.sort(Order.String))];
       }),
     ),
     visibleCount,

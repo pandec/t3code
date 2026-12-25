@@ -1,4 +1,7 @@
-import type { ProviderInstanceConfig, ProviderInstanceId } from "@t3tools/contracts";
+import type {
+  ProviderInstanceConfig,
+  ProviderInstanceId,
+} from "@t3tools/contracts/providerInstance";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 
 import {

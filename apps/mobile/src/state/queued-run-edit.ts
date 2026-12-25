@@ -1,14 +1,13 @@
 import { withoutVoiceReferences } from "@t3tools/client-runtime/user-message";
-import type {
-  ChatAttachment,
-  MessageId,
-  MessageInputOrigin,
-  ModelSelection,
-  OrchestrationMessageContext,
-  RunId,
-  UploadChatAttachment,
-} from "@t3tools/contracts";
-import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts";
+import type { MessageId, RunId } from "@t3tools/contracts/baseSchemas";
+import {
+  type ChatAttachment,
+  type UploadChatAttachment,
+  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
+} from "@t3tools/contracts/chatAttachment";
+import type { OrchestrationMessageContext } from "@t3tools/contracts/composerContext";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { MessageInputOrigin } from "@t3tools/contracts/orchestrationV2";
 import * as Equal from "effect/Equal";
 import { useAtomValue } from "@effect/atom-react";
 import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
@@ -31,7 +30,11 @@ import { referencedComposerContext, uploadedComposerContext } from "../lib/compo
 import { downloadServerAttachmentToDraft } from "../lib/composerContextClipboard";
 import { uuidv4 } from "../lib/uuid";
 import { appAtomRegistry } from "./atom-registry";
-import { abortComposerDraftOperations } from "./composerDraftOperations";
+import {
+  abortComposerDraftOperations,
+  hasComposerAttachmentImports,
+  moveComposerAttachmentImports,
+} from "./composerDraftOperations";
 import { queuedEditDraftKey } from "./queued-edit-draft-key";
 import { setThreadComposerError } from "./thread-composer-error";
 import { environmentThreadDetails, environmentThreadShells } from "./threads";
@@ -246,18 +249,26 @@ function exitQueuedRunEdit(threadKey: string, edit: QueuedRunEdit): void {
   const editDraftKey = queuedEditDraftKey(threadKey, edit.runId);
   const editDraft = getComposerDraftSnapshot(editDraftKey);
   const kept = keptQueuedEditAttachments(edit, editDraft.context);
+  const importing = hasComposerAttachmentImports(editDraftKey);
   const modelChanged =
     editDraft.modelSelection !== undefined &&
     !Equal.equals(editDraft.modelSelection, edit.modelSelection);
   const changed =
+    importing ||
     modelChanged ||
     editDraft.text !== edit.originalText ||
     editDraft.attachments.length > 0 ||
     edit.removedExistingAttachment === true;
   const restorable =
     changed &&
-    (editDraft.text.trim().length > 0 || editDraft.attachments.length > 0 || kept.length > 0);
-  if (restorable) restoreQueuedRunEdit(threadKey, edit, editDraft, kept);
+    (editDraft.text.trim().length > 0 ||
+      editDraft.attachments.length > 0 ||
+      kept.length > 0 ||
+      importing);
+  if (restorable) {
+    restoreQueuedRunEdit(threadKey, edit, editDraft, kept);
+    moveComposerAttachmentImports(editDraftKey, threadKey);
+  }
   clearComposerDraft(editDraftKey, { deferAttachmentCleanup: restorable });
   if (changed && !restorable) {
     setThreadComposerError(

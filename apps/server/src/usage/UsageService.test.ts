@@ -11,17 +11,19 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { mergeUsage } from "@t3tools/shared/usageMerge";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
-  EnvironmentId,
   ProviderDriverKind,
-  type ProviderInstanceConfig,
   ProviderInstanceId,
-  SecretProviderId,
+  type ProviderInstanceConfig,
+} from "@t3tools/contracts/providerInstance";
+import { SecretProviderId } from "@t3tools/contracts/secretReference";
+import {
   UsageDay,
   type UsageSource,
   type UsageSummary,
   type UsageSummaryInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/usage";
 import { assert, describe, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -41,7 +43,9 @@ import * as TestClock from "effect/testing/TestClock";
 import * as Tracer from "effect/Tracer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Statement from "effect/sql/Statement";
-import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -529,6 +533,27 @@ const WINDOW: UsageSummaryInput = {
   sinceDay: UsageDay.make("2026-07-31"),
   untilDay: UsageDay.make("2026-08-02"),
 };
+
+const HOURLY: UsageSummaryInput = {
+  ...WINDOW,
+  resolution: "hour",
+  sinceTime: "2026-08-01T09:00:00Z",
+  untilTime: "2026-08-01T11:00:00Z",
+};
+
+const OLD_TRANSCRIPT_MTIME = Date.parse("2026-08-01T10:00:00Z") / 1000;
+
+async function seedOldTranscript(file: string, id: number, tokens: number, model?: string) {
+  await NodeFSP.writeFile(file, claudeLine(id, tokens, model));
+  await NodeFSP.utimes(file, OLD_TRANSCRIPT_MTIME, OLD_TRANSCRIPT_MTIME);
+}
+
+async function checkScanDelta(cachePath: string, base: { ino: number; size: number }) {
+  const saved = await NodeFSP.stat(cachePath);
+  assert.strictEqual(saved.ino, base.ino);
+  assert.strictEqual(saved.size, base.size);
+  assert.isBelow((await NodeFSP.stat(`${cachePath}.changes`)).size, base.size);
+}
 
 const setup = Effect.gen(function* () {
   const home = yield* Effect.promise(() =>
@@ -1443,6 +1468,9 @@ describe("UsageService", () => {
           },
         };
         const auxiliary = [
+          // Skipped, while the unattributed entries after them still count.
+          { ...parent, id: "faux", message: { ...parent.message, provider: "faux" } },
+          { type: "usage", id: "faux-usage", provider: "faux", model: "faux-1", usage },
           {
             type: "message",
             id: "tool",
@@ -1600,6 +1628,119 @@ describe("UsageService", () => {
           ),
         );
       }),
+  );
+
+  it.effect(
+    "counts Copilot calls once across forks and prices tokens independently of premium requests",
+    () =>
+      Effect.gen(function* () {
+        const { home, settings } = yield* setup;
+        const root = NodePath.join(home, "work-copilot", "session-state");
+        const call = (id: string, sourceSessionId: string, model: string) =>
+          encodeUnknownJsonString({
+            type: "session.usage_record",
+            id,
+            timestamp: "2026-08-01T10:15:00Z",
+            data: {
+              usage: {
+                accounting: { sourceSessionId },
+                model,
+                cost: 1,
+                inputTokens: 100,
+                cacheReadTokens: 60,
+                cacheWriteTokens: 10,
+                outputTokens: 20,
+                reasoningTokens: 8,
+              },
+            },
+          }) + "\n";
+        const original = call("a", "parent", "claude-example-7.3");
+        const child = call("b", "child", "unknown-model");
+        const fork = NodePath.join(root, "fork", "events.jsonl");
+        yield* Effect.promise(async () => {
+          await NodeFSP.mkdir(NodePath.join(root, "parent"), { recursive: true });
+          await NodeFSP.mkdir(NodePath.dirname(fork), { recursive: true });
+          await NodeFSP.writeFile(NodePath.join(root, "parent", "events.jsonl"), original + child);
+          await NodeFSP.writeFile(fork, original + child + call("c", "fork", "claude-example-7.3"));
+          await NodeFSP.writeFile(
+            NodePath.join(root, "other.jsonl"),
+            call("d", "other", "unexpected"),
+          );
+        });
+        yield* Effect.gen(function* () {
+          const id = ProviderInstanceId.make("copilot-work");
+          const config = yield* ServerSettings.ServerSettingsService;
+          const defaults = (yield* config.getSettings).providerInstances;
+          const setAccess = (
+            usageAccess?: "allowed" | "denied",
+            directory = NodePath.dirname(root),
+          ) =>
+            config.updateSettings({
+              providerInstances: {
+                ...defaults,
+                [id]: {
+                  driver: ProviderDriverKind.make("githubCopilot"),
+                  enabled: true,
+                  environment: [{ name: "COPILOT_HOME", value: directory, sensitive: false }],
+                  ...(usageAccess ? { usageAccess } : {}),
+                },
+              },
+            });
+          yield* setAccess();
+          const service = yield* UsageService.make;
+          const read = (reader: typeof service) =>
+            reader.readSummary({ ...WINDOW, awaitRefresh: true });
+          const pending = yield* read(service);
+          assert.deepStrictEqual(pending.accessRequests?.find((r) => r.instanceId === id)?.paths, [
+            root,
+          ]);
+          assert.isEmpty(pending.buckets);
+          yield* setAccess("allowed");
+          const first = yield* read(service);
+          assert.lengthOf(first.buckets, 2);
+          const priced = first.buckets.find((b) => b.model === "claude-example-7.3");
+          assert.strictEqual(priced?.provider, "githubCopilot");
+          assert.strictEqual(priced?.records, 2);
+          assert.deepStrictEqual(priced?.totals, {
+            uncachedInputTokens: 60,
+            cachedInputTokens: 120,
+            cacheCreationTokens: 20,
+            outputTokens: 40,
+            reasoningTokens: 16,
+          });
+          assert.closeTo(priced?.costUsd ?? NaN, 0.000352, 1e-12);
+          assert.strictEqual(
+            first.buckets.find((b) => b.model === "unknown-model")?.unpricedRecords,
+            1,
+          );
+          yield* service.awaitPersisted;
+          yield* Effect.promise(() => NodeFSP.appendFile(fork, call("e", "fork", "unknown-model")));
+          const restarted = yield* UsageService.make;
+          assert.strictEqual(totalOutputTokens(yield* read(restarted)), 80);
+          yield* restarted.awaitPersisted;
+          yield* setAccess("allowed", NodePath.join(home, "other-copilot"));
+          const moved = yield* UsageService.make;
+          assert.isEmpty((yield* moved.readSummary({ ...WINDOW, provisional: true })).buckets);
+          yield* setAccess("denied");
+          assert.isEmpty((yield* read(restarted)).buckets);
+        }).pipe(
+          Effect.provide(
+            layerService({
+              prefix: "usage-copilot",
+              home,
+              settings,
+              ratesDocument: {
+                "claude-example-7-3": {
+                  input_cost_per_token: 0.000002,
+                  output_cost_per_token: 0.000004,
+                  cache_read_input_token_cost: 0.0000001,
+                  cache_creation_input_token_cost: 0.000003,
+                },
+              },
+            }),
+          ),
+        );
+      }).pipe(Effect.scoped),
   );
 
   it.effect(
@@ -3111,12 +3252,6 @@ describe("UsageService", () => {
         ],
       };
       const exclude = { exclude: [{ model: "drift-9" }] };
-      const HOURLY: UsageSummaryInput = {
-        ...WINDOW,
-        resolution: "hour",
-        sinceTime: "2026-08-01T09:00:00Z",
-        untilTime: "2026-08-01T11:00:00Z",
-      };
       const cells = (summary: UsageSummary) =>
         summary.buckets.map(({ model, totals, costUsd, records, sessions }) => ({
           model,
@@ -3741,6 +3876,7 @@ describe("UsageService", () => {
     { layout: "upstream", version: 19 },
     { layout: "upstream", version: 20 },
     { layout: "upstream", version: 21 },
+    { layout: "upstream", version: 22 },
     { layout: "fork", version: 6 },
     { layout: "fork", version: 7 },
     { layout: "fork", version: 8 },
@@ -3853,12 +3989,20 @@ describe("UsageService", () => {
               // The deleted rollout's final usage survives only in upstream's matching delta.
               const removedPath = await NodeFSP.realpath(deleted);
               const removed = document.files[removedPath]!;
+              if (version === 22) {
+                // A pruned file still exists in the base but has no range in the patch.
+                document.files[`${removedPath}.pruned`] = {
+                  ...removed,
+                  r: removed.r.map((row) => [...row.slice(0, 8), "pruned", ...row.slice(9)]),
+                };
+              }
               await NodeFSP.writeFile(
                 `${legacyPath}.changes`,
                 encodeUnknownJsonString({
                   ...document,
                   version,
                   files: { [removedPath]: removed },
+                  ...(version === 22 ? { order: [[0, 2]] } : {}),
                 }),
               );
               removed.r = [];
@@ -3901,7 +4045,7 @@ describe("UsageService", () => {
             60 + 20 * (version === 4 ? 1 : 2),
           );
           yield* upgraded.awaitPersisted;
-          assert.strictEqual(SCAN_CACHE_FILE_NAME, "usage-scan-cache-v22.json");
+          assert.strictEqual(SCAN_CACHE_FILE_NAME, "usage-scan-cache-v23.json");
           if (version >= 20) {
             yield* Effect.promise(() => NodeFSP.access(`${legacyPath}.changes`));
             const restarted = yield* UsageService.make;
@@ -4657,8 +4801,71 @@ describe("UsageService", () => {
     }),
   );
 
+  it.effect("persists walked files ahead of deleted copies without replacing the base", () =>
+    Effect.gen(function* () {
+      const { transcript, settings, home } = yield* setup;
+      yield* TestClock.setTime(Date.parse("2026-08-03T12:00:00Z"));
+      const expired = `${transcript}-old.jsonl`;
+      yield* Effect.promise(() => seedOldTranscript(expired, 2, 11));
+      const paths = Array.from({ length: 16 }, (_, i) => `${transcript}-${i}.jsonl`);
+      yield* Effect.forEach(paths, (file, i) =>
+        Effect.promise(() => NodeFSP.writeFile(file, claudeLine(1, 5, `copy-${i}`))),
+      );
+      yield* Effect.gen(function* () {
+        const { stateDir } = yield* ServerConfig.ServerConfig;
+        const cachePath = NodePath.join(stateDir, SCAN_CACHE_FILE_NAME);
+        const service = yield* UsageService.make;
+        const first = yield* service.readSummary(HOURLY);
+        yield* service.awaitPersisted;
+        const base = yield* Effect.promise(() => NodeFSP.stat(cachePath));
+        const firstPath = paths.find((_, i) => first.buckets.some((b) => b.model === `copy-${i}`));
+        assert.ok(firstPath);
+        yield* Effect.promise(() => NodeFSP.rm(firstPath));
+        const reordered = yield* service.readSummary(HOURLY);
+        assert.notDeepEqual(reordered.buckets, first.buckets);
+        yield* service.awaitPersisted;
+        const checkDelta = Effect.promise(() => checkScanDelta(cachePath, base));
+        yield* checkDelta;
+        yield* Effect.promise(async () => {
+          for (const file of paths) if (file !== firstPath) await NodeFSP.rm(file);
+          await NodeFSP.rm(expired);
+          await seedOldTranscript(transcript, 1, 7, "new-owner");
+        });
+        const next = yield* UsageService.make;
+        const exact = yield* next.readSummary(HOURLY);
+        assert.strictEqual(totalOutputTokens(exact), 18);
+        assert.isTrue(exact.buckets.some((bucket) => bucket.model === "new-owner"));
+        yield* next.awaitPersisted;
+        yield* checkDelta;
+        const restarted = yield* UsageService.make;
+        const restored = yield* restarted.readSummary({ ...HOURLY, provisional: true });
+        assert.isTrue(restored.sources.some((source) => source.refreshing));
+        assert.deepStrictEqual(restored.buckets, exact.buckets);
+        assert.deepStrictEqual((yield* restarted.readSummary(HOURLY)).buckets, exact.buckets);
+        const config = yield* ServerSettings.ServerSettingsService;
+        yield* config.updateSettings({ usageHistoryRetentionDays: 1 });
+        yield* Effect.promise(() => NodeFSP.rm(transcript));
+        const pruned = yield* restarted.readSummary(HOURLY);
+        assert.strictEqual(totalOutputTokens(pruned), 5);
+        assert.deepStrictEqual(
+          pruned.buckets,
+          reordered.buckets.filter((b) => b.model.startsWith("copy-")),
+        );
+        yield* restarted.awaitPersisted;
+        yield* checkDelta;
+        yield* config.updateSettings({ usageHistoryRetentionDays: "unlimited" });
+        const widened = yield* UsageService.make;
+        assert.deepStrictEqual((yield* widened.readSummary(HOURLY)).buckets, pruned.buckets);
+        yield* widened.awaitPersisted;
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(layerService({ prefix: "usage-delta-order", home, settings })),
+      );
+    }),
+  );
+
   it.effect.each(["readable", "malformed", "unreadable"] as const)(
-    "retains a fork v21 snapshot and its %s changes file after migration",
+    "merges deleted history from v21 and v20 caches and their %s changes files",
     (changesFile) =>
       Effect.gen(function* () {
         const { transcript, settings, home } = yield* setup;
@@ -4666,45 +4873,69 @@ describe("UsageService", () => {
           NodePath.join(NodePath.dirname(transcript), `session-${i}.jsonl`),
         );
         yield* Effect.forEach(paths, (file, i) =>
-          Effect.promise(() => NodeFSP.writeFile(file, claudeLine(i, 1))),
+          Effect.promise(() =>
+            i === 0 ? seedOldTranscript(file, i, 100) : NodeFSP.writeFile(file, claudeLine(i, 1)),
+          ),
         );
         yield* Effect.gen(function* () {
           const { stateDir } = yield* ServerConfig.ServerConfig;
           const cachePath = NodePath.join(stateDir, SCAN_CACHE_FILE_NAME);
-          const legacyPath = NodePath.join(stateDir, "usage-scan-cache-v21.json");
           const cacheFiles = Effect.promise(async () =>
             (await NodeFSP.readdir(stateDir))
-              .filter((name) => name.startsWith("usage-scan-cache-v21"))
+              .filter((name) => /^usage-scan-cache-v2[01]\./.test(name))
               .toSorted(),
           );
           const service = yield* UsageService.make;
           yield* service.readSummary(WINDOW);
           yield* service.awaitPersisted;
-          yield* Effect.promise(() => NodeFSP.appendFile(paths[0]!, claudeLine(20, 2)));
-          assert.strictEqual(totalOutputTokens(yield* service.readSummary(WINDOW)), 18);
+          yield* Effect.promise(async () => {
+            // The same mtime and a smaller size still replace the snapshot.
+            await seedOldTranscript(paths[0]!, 0, 3);
+            await NodeFSP.appendFile(paths[1]!, claudeLine(21, 4));
+          });
+          assert.strictEqual(totalOutputTokens(yield* service.readSummary(WINDOW)), 22);
           yield* service.awaitPersisted;
 
+          const readable = changesFile === "readable";
           yield* Effect.promise(async () => {
             for (const suffix of ["", ".changes"]) {
               const document = decodeUnknownJsonString(
                 await NodeFSP.readFile(`${cachePath}${suffix}`, "utf8"),
-              ) as object;
-              const legacyChanges = encodeUnknownJsonString({ ...document, version: 21 });
-              await NodeFSP.writeFile(`${legacyPath}${suffix}`, legacyChanges);
+              ) as { files: Record<string, unknown> };
+              for (const version of [21, 20]) {
+                const files = Object.fromEntries(
+                  Object.entries(document.files).filter(
+                    ([path]) =>
+                      (NodePath.basename(path) === "session-0.jsonl") === (version === 21),
+                  ),
+                );
+                const text = encodeUnknownJsonString({
+                  ...document,
+                  files,
+                  version,
+                  baseId: String(version),
+                });
+                const target = NodePath.join(
+                  stateDir,
+                  `usage-scan-cache-v${version}.json${suffix}`,
+                );
+                if (suffix === ".changes" && !readable) {
+                  if (changesFile === "malformed") await NodeFSP.writeFile(target, "{");
+                  else await NodeFSP.mkdir(target);
+                } else await NodeFSP.writeFile(target, text);
+              }
               await NodeFSP.rm(`${cachePath}${suffix}`);
             }
             for (const file of paths) await NodeFSP.rm(file);
-            if (changesFile === "readable") return;
-            await NodeFSP.rm(`${legacyPath}.changes`);
-            if (changesFile === "malformed") await NodeFSP.writeFile(`${legacyPath}.changes`, "{");
-            else await NodeFSP.mkdir(`${legacyPath}.changes`);
           });
 
-          const expected = changesFile === "readable" ? 18 : 16;
+          const expected = readable ? 22 : 115;
           const merged = yield* UsageService.make;
           assert.strictEqual(totalOutputTokens(yield* merged.readSummary(WINDOW)), expected);
           yield* merged.awaitPersisted;
           assert.deepStrictEqual(yield* cacheFiles, [
+            "usage-scan-cache-v20.json",
+            "usage-scan-cache-v20.json.changes",
             "usage-scan-cache-v21.json",
             "usage-scan-cache-v21.json.changes",
           ]);
@@ -4712,7 +4943,7 @@ describe("UsageService", () => {
           assert.strictEqual(totalOutputTokens(yield* restarted.readSummary(WINDOW)), expected);
         }).pipe(
           Effect.scoped,
-          Effect.provide(layerService({ prefix: "usage-v21-changes-upgrade", home, settings })),
+          Effect.provide(layerService({ prefix: "usage-changes-upgrade", home, settings })),
         );
       }),
   );

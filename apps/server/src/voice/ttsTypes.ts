@@ -1,4 +1,4 @@
-import { SpeechAudioMimeType, speechAudioFileExtension } from "@t3tools/contracts";
+import { SpeechAudioMimeType, speechAudioFileExtension } from "@t3tools/contracts/voice";
 import * as Schema from "effect/Schema";
 
 export const isSpeechAudioMimeType = Schema.is(SpeechAudioMimeType);
