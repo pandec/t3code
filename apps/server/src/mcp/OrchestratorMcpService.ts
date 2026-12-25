@@ -3502,7 +3502,7 @@ const make = Effect.gen(function* () {
       ) {
         return yield* failure(
           "invalid_request",
-          "A local task runs in this thread's project. Omit target.projectId, or pass target.environmentId to run it in that environment's project.",
+          "A local task runs in this thread's project. Omit target.projectId. For another project on this machine, call t3_thread_launch with projectId and notifyOnCompletion: true.",
         );
       }
       const parentRun =

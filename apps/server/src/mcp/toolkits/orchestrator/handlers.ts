@@ -93,7 +93,8 @@ const handlers = {
           Effect.mapError((cause) => {
             const failure = new OrchestratorMcpFailure({
               code:
-                cause.reason === "unmatched" && cause.unmatchedKind !== "foreground_subagent"
+                cause.reason === "nothing_started" ||
+                (cause.reason === "unmatched" && cause.unmatchedKind !== "foreground_subagent")
                   ? "task_not_found"
                   : cause.reason === "unmatched" ||
                       cause.reason === "unsupported" ||

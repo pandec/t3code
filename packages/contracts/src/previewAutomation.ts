@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import * as Struct from "effect/Struct";
 
 import { EnvironmentId, NonBlankString, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import {
@@ -575,6 +576,14 @@ export const PreviewAutomationSnapshotMetadata = Schema.Struct({
   screenshot: Schema.Struct({ width: Schema.Int, height: Schema.Int }),
 });
 export type PreviewAutomationSnapshotMetadata = typeof PreviewAutomationSnapshotMetadata.Type;
+
+/** A page read in a browser that draws nothing, such as one in a minimized desktop window. */
+export const PreviewAutomationFramelessSnapshot = Schema.Struct({
+  ...Struct.omit(PreviewAutomationSnapshot.fields, ["screenshot", "fullScreenshot"]),
+  /** Why there is no screenshot. */
+  screenshotUnavailable: Schema.String,
+});
+export type PreviewAutomationFramelessSnapshot = typeof PreviewAutomationFramelessSnapshot.Type;
 
 export const PreviewAutomationRecordingStatus = Schema.Struct({
   tabId: PreviewTabId,

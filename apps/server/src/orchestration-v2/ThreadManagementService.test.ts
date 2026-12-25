@@ -64,6 +64,7 @@ import {
   turnItemUpdatedEvent,
 } from "../../testkit/PersistenceFixtures.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
+import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import * as ProviderRuntimeRecovery from "./ProviderRuntimeRecoveryService.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 
@@ -1504,4 +1505,103 @@ it.effect("item, timeline and transcript reads carry a running command's live ou
       getEnvironmentId: Effect.succeed(EnvironmentId.make("environment:live-output")),
     }),
   );
+});
+
+it.effect("waits without IDs on the commands and Monitors this turn started", () => {
+  const threadId = ThreadId.make("thread:unnamed-wait");
+  const providerThreadId = ProviderThreadId.make("provider-thread:unnamed-wait");
+  const thisRun = RunId.make("run:now");
+  const task = (taskId: string, fields: object = {}) => ({
+    taskId,
+    kind: "command",
+    runId: thisRun,
+    ...fields,
+  });
+  const listed = [
+    task("tests"),
+    task("watch", { kind: "monitor", awaited: true }),
+    task("older", { runId: RunId.make("run:before") }),
+    task("agent", { kind: "subagent" }),
+    task("agents-shell", { parentTaskId: "agent" }),
+  ];
+  let roster: ReadonlyArray<object> = [];
+  const marked: Array<{ readonly taskIds: ReadonlyArray<string>; readonly awaited: boolean }> = [];
+  const runtime = {
+    awaitBackgroundTasks: ({ taskIds, awaited }: (typeof marked)[number]) =>
+      Effect.sync(() => {
+        marked.push({ taskIds, awaited });
+        return { matched: taskIds };
+      }),
+  } as unknown as ProviderAdapter.ProviderAdapterSessionRuntime;
+  const layer = Layer.fresh(ThreadManagementService.layer).pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        Layer.effect(
+          Orchestrator.OrchestratorV2,
+          Effect.map(Orchestrator.OrchestratorV2, (service) =>
+            Orchestrator.OrchestratorV2.of({
+              ...service,
+              getThreadRecords: () =>
+                Effect.sync(
+                  () =>
+                    ({
+                      thread: {
+                        id: threadId,
+                        deletedAt: null,
+                        activeProviderThreadId: providerThreadId,
+                      },
+                      runs: [{ id: thisRun, status: "running", ordinal: 2 }],
+                      providerThreads: [
+                        {
+                          id: providerThreadId,
+                          appThreadId: threadId,
+                          providerSessionId: ProviderSessionId.make("session:unnamed-wait"),
+                          pendingBackgroundTasks: roster,
+                        },
+                      ],
+                    }) as unknown as OrchestrationV2ThreadProjection,
+                ),
+            }),
+          ),
+        ),
+        Layer.effect(
+          ProviderSessionManager.ProviderSessionManagerV2,
+          Effect.map(ProviderSessionManager.ProviderSessionManagerV2, (service) =>
+            ProviderSessionManager.ProviderSessionManagerV2.of({
+              ...service,
+              get: () => Effect.succeedSome(runtime),
+            }),
+          ),
+        ),
+      ),
+    ),
+    Layer.provide(makeLayer()),
+  );
+  return Effect.gen(function* () {
+    const service = yield* ThreadManagementService.ThreadManagementService;
+    // The call can arrive before the roster lists what its parallel batch launched.
+    const waiting = yield* service
+      .awaitBackgroundTasks({ threadId, awaited: true })
+      .pipe(Effect.forkChild({ startImmediately: true }));
+    yield* TestClock.adjust("200 millis");
+    roster = listed;
+    yield* TestClock.adjust("400 millis");
+    expect(yield* Fiber.join(waiting)).toEqual({ matched: ["tests", "watch"], unmatched: [] });
+
+    expect(yield* service.awaitBackgroundTasks({ threadId, awaited: false })).toEqual({
+      matched: ["watch"],
+      unmatched: [],
+    });
+    expect(marked).toEqual([
+      { taskIds: ["tests", "watch"], awaited: true },
+      { taskIds: ["watch"], awaited: false },
+    ]);
+
+    roster = [];
+    const nothing = yield* service
+      .awaitBackgroundTasks({ threadId, awaited: true })
+      .pipe(Effect.flip, Effect.forkChild({ startImmediately: true }));
+    yield* TestClock.adjust("1 second");
+    expect(yield* Fiber.join(nothing)).toMatchObject({ reason: "nothing_started" });
+  }).pipe(Effect.provide(layer));
 });
