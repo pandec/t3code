@@ -1520,6 +1520,7 @@ it.effect("waits without IDs on the commands and Monitors this turn started", ()
   const listed = [
     task("tests"),
     task("watch", { kind: "monitor", awaited: true }),
+    task("cron:nightly"),
     task("older", { runId: RunId.make("run:before") }),
     task("agent", { kind: "subagent" }),
     task("agents-shell", { parentTaskId: "agent" }),
@@ -1527,6 +1528,7 @@ it.effect("waits without IDs on the commands and Monitors this turn started", ()
   let roster: ReadonlyArray<object> = [];
   const marked: Array<{ readonly taskIds: ReadonlyArray<string>; readonly awaited: boolean }> = [];
   let holdsTurn = false;
+  let idle = false;
   const runtime = {
     get holdsTurnForBackgroundWait() {
       return holdsTurn;
@@ -1534,7 +1536,7 @@ it.effect("waits without IDs on the commands and Monitors this turn started", ()
     awaitBackgroundTasks: ({ taskIds, awaited }: (typeof marked)[number]) =>
       Effect.sync(() => {
         marked.push({ taskIds, awaited });
-        return { matched: taskIds };
+        return { matched: idle ? [] : taskIds.filter((id) => !id.startsWith("cron")) };
       }),
   } as unknown as ProviderAdapter.ProviderAdapterSessionRuntime;
   const layer = Layer.fresh(ThreadManagementService.layer).pipe(
@@ -1598,7 +1600,7 @@ it.effect("waits without IDs on the commands and Monitors this turn started", ()
       unmatched: [],
     });
     expect(marked).toEqual([
-      { taskIds: ["tests", "watch"], awaited: true },
+      { taskIds: ["tests", "watch", "cron:nightly"], awaited: true },
       { taskIds: ["watch"], awaited: false },
     ]);
 
@@ -1621,5 +1623,10 @@ it.effect("waits without IDs on the commands and Monitors this turn started", ()
       { taskIds: ["all"], awaited: true },
       { taskIds: ["all"], awaited: false },
     ]);
+    idle = true;
+    expect(yield* service.awaitBackgroundTasks({ threadId, awaited: false })).toEqual({
+      matched: [],
+      unmatched: [],
+    });
   }).pipe(Effect.provide(layer));
 });

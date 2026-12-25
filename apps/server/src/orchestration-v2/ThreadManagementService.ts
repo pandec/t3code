@@ -2473,12 +2473,14 @@ const make = Effect.gen(function* () {
       return yield* new ThreadManagementBackgroundWaitError({
         threadId: input.threadId,
         reason:
-          input.taskIds === undefined && unmatchedKind === undefined
+          input.taskIds === undefined && unmatchedKind !== "foreground_subagent"
             ? "nothing_started"
             : "unmatched",
         ...(unmatchedKind === undefined ? {} : { unmatchedKind }),
       });
     }
+    // The agent named no IDs, and the roster also lists work no provider can wait on, such as crons.
+    if (input.taskIds === undefined) return { matched, unmatched: [] };
     const matchedIds = new Set(matched);
     return { matched, unmatched: taskIds.filter((taskId) => !matchedIds.has(taskId)) };
   });
