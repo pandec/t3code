@@ -1587,9 +1587,10 @@ it.effect("waits without IDs on the commands and Monitors this turn started", ()
     const waiting = yield* service
       .awaitBackgroundTasks({ threadId, awaited: true })
       .pipe(Effect.forkChild({ startImmediately: true }));
-    yield* TestClock.adjust("200 millis");
+    roster = listed.slice(0, 1);
+    yield* TestClock.adjust("700 millis");
     roster = listed;
-    yield* TestClock.adjust("400 millis");
+    yield* TestClock.adjust("300 millis");
     expect(yield* Fiber.join(waiting)).toEqual({ matched: ["tests", "watch"], unmatched: [] });
 
     expect(yield* service.awaitBackgroundTasks({ threadId, awaited: false })).toEqual({

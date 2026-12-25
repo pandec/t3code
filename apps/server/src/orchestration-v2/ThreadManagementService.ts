@@ -2393,27 +2393,6 @@ const make = Effect.gen(function* () {
         }),
       );
 
-  // Agents launch commands and wait in one parallel batch, so the call can arrive before the
-  // roster lists them all. Two equal reads end the wait early.
-  const unnamedBackgroundTaskIds = Effect.fn("ThreadManagementService.unnamedBackgroundTaskIds")(
-    function* (
-      threadId: ThreadId,
-      providerThreadId: OrchestrationV2ProviderThread["id"],
-      awaited: boolean,
-    ) {
-      let taskIds = yield* readUnnamedBackgroundTaskIds(threadId, providerThreadId, awaited);
-      if (!awaited) return taskIds;
-      for (let attempt = 0; attempt < 5; attempt++) {
-        yield* Effect.sleep("200 millis");
-        const next = yield* readUnnamedBackgroundTaskIds(threadId, providerThreadId, awaited);
-        const settled = next.length > 0 && next.length === taskIds.length;
-        taskIds = next;
-        if (settled) break;
-      }
-      return taskIds;
-    },
-  );
-
   const awaitBackgroundTasks: ThreadManagementServiceShape["awaitBackgroundTasks"] = Effect.fn(
     "ThreadManagementService.awaitBackgroundTasks",
   )(function* (input) {
@@ -2458,9 +2437,13 @@ const make = Effect.gen(function* () {
       // A provider that holds the turn lists nothing while it runs, and any ID means all its commands.
       (runtime.value.holdsTurnForBackgroundWait === true
         ? ["all"]
-        : yield* unnamedBackgroundTaskIds(input.threadId, providerThread.id, input.awaited).pipe(
-            Effect.mapError(unavailable),
-          ));
+        : // Agents launch commands and wait in one parallel batch, so the call can arrive before the
+          // roster lists them all.
+          yield* readUnnamedBackgroundTaskIds(
+            input.threadId,
+            providerThread.id,
+            input.awaited,
+          ).pipe(Effect.delay(input.awaited ? "1 second" : 0), Effect.mapError(unavailable)));
     if (taskIds.length === 0) {
       if (!input.awaited) return { matched: [], unmatched: [] };
       return yield* new ThreadManagementBackgroundWaitError({

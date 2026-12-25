@@ -7,6 +7,7 @@ import {
   EnvironmentId,
   ProviderSessionId,
   ProviderThreadId,
+  RunId,
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
 import type {
@@ -45,6 +46,7 @@ import * as SqlitePersistence from "../../apps/server/src/persistence/Sqlite.ts"
 import * as ServerSettings from "../../apps/server/src/serverSettings.ts";
 
 const threadId = ThreadId.make("mcp-tool-use-eval");
+const runId = RunId.make("run:mcp-tool-use-eval");
 const providerThreadId = ProviderThreadId.make("provider-thread:mcp-tool-use-eval");
 const providerSessionId = ProviderSessionId.make("provider-session:mcp-tool-use-eval");
 const providerInstanceId = ProviderInstanceId.make("claudeAgent");
@@ -62,7 +64,7 @@ export const makeBackgroundWait = Effect.fn("evaluateMcpToolUse.makeBackgroundWa
     providerSessionId,
     appThreadId: threadId,
     nativeThreadRef: { driver, nativeId: "native-thread", strength: "strong" },
-    pendingBackgroundTasks: running.map((taskId) => ({ taskId, kind: "command" })),
+    pendingBackgroundTasks: running.map((taskId) => ({ taskId, kind: "command", runId })),
     createdAt: now,
     updatedAt: now,
   } as unknown as OrchestrationV2ProviderThread;
@@ -80,6 +82,7 @@ export const makeBackgroundWait = Effect.fn("evaluateMcpToolUse.makeBackgroundWa
             getThreadRecords: () =>
               Effect.succeed({
                 thread: { id: threadId, deletedAt: null, activeProviderThreadId: providerThreadId },
+                runs: [{ id: runId, status: "running", ordinal: 1 }],
                 providerThreads: [providerThread],
               } as unknown as OrchestrationV2ThreadProjection),
           }),
