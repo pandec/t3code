@@ -1340,7 +1340,7 @@ function legacyPullRequestLink(
 const DELEGATED_RESULT_INLINE_BYTES = 16_000;
 const QUEUED_TURN_STEER_WINDOW_MS = 5 * 60_000;
 
-function delegatedCompletionWakeDetail(
+export function delegatedCompletionWakeDetail(
   taskIds: ReadonlyArray<string>,
   tasks: ReadonlyArray<OrchestrationV2Subagent>,
 ): string {
@@ -1357,7 +1357,7 @@ function delegatedCompletionWakeDetail(
           : `Delegated task ${title ? `"${title}" ` : ""}[${task.status}]${thread} (…${taskId.slice(-4)})`;
       const resumable =
         task?.status === "failed"
-          ? "\n\nThis run failed. The child thread can still resume. Cancel it with task_cancel before you replace it."
+          ? `\n\nThis run failed. The child thread can still resume. Before you replace it, call task_cancel with taskId ${taskId}.`
           : "";
       if (task?.result != null) {
         const detail = `${label}:\n${task.result}${resumable}`;

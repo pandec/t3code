@@ -688,3 +688,15 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
     );
   },
 );
+
+it("says that a failed delegate can resume, and names its task to cancel", () => {
+  const detail = (status: "failed" | "completed") =>
+    Orchestrator.delegatedCompletionWakeDetail(["node:task:1234"], [
+      { id: "node:task:1234", status, childThreadId: "thread:child", result: "Out of credits." },
+    ] as never);
+  assert.equal(
+    detail("failed"),
+    "Delegated task [failed] in child thread thread:child (…1234):\nOut of credits.\n\nThis run failed. The child thread can still resume. Before you replace it, call task_cancel with taskId node:task:1234.",
+  );
+  assert.notInclude(detail("completed"), "can still resume");
+});
