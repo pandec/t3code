@@ -454,7 +454,7 @@ describe("LabsService", () => {
             assert.include(yield* launch({ kind: "lite" }), { labId: "sp-lab-6" });
             const acquire = yield* takeCall(fake, "acquire");
             assert.deepEqual(acquire.args.slice(0, 2), ["acquire", "sp-lab-6"]);
-            assert.deepEqual(acquire.args.slice(-2), ["--base", "master"]);
+            assert.deepEqual(acquire.args.slice(-2), ["--base", "origin/master"]);
             const [note] = yield* notes.pending(THREAD, { worktreePath: "/fake/sp-lab-6" });
             assert.include(
               note!.text,
