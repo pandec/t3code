@@ -106,6 +106,39 @@ export function useActiveWorkThreadKeys(
   return new Set(filter === "running" ? running : active);
 }
 
+const ACTIVE_WORK_FILTER_KEY = "t3code:sidebar-v2:active-work-filter";
+const RUNNING_FILTER_KEY = "t3code:sidebar-v2:running-filter";
+
+/** Fork: the bolt and flame filters, remembered per device. */
+export function useSidebarWorkFilter() {
+  const [activeWorkFilterStored, setActiveWorkFilter] = useLocalStorage(
+    ACTIVE_WORK_FILTER_KEY,
+    false,
+    Schema.Boolean,
+  );
+  // Fork: the flame and bolt filters exclude each other.
+  const [runningFilter, setRunningFilter] = useLocalStorage(
+    RUNNING_FILTER_KEY,
+    false,
+    Schema.Boolean,
+  );
+  const workFilter: ThreadWorkFilter | null = runningFilter
+    ? "running"
+    : activeWorkFilterStored
+      ? "active"
+      : null;
+  const toggleWorkFilter = (filter: ThreadWorkFilter) => {
+    const enable = workFilter !== filter;
+    setActiveWorkFilter(enable && filter === "active");
+    setRunningFilter(enable && filter === "running");
+  };
+  const clearWorkFilter = () => {
+    setActiveWorkFilter(false);
+    setRunningFilter(false);
+  };
+  return { workFilter, toggleWorkFilter, clearWorkFilter };
+}
+
 export type SidebarShelfKey = "pinned" | "active" | "working" | "snoozed" | "settled";
 
 interface ActiveWorkFoldState {
