@@ -868,7 +868,7 @@ export function createReadAloudController(
 
 /**
  * Fork: the device's Read aloud choice as the voice of a server-made recording. System voices
- * and Off have none, so the environment uses the voice it last recorded with.
+ * and Off have none.
  */
 export function readAloudRecordingVoice(settings: ReadAloudSettings): RecordingVoice | undefined {
   if (settings.provider === "off" || settings.provider === "system") return undefined;

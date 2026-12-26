@@ -79,7 +79,9 @@ function AgentVoiceReplyRow({ environmentId }: { readonly environmentId: Environ
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 pb-3 text-muted-foreground text-xs sm:px-4">
         <p>
           {voiceLabel}
-          {deviceVoice ? null : " To change it, choose a Read aloud provider in Settings → Voice."}
+          {deviceVoice
+            ? null
+            : " To change it, choose a hosted or local Read aloud provider in Settings → Voice."}
         </p>
         {deviceVoice ? (
           <Button

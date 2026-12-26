@@ -604,7 +604,6 @@ const ConversationTimeline = memo(function ConversationTimeline({
     setExpandedAttemptIds(paintedExpandedAttemptIds);
   }
   const citationThreadRef = parseScopedThreadKey(routeThreadKey);
-  // Read at play time for the OS media controls, so title edits never re-render rows.
   const openPullRequest = useOpenPrLink(citationThreadRef ?? undefined);
   const [userMinimapStripMap] = useState(() => new Map<string, HTMLSpanElement>());
   const [assistantMinimapStripMap] = useState(() => new Map<string, HTMLSpanElement>());

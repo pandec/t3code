@@ -658,8 +658,7 @@ export function useThreadActions() {
       action.finish();
       return archiveResult;
     }
-    // Archived rows leave every list surface carrying the pause control,
-    // so the thread's audio pauses (but stays loaded and resumable).
+    // Fork: an archived thread's voice reply pauses, but stays loaded and resumable.
     pauseListeningForThread(threadRef.environmentId, threadRef.threadId);
     expireThreadUndos(threadRef, LIST_PLACEMENT_UNDO_KINDS);
     const wokeAt = threadWokeAt(thread, { now: new Date().toISOString() });

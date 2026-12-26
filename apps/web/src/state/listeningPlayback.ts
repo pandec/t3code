@@ -283,10 +283,8 @@ function resumeLoadedListeningTrack(): void {
 }
 
 /**
- * Pauses playback owned by the thread without clearing it (used when it is
- * archived): archived rows leave every list surface that carries the pause
- * control, so the audio must not keep playing — but the recording stays
- * loaded and resumable.
+ * Pauses playback owned by the thread without clearing it, used when it is archived: its
+ * recording stays loaded and resumable.
  */
 export function pauseListeningForThread(environmentId: string, threadId: string): void {
   if (isThreadListeningLoaded(listeningPlayback.getSnapshot(), environmentId, threadId)) {
