@@ -286,10 +286,8 @@ export function requestListeningTrack(input: {
 }
 
 /**
- * Pauses playback owned by the thread without clearing it (used when it is
- * archived): archived rows leave every list surface that carries the pause
- * control, so the audio must not keep playing — but the recording stays
- * loaded and resumable. A pending start for the thread is dropped too.
+ * Pauses playback owned by the thread without clearing it, used when it is archived: its
+ * recording stays loaded and resumable.
  */
 export function pauseListeningForThread(environmentId: string, threadId: string): void {
   pendingStart.cancelForThread(environmentId, threadId);

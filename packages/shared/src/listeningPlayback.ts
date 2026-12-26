@@ -44,7 +44,7 @@ export function formatIdleListeningClock(durationMs: number | undefined): string
 }
 
 /**
- * Identity of one recording, rich enough for the thread lists to point back
+ * Identity of one recording, rich enough for archive and delete to point back
  * at the thread that owns the playing audio. Plain strings on purpose: this
  * package sits below the contracts brands, and the branded ids narrow to
  * string without a cast.
@@ -292,7 +292,7 @@ export async function startListeningPlayback(input: {
   readonly coordinator: ListeningPlaybackCoordinator;
   readonly id: string;
   readonly pause: () => void;
-  /** Registers the recording with the coordinator so thread lists can point at it. */
+  /** Registers the recording with the coordinator. */
   readonly track?: ListeningTrackRef;
   /** Attaches or swaps the player's source before playback starts. */
   readonly prepareSource?: () => Promise<void>;
@@ -329,8 +329,7 @@ export async function startListeningPlayback(input: {
     // release ownership (or clear the track) now held by a newer attempt.
     if (startupGenerations.get(coordinator) !== generation) return;
     coordinator.release(input.id, input.pause);
-    // A failed start must not leave a dead paused indicator in the lists:
-    // the registered track has no working audio behind it.
+    // A failed start has no working audio behind its track.
     if (input.track !== undefined) coordinator.setTrack(null);
   }
 }
