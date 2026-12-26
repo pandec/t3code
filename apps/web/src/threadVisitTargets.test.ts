@@ -6,11 +6,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { threadVisitHistory } from "./threadLastVisited";
-import {
-  readOffShellVisits,
-  resolveVisitTarget,
-  resolveVisitTargetAfterPark,
-} from "./threadVisitTargets";
+import { readOffShellVisits, resolveVisitTarget } from "./threadVisitTargets";
 
 const shells = vi.hoisted(
   () =>
@@ -89,37 +85,19 @@ beforeEach(() => {
   visit("snoozed");
 });
 
-describe("resolveVisitTargetAfterPark", () => {
-  it("returns the thread visited before the snoozed one", () => {
-    expect(resolveVisitTargetAfterPark(ref("snoozed"))).toEqual({
-      kind: "server",
-      threadRef: ref("previous"),
-    });
-  });
-
-  it("skips a previous thread that is snoozed or snoozing in the same batch", () => {
-    shells.set("previous", {
-      archivedAt: null,
-      snoozedUntil: "2999-01-01T00:00:00.000Z",
-      lineage: listed,
-    });
-    expect(resolveVisitTargetAfterPark(ref("snoozed"))).toBeNull();
-    shells.set("previous", { archivedAt: null, snoozedUntil: null, lineage: listed });
-    expect(
-      resolveVisitTargetAfterPark(ref("snoozed"), new Set([scopedThreadKey(ref("previous"))])),
-    ).toBeNull();
-  });
-
-  it("skips a previous hidden thread or side chat", () => {
+describe("resolveVisitTarget", () => {
+  it("skips a hidden thread or side chat", () => {
+    const previous = { kind: "server", threadRef: ref("previous") } as const;
+    expect(resolveVisitTarget(previous)).toEqual(previous);
     shellState.hidden.add(threadKey(ref("previous")));
-    expect(resolveVisitTargetAfterPark(ref("snoozed"))).toBeNull();
+    expect(resolveVisitTarget(previous)).toBeNull();
     shellState.hidden.clear();
     shells.set("previous", {
       archivedAt: null,
       snoozedUntil: null,
       lineage: { relationshipToParent: "fork", sideChat: true },
     });
-    expect(resolveVisitTargetAfterPark(ref("snoozed"))).toBeNull();
+    expect(resolveVisitTarget(previous)).toBeNull();
   });
 });
 
@@ -137,27 +115,24 @@ describe("older settled threads without a loaded shell", () => {
       kind: "server",
       threadRef: ref("previous"),
     });
-    expect(resolveVisitTargetAfterPark(ref("snoozed"))).toEqual({
-      kind: "server",
-      threadRef: ref("previous"),
-    });
   });
 
   it("are rejected once removed, after a new snapshot, or when the shell keeps every settled thread", () => {
+    const previous = { kind: "server", threadRef: ref("previous") } as const;
     leave("previous");
     shellState.hiding = true;
     expect(readOffShellVisits().size).toBe(0);
-    expect(resolveVisitTargetAfterPark(ref("snoozed"))).toBeNull();
+    expect(resolveVisitTarget(previous)).toBeNull();
     shellState.hiding = false;
     shellState.removed.add("previous");
     expect(readOffShellVisits().size).toBe(0);
-    expect(resolveVisitTargetAfterPark(ref("snoozed"))).toBeNull();
+    expect(resolveVisitTarget(previous)).toBeNull();
     shellState.removed.clear();
     // A reconnect's snapshot cleared any removal streamed while offline.
     shellState.generation = 2;
-    expect(resolveVisitTargetAfterPark(ref("snoozed"))).toBeNull();
+    expect(resolveVisitTarget(previous)).toBeNull();
     shellState.generation = 1;
     shellState.olderSettledCut = false;
-    expect(resolveVisitTargetAfterPark(ref("snoozed"))).toBeNull();
+    expect(resolveVisitTarget(previous)).toBeNull();
   });
 });

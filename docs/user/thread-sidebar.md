@@ -47,7 +47,6 @@ If a turn fails because its workspace folder is missing, T3 pauses sending and s
 - **Fold sections**: **Pinned** and **Active** fold to a thread count; each device remembers the fold state and keeps the open thread visible. On web and desktop, unsent drafts get their own foldable **Drafts** section at the top.
 - **Undo** (web/desktop): Unpinning, settling, snoozing, archiving, or discarding a draft shows a 5-second **Undo** toast (`mod+z`). Undo also restores a snooze that settling cleared, but a thread snoozed **Until it's done** stays awake, because settling stopped its work. With **Archive confirmation** on, every archive path (menus, command palette, shortcut) asks first.
 - **Mobile swipes** — Customize the left swipe in **Settings → Thread rows → Swipe actions**. Swipe right for Pin or Unpin, Fork, and Archive. A full swipe right triggers the [archive action](#archive-when-done) regardless of your left-swipe settings.
-- **Return to previous thread** (web/desktop): Snoozing or archiving the open thread yourself takes you back to the previous thread or unsent draft. Turn this off with **Return to previous thread** in **Settings → Extras**.
 - **Row layout** (web/desktop): Arrange what each thread card shows in **Settings → Appearance → Sidebar row layout**. Until you save a layout, the **Compact thread cards** and **Provider icon** choices in **Settings → Extras** pick the default; **Hover** shows a placed provider icon only while you hover the row.
 - **Titles**: Choose **Regenerate title** from a thread's menu, or customize title style in **Settings → Threads → Text generation → Thread title instructions** (global or per-project).
 
@@ -131,7 +130,7 @@ Customize presets in **Settings → Threads → Snooze options** (durations like
 - **Until it's done**: While the agent is mid-turn or its subagents still work, **Snooze → Until it's done** hides the thread until that work finishes, including the agent's follow-up on subagent results. Watch loops such as a dev server or a monitor don't hold it. These threads sit at the top of **Snoozed** and come back on their own, or earlier if they need attention (web, desktop, and mobile; requires server support).
 - **Queued messages**: You can snooze a thread with queued messages; **Until it's done** waits for the last one. Removing, reordering, editing, or resuming queued messages wakes the thread.
 - **Woke** (web/desktop) is green when work finishes and orange when a timer expires. Click **Woke** to dismiss it without opening the thread, or choose **Dismiss Woke notification** from the snooze menu.
-- **Leaving the thread** (web/desktop): Snoozing the open thread returns you to the previous thread. If there is none or it is snoozed too, a sidebar snooze moves to the next thread in the list.
+- **Leaving the thread** (web/desktop): Snoozing the open thread leaves it on screen.
 
 ### Archive when done
 
@@ -140,7 +139,7 @@ Archiving a working thread schedules the archive for when it is done. Thread men
 - **What it waits for**: The turn and its checkpoint, subagents, and commands or monitors the agent waits on. Other background commands, such as dev servers, keep running after the thread archives. An idle thread archives right away.
 - **Queued messages**: Archiving discards the thread's queued messages when it archives right away, and its side chats' queued messages either way. It asks first and names the count.
 - **Cancel**: A pending archive shows an archive icon in its row. Choose **Cancel pending archive** from the menu or hover button, or press the archive keybinding again. A new message, Stop, a failed turn, or a workspace change also cancels it; automatic follow-ups such as subagent results don't. If the final checkpoint fails, the thread stays unarchived and the archive status shows the error. A pending archive survives a server restart.
-- **Where you land** (web/desktop): Archiving the open thread yourself returns you to the previous thread (or a new thread), and **Undo** brings you back. An archive the agent requested or that ran when done leaves the thread on screen so you can read its final message.
+- **Where you land** (web/desktop): An archived thread stays on screen so you can read its final message. If you archived it yourself and opened another thread, **Undo** brings you back.
 - **Remove the worktree**: Ask the agent to remove the worktree when the thread archives. The branch is always kept. Removal needs a clean worktree on a branch that is not a project checkout, unused by other unarchived threads, and not the target of a pending worktree switch. If it is dirty at archive time, the thread archives and the worktree stays; the archive status gives the reason. Unarchiving or messaging the thread before removal finishes keeps the worktree.
 
 ### Find recently archived threads

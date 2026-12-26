@@ -4,7 +4,6 @@ import { threadKey } from "@t3tools/client-runtime/state/entities";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { isListedThreadLineage } from "@t3tools/contracts/orchestrationV2";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 
@@ -14,7 +13,6 @@ import { appAtomRegistry } from "./rpc/atomRegistry";
 import { readThreadShell } from "./state/entities";
 import { environmentShell } from "./state/shell";
 import { environmentThreadShells } from "./state/threads";
-import { threadVisitHistory } from "./threadLastVisited";
 import type { ThreadRouteTarget } from "./threadRoutes";
 
 // A stale entry must not open: the thread may be gone or archived, and
@@ -114,23 +112,4 @@ export function resolveDraftVisit(target: ThreadRouteTarget): ThreadRouteTarget 
 export function resolveVisitTarget(target: ThreadRouteTarget): ThreadRouteTarget | null {
   const visit = resolveDraftVisit(target);
   return visit?.kind === "server" && !isThreadOpenable(visit.threadRef) ? null : visit;
-}
-
-/**
- * Where snoozing or archiving the open thread takes the reader: the thread
- * visited before it (the Ctrl+Tab target), unless that one is snoozed or
- * archived too, or is among `alsoParking` (a bulk snooze in flight).
- */
-export function resolveVisitTargetAfterPark(
-  parked: ScopedThreadRef,
-  alsoParking?: ReadonlySet<string>,
-): ThreadRouteTarget | null {
-  const now = new Date().toISOString();
-  return threadVisitHistory.resolveTarget({ kind: "server", threadRef: parked }, (entry) => {
-    const target = resolveVisitTarget(entry);
-    if (target?.kind !== "server") return target;
-    if (alsoParking?.has(scopedThreadKey(target.threadRef))) return null;
-    const shell = readThreadShell(target.threadRef);
-    return shell === null || !effectiveSnoozed(shell, { now }) ? target : null;
-  });
 }
