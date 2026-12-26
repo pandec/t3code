@@ -404,6 +404,8 @@ export const isSideChatContextHandoff = (handoff: OrchestrationV2ContextHandoff)
 export function makeSideChatDetachedHandoff(input: {
   readonly id: OrchestrationV2ContextHandoff["id"];
   readonly current: OrchestrationV2ContextHandoff;
+  /** The last run started before the detach. Runs after it could take the note. */
+  readonly afterRunId: RunId;
   readonly parentThreadId: ThreadId;
   readonly createdAt: DateTime.Utc;
 }): OrchestrationV2ContextHandoff {
@@ -421,6 +423,7 @@ export function makeSideChatDetachedHandoff(input: {
   return {
     ...current,
     id: input.id,
+    targetRunId: input.afterRunId,
     status: "ready",
     summaryText: makeSideChatContext({
       parentThreadId: input.parentThreadId,

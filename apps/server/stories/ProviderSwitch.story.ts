@@ -1154,6 +1154,62 @@ describe("Regressions: Provider Switch & Fork Recovery", () => {
   );
 
   it.effect(
+    "tells each session that took the side chat framing once that the chat was detached",
+    () => {
+      const parent = Thread.ref("detached-return-parent");
+      const side = Thread.ref("detached-return-child");
+      const unloads = (provider: typeof codex) => [
+        Story.call(provider.unloadThread, { threadId: side }),
+        Story.succeed(provider.unloadThread),
+      ];
+      return story(
+        Story.runningTurn(parent, "gather constraints"),
+        Story.emit(Provider.turnCompleted(parent)),
+        Story.when(Thread.fork(parent, side, { sideChat: true })),
+        Story.when(Thread.send(side, "side question")),
+        Story.call(codex.forkThread, { threadId: side }),
+        Story.succeed(codex.forkThread),
+        Story.turnStarts(side, /You are in a side chat[\s\S]*side question$/),
+        Story.emit(Provider.turnCompleted(side)),
+
+        Story.when(Thread.detachSideChat(side)),
+        Story.when(Thread.switchProvider(side, claudeModel)),
+        Story.when(Thread.send(side, "first on claude")),
+        ...unloads(codex),
+        Story.turnStarts(side, /This thread was a side chat[\s\S]*first on claude$/, {
+          provider: claude,
+        }),
+        Story.emit(Provider.turnCompleted(side)),
+
+        // The Codex session is resumed and still holds the side chat framing.
+        Story.when(Thread.switchProvider(side, codexModel)),
+        Story.when(Thread.send(side, "back on codex")),
+        ...unloads(claude),
+        Story.turnStarts(side, /This thread was a side chat[\s\S]*back on codex$/, {
+          provider: codex,
+        }),
+        Story.emit(Provider.turnCompleted(side)),
+
+        // Both sessions know now, so another round of switches repeats nothing.
+        Story.when(Thread.switchProvider(side, claudeModel)),
+        Story.when(Thread.send(side, "claude again")),
+        ...unloads(codex),
+        Story.turnStarts(side, /^(?![\s\S]*This thread was a side chat)[\s\S]*claude again$/, {
+          provider: claude,
+        }),
+        Story.emit(Provider.turnCompleted(side)),
+        Story.when(Thread.switchProvider(side, codexModel)),
+        Story.when(Thread.send(side, "codex again")),
+        ...unloads(claude),
+        Story.turnStarts(side, /^(?![\s\S]*This thread was a side chat)[\s\S]*codex again$/, {
+          provider: codex,
+        }),
+        Story.emit(Provider.turnCompleted(side)),
+      );
+    },
+  );
+
+  it.effect(
     "preserves inherited parent history when a queued explicit-model provider switch starts after rewinding all local side-chat turns",
     () => {
       const parent = Thread.ref("side-chat-queued-rewind-parent");

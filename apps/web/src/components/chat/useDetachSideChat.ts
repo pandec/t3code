@@ -11,7 +11,7 @@ import { useMessages } from "gt-react";
 import { useRef } from "react";
 
 import { useStableCallback } from "../../hooks/useStableCallback";
-import { useRightPanelStore } from "../../rightPanelStore";
+import { selectActiveRightPanelSurface, useRightPanelStore } from "../../rightPanelStore";
 import { readThreadShell } from "../../state/entities";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -56,10 +56,11 @@ export function useDetachSideChat(input: {
     const panelRef =
       hostRef ??
       (parentThreadId === null ? null : scopeThreadRef(threadRef.environmentId, parentThreadId));
-    if (panelRef !== null) {
-      useRightPanelStore.getState().closeSurface(panelRef, `thread:${threadRef.threadId}`);
-    }
-    if (hostRef === null) return;
+    const surfaceId = `thread:${threadRef.threadId}`;
+    const panel = useRightPanelStore.getState();
+    const stillShown = selectActiveRightPanelSurface(panel.byThreadKey, hostRef)?.id === surfaceId;
+    if (panelRef !== null) panel.closeSurface(panelRef, surfaceId);
+    if (hostRef === null || !stillShown) return;
     // The user went elsewhere meanwhile, so the thread waits in the sidebar.
     if (isSecondaryPane) {
       const { secondaryRef } = useThreadSplitStore.getState();

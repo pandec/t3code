@@ -536,7 +536,10 @@ export function useComposerSend(input: ComposerSendInput) {
     if (onDetachSideChat !== undefined && draftAfterDetach !== null) {
       setComposerDraftPrompt(composerDraftTarget, draftAfterDetach);
       promptRef.current = draftAfterDetach;
-      composerRef.current?.resetCursorState();
+      composerRef.current?.resetCursorState({
+        prompt: draftAfterDetach,
+        cursor: draftAfterDetach.length,
+      });
       onDetachSideChat();
       return;
     }

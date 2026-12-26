@@ -3189,9 +3189,25 @@ export const layer: Layer.Layer<
           handoff.toProviderThreadId === targetThread.id &&
           handoff.delivery !== undefined &&
           handoff.delivery.nativeThreadId === targetThread.nativeThreadRef?.nativeId;
+        const lastOrdinalBeforeDetach = ({ targetRunId }: OrchestrationV2ContextHandoff) =>
+          projection.runs.find((source) => source.id === targetRunId)?.ordinal ?? 0;
+        // Fork: a session resumed after a provider switch can still follow the side chat framing.
+        // One that took a prompt since the detach got the note with it.
+        const missedDetach = (handoff: OrchestrationV2ContextHandoff) =>
+          handoff.sideChatDetached === true &&
+          !projection.runs.some(
+            (source) =>
+              source.id !== run.id &&
+              source.providerThreadId === targetThread.id &&
+              source.ordinal > lastOrdinalBeforeDetach(handoff) &&
+              source.status !== "rolled_back" &&
+              !slashCommandMessageIds.has(source.userMessageId) &&
+              (source.status === "completed" || deliveredRunIds().has(source.id)),
+          );
         return activeSideChatHandoffs.find(
           (handoff) =>
-            (hasFullSummary || isForkHistoryOfRewoundRun(handoff)) && !deliveredToTarget(handoff),
+            (hasFullSummary || isForkHistoryOfRewoundRun(handoff) || missedDetach(handoff)) &&
+            !deliveredToTarget(handoff),
         );
       };
       // Fork: a session that still holds the side chat's parent digest needs only the detach note.

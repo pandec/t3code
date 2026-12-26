@@ -8014,8 +8014,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         commandType: command.type,
         cause: `Thread ${command.threadId} ${cause}`,
       });
-    const { thread, contextHandoffs } = yield* projectionStore
-      .getThreadRecords(command.threadId, ["contextHandoffs"])
+    const { thread, contextHandoffs, runs } = yield* projectionStore
+      .getThreadRecords(command.threadId, ["contextHandoffs", "runs"], {
+        latestStartedRunOnly: true,
+      })
       .pipe(mapDispatchError(command));
     if (thread.deletedAt !== null) return yield* reject("is deleted.");
     if (thread.lineage.detachedSideChat === true) return;
@@ -8085,7 +8087,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             },
           ]
         : []),
-      makeSideChatDetachedHandoff({ id, current, parentThreadId, createdAt: now }),
+      makeSideChatDetachedHandoff({
+        id,
+        current,
+        afterRunId: latestStartedRun(runs)?.id ?? current.targetRunId,
+        parentThreadId,
+        createdAt: now,
+      }),
     ]) {
       yield* emitEvent({
         type: "context-handoff.updated",
