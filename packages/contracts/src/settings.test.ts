@@ -217,14 +217,6 @@ describe("ClientSettings sidebar", () => {
         .sidebarActiveFilterIncludeDone,
     ).toBe(true);
   });
-  it("accepts opting into the project-row new-thread button", () => {
-    expect(
-      decodeClientSettingsPatch({
-        sidebarV2NewThreadButtonInProjectRow: true,
-      }).sidebarV2NewThreadButtonInProjectRow,
-    ).toBe(true);
-  });
-
   it("discards retired Older section settings without changing other preferences", () => {
     const preferences = { sidebarV2CompactCards: true };
     const stored = {

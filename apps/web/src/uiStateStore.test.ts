@@ -1,4 +1,4 @@
-import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
@@ -16,10 +16,8 @@ function makeUiState(overrides: Partial<UiState> = {}): UiState {
   return {
     projectExpandedById: {},
     projectOrder: [],
-    sidebarEnvironmentFilterId: null,
-    sidebarV2EnvironmentScopeIds: null,
-    sidebarProjectScopeKeys: null,
-    sidebarHiddenProjectKeys: [],
+    sidebarProjectScopeKeys: [],
+    sidebarExcludedEnvironmentIds: [],
     threadLastVisitedAtById: {},
     defaultAdvertisedEndpointKey: null,
     pullRequestMergeMethod: "merge",
@@ -70,6 +68,7 @@ describe("uiStateStore pure functions", () => {
 describe("parsePersistedState", () => {
   it("hydrates raw UI-owned state without server entities", () => {
     const parsed = parsePersistedState({
+      sidebarExcludedEnvironmentIds: ["studio", "", " ", "offline-host", "studio"],
       projectExpandedById: {
         logical: false,
         invalid: "no" as unknown as boolean,
@@ -87,54 +86,14 @@ describe("parsePersistedState", () => {
         logical: false,
       },
       projectOrder: ["physical-b", "physical-a"],
-      sidebarEnvironmentFilterId: null,
-      sidebarV2EnvironmentScopeIds: null,
-      sidebarProjectScopeKeys: null,
-      sidebarHiddenProjectKeys: [],
       threadLastVisitedAtById: {
         "environment:thread-1": "2026-02-25T12:35:00.000Z",
       },
       defaultAdvertisedEndpointKey: "desktop-core:lan:http",
+      sidebarProjectScopeKeys: [],
+      sidebarExcludedEnvironmentIds: ["studio", "offline-host"],
       pullRequestMergeMethod: "merge",
     });
-  });
-
-  it("keeps a saved sidebar environment filter and drops unusable values", () => {
-    expect(
-      parsePersistedState({ sidebarEnvironmentFilterId: "env-a" }).sidebarEnvironmentFilterId,
-    ).toBe("env-a");
-    expect(parsePersistedState({ sidebarEnvironmentFilterId: "" }).sidebarEnvironmentFilterId).toBe(
-      null,
-    );
-    expect(parsePersistedState({}).sidebarEnvironmentFilterId).toBe(null);
-  });
-
-  it("hydrates the sidebar v2 environment scope and normalizes unusable values", () => {
-    expect(parsePersistedState({}).sidebarV2EnvironmentScopeIds).toBeNull();
-    expect(
-      parsePersistedState({
-        sidebarV2EnvironmentScopeIds: ["env-a", "", "env-a", "env-b"],
-      }).sidebarV2EnvironmentScopeIds,
-    ).toEqual(["env-a", "env-b"]);
-    expect(
-      parsePersistedState({ sidebarV2EnvironmentScopeIds: [] }).sidebarV2EnvironmentScopeIds,
-    ).toBeNull();
-    expect(
-      parsePersistedState({
-        sidebarV2EnvironmentScopeIds: { invalid: true } as unknown as string[],
-      }).sidebarV2EnvironmentScopeIds,
-    ).toBeNull();
-  });
-
-  it("hydrates mutually exclusive project scope and hidden filters", () => {
-    const parsed = parsePersistedState({
-      sidebarProjectScopeKeys: ["project-a", "", "project-a", "project-b"],
-      sidebarHiddenProjectKeys: ["project-b", "project-c", "project-c"],
-    });
-
-    expect(parsed.sidebarProjectScopeKeys).toEqual(["project-a", "project-b"]);
-    expect(parsed.sidebarHiddenProjectKeys).toEqual(["project-c"]);
-    expect(parsePersistedState({ sidebarProjectScopeKeys: [] }).sidebarProjectScopeKeys).toBeNull();
   });
 });
 
@@ -180,11 +139,6 @@ describe("uiStateStore persistence", () => {
     const earlier = "2026-02-25T12:30:00.000Z";
     const later = "2026-02-25T12:35:00.000Z";
     local.setProjectExpanded("local", false);
-    local.setSidebarV2EnvironmentScopeIds(["remote"]);
-    local.updateSidebarProjectFilters(() => ({
-      scopeKeys: ["project-a"],
-      hiddenProjectKeys: ["project-b"],
-    }));
     local.markThreadVisited("local", earlier);
     local.markThreadVisited("shared", earlier);
     local.markThreadUnread("unread", earlier);
@@ -201,9 +155,6 @@ describe("uiStateStore persistence", () => {
     expect(JSON.parse(localStorageStub.getItem(PERSISTED_STATE_KEY)!)).toMatchObject({
       pullRequestMergeMethod: "squash",
       projectExpandedById: { local: false, other: false },
-      sidebarV2EnvironmentScopeIds: ["remote"],
-      sidebarProjectScopeKeys: ["project-a"],
-      sidebarHiddenProjectKeys: ["project-b"],
       threadLastVisitedAtById: {
         local: earlier,
         other: later,
@@ -228,35 +179,22 @@ describe("uiStateStore persistence", () => {
     const tabA = openTab();
     const tabB = openTab();
 
-    (await load(tabA)).getState().updateSidebarProjectFilters(() => ({
-      scopeKeys: ["project-a"],
-      hiddenProjectKeys: ["project-b"],
-    }));
+    (await load(tabA)).getState().setSidebarProjectScopeKeys(["project-a"]);
     tabA.dispatchEvent(new Event("beforeunload"));
-    (await load(tabB)).getState().updateSidebarProjectFilters(() => ({
-      scopeKeys: ["project-b"],
-      hiddenProjectKeys: ["project-a"],
-    }));
+    (await load(tabB)).getState().setSidebarProjectScopeKeys(["project-b"]);
     tabB.dispatchEvent(new Event("beforeunload"));
 
-    expect((await load(tabB)).getState()).toMatchObject({
-      sidebarProjectScopeKeys: ["project-b"],
-      sidebarHiddenProjectKeys: ["project-a"],
-    });
-    expect((await load(tabA)).getState()).toMatchObject({
-      sidebarProjectScopeKeys: ["project-a"],
-      sidebarHiddenProjectKeys: ["project-b"],
-    });
+    expect((await load(tabB)).getState().sidebarProjectScopeKeys).toEqual(["project-b"]);
+    expect((await load(tabA)).getState().sidebarProjectScopeKeys).toEqual(["project-a"]);
   });
 
   it("persists raw UI preferences including thread visit markers", () => {
     const state = makeUiState({
+      sidebarExcludedEnvironmentIds: [EnvironmentId.make("studio")],
       projectExpandedById: {
         logical: false,
       },
       projectOrder: ["physical-b", "physical-a"],
-      sidebarProjectScopeKeys: ["project-a"],
-      sidebarHiddenProjectKeys: ["project-b"],
       threadLastVisitedAtById: {
         "environment:thread-1": "2026-02-25T12:35:00.000Z",
       },
@@ -273,42 +211,17 @@ describe("uiStateStore persistence", () => {
         logical: false,
       },
       projectOrder: ["physical-b", "physical-a"],
-      sidebarEnvironmentFilterId: null,
-      sidebarV2EnvironmentScopeIds: null,
-      sidebarProjectScopeKeys: ["project-a"],
-      sidebarHiddenProjectKeys: ["project-b"],
       threadLastVisitedAtById: {
         "environment:thread-1": "2026-02-25T12:35:00.000Z",
       },
       defaultAdvertisedEndpointKey: "desktop-core:lan:http",
+      sidebarProjectScopeKeys: [],
+      sidebarProjectScopeKey: null,
+      sidebarExcludedEnvironmentIds: ["studio"],
       pullRequestMergeMethod: "merge",
     });
     expect(parsePersistedState(persisted)).toEqual({
       ...state,
     });
-  });
-
-  it("round-trips a selected sidebar environment filter", () => {
-    const state = makeUiState({ sidebarEnvironmentFilterId: "env-a" });
-
-    persistState(state);
-
-    const persisted = JSON.parse(
-      localStorageStub.getItem(PERSISTED_STATE_KEY) ?? "{}",
-    ) as PersistedUiState;
-    expect(persisted.sidebarEnvironmentFilterId).toBe("env-a");
-    expect(parsePersistedState(persisted).sidebarEnvironmentFilterId).toBe("env-a");
-  });
-
-  it("round-trips a selected sidebar v2 environment scope", () => {
-    const state = makeUiState({ sidebarV2EnvironmentScopeIds: ["env-a", "env-b"] });
-
-    persistState(state);
-
-    const persisted = JSON.parse(
-      localStorageStub.getItem(PERSISTED_STATE_KEY) ?? "{}",
-    ) as PersistedUiState;
-    expect(persisted.sidebarV2EnvironmentScopeIds).toEqual(["env-a", "env-b"]);
-    expect(parsePersistedState(persisted).sidebarV2EnvironmentScopeIds).toEqual(["env-a", "env-b"]);
   });
 });

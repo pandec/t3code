@@ -1,4 +1,4 @@
-import { getMessages, msg } from "gt-react";
+import { getMessages, msg, mSource } from "gt-react";
 import type { MessageResolver } from "../i18n/messages";
 import {
   type EnvironmentThreadShell,
@@ -50,8 +50,12 @@ import {
 } from "./ThreadNotificationCoordinator.logic";
 import { isThreadPoppedOut, isThreadPopoutFocused, revealThreadPopout } from "../threadPopoutStore";
 import { toastManager } from "./ui/toast";
-import { readSidebarProjectFilter } from "../hooks/useHandleNewThread";
-import { useUiStateStore, type UiState } from "../uiStateStore";
+import { selectProjectGroupingSettings } from "@t3tools/client-runtime/state/project-grouping";
+import {
+  buildSidebarProjectSnapshots,
+  resolveSidebarProjectScope,
+} from "../sidebarProjectGrouping";
+import { useUiStateStore } from "../uiStateStore";
 import { environmentProjects } from "../state/projects";
 import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
 
@@ -105,10 +109,9 @@ export function startThreadNotifications(
   const macDesktop = window.desktopBridge?.getClientPlatform() === "darwin";
   const watched = new Map<EnvironmentId, WatchedEnvironment>();
   let notificationSequence = 0;
-  // Fork: threads the sidebar's project filters hide stay quiet; null while no filter is active.
-  let projectFilter: ReturnType<typeof readSidebarProjectFilter> | null = null;
+  let scopedProjectKeys: ReadonlySet<string> | null = null;
   const inProjectScope = (environmentId: EnvironmentId, thread: EnvironmentThreadShell) =>
-    projectFilter === null || projectFilter({ environmentId, projectId: thread.projectId });
+    scopedProjectKeys === null || scopedProjectKeys.has(`${environmentId}:${thread.projectId}`);
 
   const activeThread = () =>
     (router.state.matches.at(-1)?.params ?? {}) as {
@@ -222,7 +225,7 @@ export function startThreadNotifications(
       return (
         hidden.has(key) ||
         (live !== null && !live.has(key)) ||
-        (projectFilter !== null && (!state || !inProjectScope(ref.environmentId, state.thread)))
+        (scopedProjectKeys !== null && (!state || !inProjectScope(ref.environmentId, state.thread)))
       );
     };
     closeMatchingNotifications(shouldClose);
@@ -572,24 +575,28 @@ export function startThreadNotifications(
     };
   };
 
-  const hasProjectFilter = (state: UiState) =>
-    state.sidebarProjectScopeKeys !== null ||
-    state.sidebarHiddenProjectKeys.length > 0 ||
-    state.sidebarV2EnvironmentScopeIds !== null;
   const syncProjectScope = () => {
-    projectFilter = hasProjectFilter(useUiStateStore.getState())
-      ? readSidebarProjectFilter()
-      : null;
+    const settings = selectProjectGroupingSettings(getClientSettings());
+    const groups = buildSidebarProjectSnapshots(
+      {
+        projects: registry.get(environmentProjects.projectsAtom),
+        settings,
+        groupScratchProjects: true,
+        primaryEnvironmentId: registry.get(primaryEnvironmentIdAtom),
+        resolveEnvironmentLabel: () => null,
+      },
+      mSource,
+    );
+    const scope = resolveSidebarProjectScope({
+      groups,
+      keys: useUiStateStore.getState().sidebarProjectScopeKeys,
+      settings,
+    });
+    scopedProjectKeys = scope.scopedProjectKeys;
     closeHiddenPending();
   };
   const unsubscribeProjectScope = useUiStateStore.subscribe((state, previous) => {
-    if (
-      state.sidebarProjectScopeKeys !== previous.sidebarProjectScopeKeys ||
-      state.sidebarHiddenProjectKeys !== previous.sidebarHiddenProjectKeys ||
-      state.sidebarV2EnvironmentScopeIds !== previous.sidebarV2EnvironmentScopeIds
-    ) {
-      syncProjectScope();
-    }
+    if (state.sidebarProjectScopeKeys !== previous.sidebarProjectScopeKeys) syncProjectScope();
   });
   const unsubscribeProjects = [
     registry.subscribe(environmentProjects.projectsAtom, syncProjectScope),

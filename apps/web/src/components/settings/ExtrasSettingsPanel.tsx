@@ -558,34 +558,6 @@ function SidebarExtrasSection() {
         }
       />
       <SettingsRow
-        title="New thread button in the project row"
-        description="Show the New thread button at the end of the project filter row instead of the search row."
-        resetAction={
-          settings.sidebarV2NewThreadButtonInProjectRow !==
-          DEFAULT_UNIFIED_SETTINGS.sidebarV2NewThreadButtonInProjectRow ? (
-            <SettingResetButton
-              ariaLabel="Reset new thread button position to default"
-              onClick={() =>
-                updateSettings({
-                  sidebarV2NewThreadButtonInProjectRow:
-                    DEFAULT_UNIFIED_SETTINGS.sidebarV2NewThreadButtonInProjectRow,
-                })
-              }
-            />
-          ) : null
-        }
-        control={
-          <Switch
-            checked={settings.sidebarV2NewThreadButtonInProjectRow}
-            onCheckedChange={(checked) =>
-              updateSettings({ sidebarV2NewThreadButtonInProjectRow: Boolean(checked) })
-            }
-            aria-label="Show new thread button in the project row"
-          />
-        }
-      />
-
-      <SettingsRow
         title="Compact thread cards"
         description="Default thread cards to two lines, with row details beside the title. A saved Sidebar row layout (Appearance) takes precedence."
         resetAction={

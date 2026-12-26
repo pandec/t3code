@@ -19,7 +19,6 @@ import {
 import {
   createNewThreadHandler,
   readLastUsedProjectKey,
-  readSidebarProjectFilter,
   resolveDefaultProjectRef,
 } from "../hooks/useHandleNewThread";
 import { createScratchProjectActions } from "../hooks/useScratchProject";
@@ -32,7 +31,10 @@ import {
 } from "@t3tools/client-runtime/state/project-grouping";
 import { isRightPanelOpen, selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { buildSidebarProjectSnapshots, scopedNewThreadGroups } from "../sidebarProjectGrouping";
+import {
+  buildSidebarProjectSnapshots,
+  resolveSidebarProjectScopeKeys,
+} from "../sidebarProjectGrouping";
 import { readProjects, readThreadShell } from "../state/entities";
 import { defaultProjectFallbackReadyAtom } from "../state/projects";
 import { environmentPresentations } from "../state/presentation";
@@ -102,7 +104,6 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
         useUiStateStore.getState().projectOrder,
         lastUsedProjectKey,
         appAtomRegistry.get(defaultProjectFallbackReadyAtom(lastUsedProjectKey)),
-        readSidebarProjectFilter(),
         selectProjectGroupingSettings(getClientSettings()),
       ),
       handleNewThread: (ref: ScopedProjectRef) =>
@@ -112,10 +113,11 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
     };
   };
   // Grouped like the sidebar, so the shortcut and the New thread button agree.
-  const readProjectGroups = () =>
+  const readProjectGroups = (excludedEnvironmentIds: ReadonlySet<EnvironmentId>) =>
     buildSidebarProjectSnapshots(
       {
         projects: readProjects(),
+        excludedEnvironmentIds,
         groupScratchProjects: true,
         settings: selectProjectGroupingSettings(getClientSettings()),
         primaryEnvironmentId: appAtomRegistry.get(primaryEnvironmentIdAtom),
@@ -161,28 +163,32 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
         void scratch.startScratchThread(environmentId);
       },
       "chat.new": (event) => {
-        const groups = readProjectGroups();
-        const scopeKeys = useUiStateStore.getState().sidebarProjectScopeKeys;
-        const isProjectVisible = readSidebarProjectFilter();
+        const { sidebarExcludedEnvironmentIds, sidebarProjectScopeKeys } =
+          useUiStateStore.getState();
+        const excludedEnvironmentIds = new Set(sidebarExcludedEnvironmentIds);
+        const groups = readProjectGroups(excludedEnvironmentIds);
+        const settings = getClientSettings();
+        const scopeKeys = resolveSidebarProjectScopeKeys({
+          groups,
+          keys: sidebarProjectScopeKeys,
+          settings: selectProjectGroupingSettings(settings),
+        });
         const { activeThread, activeDraftThread } = readThreadContext();
         const visibleGroups = pickableProjectGroups(groups);
-        const hasEnvironmentFilter =
-          useUiStateStore.getState().sidebarV2EnvironmentScopeIds !== null;
+        const hasEnvironmentFilter = excludedEnvironmentIds.size > 0;
         const scopedProjectRef = resolveScopedNewThreadProjectRef({
           shiftKey: false,
-          scopedProjectGroups: scopedNewThreadGroups({
-            groups: visibleGroups,
-            hasEnvironmentFilter,
-            hasProjectScope: scopeKeys !== null,
-            boringSidebarEnabled: getClientSettings().boringSidebarEnabled,
-            isVisible: isProjectVisible,
-          }),
+          scopedProjectGroups:
+            hasEnvironmentFilter && visibleGroups.length === 1
+              ? visibleGroups
+              : settings.boringSidebarEnabled
+                ? []
+                : visibleGroups.filter((group) => scopeKeys.includes(group.projectKey)),
           viewed: activeThread ?? activeDraftThread,
         });
         if (scopedProjectRef) {
           claim(event);
-          const readyRef = readNewThreadProjectRef(scopedProjectRef);
-          void handleNewThread(isProjectVisible(readyRef) ? readyRef : scopedProjectRef, {
+          void handleNewThread(readNewThreadProjectRef(scopedProjectRef), {
             customGroupId: PROJECT_DEFAULT_THREAD_GROUP,
           });
           return;

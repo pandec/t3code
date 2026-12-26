@@ -865,9 +865,6 @@ export const ClientSettingsSchema = Schema.Struct({
   sidebarActiveFilterIncludeDone: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
-  sidebarV2NewThreadButtonInProjectRow: Schema.Boolean.pipe(
-    Schema.withDecodingDefault(Effect.succeed(false)),
-  ),
   /** Sidebar toolbar button for the thread groups dialog; the command palette
    * always offers the same dialog. */
   sidebarThreadGroupsButton: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),

@@ -924,140 +924,10 @@ type ScopedSidebarThread = ThreadSortInput & {
   archivedAt: string | null;
 };
 
-type LogicalSidebarProject = SidebarProject & {
-  projectKey: string;
-  memberProjectRefs: readonly {
-    environmentId: string;
-    projectId: string;
-  }[];
-};
-
-export type SidebarProjectScope = ReadonlySet<string> | null;
-
 // Project accent colors moved to
 // `@t3tools/client-runtime/state/project-accent-colors`: they are server
 // settings now (machine-independent keys, merged across environments on read,
 // fanned out on write) so web and mobile can share one resolver.
-
-export function toggleSidebarProjectScope(
-  scope: SidebarProjectScope,
-  projectKey: string,
-): SidebarProjectScope {
-  if (scope === null) {
-    return new Set([projectKey]);
-  }
-
-  const next = new Set(scope);
-  if (next.has(projectKey)) {
-    next.delete(projectKey);
-  } else {
-    next.add(projectKey);
-  }
-  return next.size === 0 ? null : next;
-}
-
-export interface SidebarProjectFilters {
-  scope: SidebarProjectScope;
-  hidden: ReadonlySet<string>;
-}
-
-export function toggleSidebarProjectSelection(
-  filters: SidebarProjectFilters,
-  projectKey: string,
-): SidebarProjectFilters {
-  const hidden = new Set(filters.hidden);
-  const wasHidden = hidden.delete(projectKey);
-  return {
-    scope: wasHidden
-      ? new Set([...(filters.scope ?? []), projectKey])
-      : toggleSidebarProjectScope(filters.scope, projectKey),
-    hidden,
-  };
-}
-
-/**
- * Whether the thread menu's project filter already shows exactly this
- * project. The menu item flips between "Filter by" and "Show all projects"
- * on this, so the resolved scope (unavailable entries dropped) is what
- * matters, not the stored intent.
- */
-export function isSidebarProjectScopeIsolated(
-  resolvedScope: SidebarProjectScope,
-  projectKey: string,
-): boolean {
-  return resolvedScope !== null && resolvedScope.size === 1 && resolvedScope.has(projectKey);
-}
-
-/**
- * The thread menu's filter toggle over the persisted multi-select: isolates the
- * thread's project (unhiding it), or returns to all projects when it is already
- * the sole isolated one. Other hidden projects stay hidden; that is the project menu's.
- */
-export function toggleSidebarProjectIsolation(
-  filters: SidebarProjectFilters,
-  projectKey: string,
-): SidebarProjectFilters {
-  const hidden = new Set(filters.hidden);
-  hidden.delete(projectKey);
-  return {
-    scope: isSidebarProjectScopeIsolated(filters.scope, projectKey) ? null : new Set([projectKey]),
-    hidden,
-  };
-}
-
-export function toggleSidebarProjectHidden(
-  filters: SidebarProjectFilters,
-  projectKey: string,
-): SidebarProjectFilters {
-  const hidden = new Set(filters.hidden);
-  if (hidden.delete(projectKey)) {
-    return { ...filters, hidden };
-  }
-
-  hidden.add(projectKey);
-  if (filters.scope === null) {
-    return { scope: null, hidden };
-  }
-  const scope = new Set(filters.scope);
-  scope.delete(projectKey);
-  return { scope: scope.size > 0 ? scope : null, hidden };
-}
-
-export function sidebarProjectScopeSignature(scope: SidebarProjectScope): string {
-  return scope === null ? "all" : `projects:${JSON.stringify([...scope].toSorted())}`;
-}
-
-// The scope stores intent, resolved against today's projects rather than pruned
-// into state: an environment dropping out of the catalog (reconnect, reload) must
-// not permanently narrow a selection. An explicit scope stays explicit even with
-// none of its projects available, so a disconnect never broadens it to all projects.
-export function resolveSidebarProjectScope(
-  projects: readonly Pick<LogicalSidebarProject, "projectKey">[],
-  scope: SidebarProjectScope,
-): SidebarProjectScope {
-  if (scope === null) return null;
-
-  return new Set(
-    projects.flatMap((project) => (scope.has(project.projectKey) ? [project.projectKey] : [])),
-  );
-}
-
-export function resolveSidebarProjectScopePhysicalKeys(
-  projects: readonly Pick<LogicalSidebarProject, "projectKey" | "memberProjectRefs">[],
-  scope: SidebarProjectScope,
-): ReadonlySet<string> | null {
-  if (scope === null) return null;
-
-  return new Set(
-    projects.flatMap((project) =>
-      scope.has(project.projectKey)
-        ? project.memberProjectRefs.map(
-            (projectRef) => `${projectRef.environmentId}:${projectRef.projectId}`,
-          )
-        : [],
-    ),
-  );
-}
 
 type ThreadTraversalDirection = "previous" | "next";
 
@@ -1099,16 +969,6 @@ type SidebarV2ListableThread = Pick<
   projectId: string;
   handoff?: SidebarThreadSummary["handoff"];
 };
-
-export function filterSidebarV2VisibleThreads<T extends SidebarV2ListableThread>(
-  threads: readonly T[],
-  scopedProjectKeys: ReadonlySet<string> | null,
-  delegatedUnderParent: ReadonlySet<string>,
-): T[] {
-  return withoutMovedThreadCopies(
-    filterSidebarV2ListedThreads(threads, scopedProjectKeys, delegatedUnderParent),
-  );
-}
 
 /** Fork: the listing without moved-copy suppression, for callers that filter further first. */
 export function filterSidebarV2ListedThreads<T extends SidebarV2ListableThread>(
@@ -1681,6 +1541,32 @@ export function pullRequestMatchesSearchQuery(
   if (normalizedQuery.length === 0) return false;
   const haystack = normalizeSearchText(threadPullRequestSearchTerms(pullRequest).join(" "));
   return normalizedQuery.split(" ").every((token) => haystack.includes(token));
+}
+
+export const ADD_PROJECT_SCOPE_ITEM_VALUE = "add-project";
+
+interface SidebarProjectScopeMenuState {
+  readonly open: boolean;
+  readonly query: string;
+}
+
+type SidebarProjectScopeMenuAction =
+  | { readonly type: "query-changed"; readonly query: string }
+  | { readonly type: "open-changed"; readonly open: boolean }
+  | { readonly type: "project-settings-opened" };
+
+export function reduceSidebarProjectScopeMenuState(
+  state: SidebarProjectScopeMenuState,
+  action: SidebarProjectScopeMenuAction,
+): SidebarProjectScopeMenuState {
+  switch (action.type) {
+    case "query-changed":
+      return { ...state, query: action.query };
+    case "open-changed":
+      return { open: action.open, query: "" };
+    case "project-settings-opened":
+      return { open: false, query: "" };
+  }
 }
 
 export function resolveWorkingStartedAt(

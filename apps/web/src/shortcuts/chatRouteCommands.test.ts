@@ -120,8 +120,8 @@ describe("new thread commands", () => {
     const remote = { ...project("remote"), environmentId: EnvironmentId.make("studio") };
     _projects.mockReturnValue([project("idle"), remote]);
     useUiStateStore.setState({
-      sidebarProjectScopeKeys: null,
-      sidebarV2EnvironmentScopeIds: [remote.environmentId],
+      sidebarProjectScopeKeys: [],
+      sidebarExcludedEnvironmentIds: [EnvironmentId.make("local")],
     });
     start();
     expect(handleNewThread).toHaveBeenLastCalledWith(

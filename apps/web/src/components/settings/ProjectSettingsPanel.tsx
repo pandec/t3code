@@ -28,7 +28,6 @@ import {
 } from "../../sidebarProjectGrouping";
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
 import { refreshProjectFaviconUrl } from "../../state/assets";
-import { useUiStateStore } from "../../uiStateStore";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { SessionImportDialog } from "../SessionImportDialog";
 import { Alert, AlertDescription } from "../ui/alert";
@@ -378,16 +377,8 @@ function ProjectDetail({
     group.memberProjects.every((member) => member.isScratch) &&
     group.memberProjects.some((member) => member.title !== SCRATCH_PROJECT_TITLE);
 
-  const updateSidebarProjectFilters = useUiStateStore((store) => store.updateSidebarProjectFilters);
   const removeMembers = async (members: ReadonlyArray<SidebarProjectGroupMember>) => {
     if (!(await removeProjectMembers(members, group, allMembers))) return;
-    // The stored scope and hidden filters keep intent for projects that
-    // may come back (disconnects), but a deliberate removal must not
-    // leave the deleted group's logical key pinning the sidebar filter.
-    updateSidebarProjectFilters((current) => ({
-      scopeKeys: current.scopeKeys?.filter((key) => key !== group.projectKey) ?? null,
-      hiddenProjectKeys: current.hiddenProjectKeys.filter((key) => key !== group.projectKey),
-    }));
     if (isViewingGroup()) {
       void navigate({
         to: "/settings/projects",
