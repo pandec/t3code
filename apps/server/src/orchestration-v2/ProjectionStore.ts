@@ -318,9 +318,7 @@ export type ProjectionSettlementCandidate = Pick<
   | "settledOverride"
   | "pinnedAt"
   | "autoSettleDisabledAt"
-  | "activeMarkedAt"
   | "handoffBlocked"
-  | "queuedMessageCount"
   | "snoozedUntil"
   | "snoozedAt"
   | "snoozedUntilRunId"
@@ -2152,7 +2150,6 @@ const SweepThread = OrchestrationV2AppThreadJsonSchema.mapFields((fields) => ({
   guestShare: fields.guestShare,
   pinnedAt: fields.pinnedAt,
   autoSettleDisabledAt: fields.autoSettleDisabledAt,
-  activeMarkedAt: fields.activeMarkedAt,
   snoozedUntilRunId: fields.snoozedUntilRunId,
   snoozedUntil: fields.snoozedUntil,
   snoozedAt: fields.snoozedAt,
@@ -14023,7 +14020,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               )
               AND ${indexedField("$.pinnedAt")} IS NULL
               AND json_extract(t.payload_json, '$.autoSettleDisabledAt') IS NULL
-              AND json_extract(t.payload_json, '$.activeMarkedAt') IS NULL
               AND (
                 ${indexedField("$.lineage.relationshipToParent")} IS NOT 'subagent'
                 OR NOT EXISTS (
@@ -14068,11 +14064,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 SELECT 1 FROM orchestration_v2_projection_runs active
                 WHERE active.thread_id = t.thread_id
                   AND active.status IN ('preparing', 'starting', 'running', 'waiting')
-              )
-              -- Fork: a queued run, held or not, is pending work.
-              AND NOT EXISTS (
-                SELECT 1 FROM orchestration_v2_projection_runs queued
-                WHERE queued.thread_id = t.thread_id AND queued.status = 'queued'
               )
               -- Fork: the latest run's turn-end checkpoint capture has not committed yet.
               AND NOT EXISTS (
@@ -14134,7 +14125,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   pinnedAt: thread.pinnedAt ?? null,
 
                   autoSettleDisabledAt: thread.autoSettleDisabledAt ?? null,
-                  activeMarkedAt: thread.activeMarkedAt ?? null,
                   snoozedUntil: thread.snoozedUntil ?? null,
                   snoozedAt: thread.snoozedAt ?? null,
                   status,

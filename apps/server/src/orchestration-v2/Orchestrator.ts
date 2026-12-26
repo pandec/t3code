@@ -20520,11 +20520,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ),
           );
         if (
-          thread.activeMarkedAt != null ||
           thread.settledOverride === "settled" ||
           (thread.settledOverride === "active" &&
             (command.settledAt === undefined ||
-              thread.snoozedAt == null ||
               thread.snoozedUntil == null ||
               DateTime.isLessThanOrEqualTo(thread.snoozedUntil, yield* DateTime.now))) ||
           DateTime.toEpochMillis(thread.updatedAt) > DateTime.toEpochMillis(command.snapshotAt)
@@ -20622,13 +20620,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             }
           }
         }
-        // Fork: a queued run (a held message or a pending wake) is work, not
-        // staleness. Queuing does not touch updatedAt, so check the runs here.
-        if (runs.some((run) => run.status === "queued")) {
+        // The completion reaction starts or holds the queue just after a run ends; settling
+        // first would cancel an automatic wake it was about to start.
+        const endedAt = latest?.completedAt;
+        if (
+          endedAt != null &&
+          runs.some((run) => run.status === "queued") &&
+          Math.abs(DateTime.toEpochMillis(yield* DateTime.now) - DateTime.toEpochMillis(endedAt)) <
+            QUEUED_TURN_START_GRACE_MS
+        ) {
           return yield* new OrchestratorDispatchError({
             commandId: command.commandId,
             commandType: command.type,
-            cause: `Thread ${command.threadId} has a queued run.`,
+            cause: `Thread ${command.threadId} has a queued run that may still start.`,
           });
         }
         // Fork: the settle script must not run before the turn-end checkpoint; the capture's

@@ -40,7 +40,7 @@ import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolv
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { forkParked } from "../serverActivation.ts";
-import { readLiveProviderSessionCwds, storageCleanupWorktreeInUse } from "../storageCleanup.ts";
+import { readLiveProviderSessionCwds, worktreeInUse } from "../worktreeInUse.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
@@ -258,13 +258,7 @@ export function isAutoSettlementCandidate(
   ) {
     return false;
   }
-  if (
-    thread.pinnedAt != null ||
-    thread.autoSettleDisabledAt != null ||
-    thread.activeMarkedAt != null
-  ) {
-    return false;
-  }
+  if (thread.pinnedAt != null || thread.autoSettleDisabledAt != null) return false;
   if (thread.pendingRuntimeRequest !== null) return false;
   // A guest is waiting on the owner; settling would hide the Request.
   if ((thread.pendingGuestMessageCount ?? 0) > 0) return false;
@@ -273,13 +267,7 @@ export function isAutoSettlementCandidate(
   if (backgroundWorkHoldsCompletion(pendingTasks)) return false;
   // Settling ends a watch, which would silently drop a reviewer's later comments.
   if (pendingTasks.some(isPullRequestWatchTask)) return false;
-  if (threadHasQueuedTurnStart(thread, nowMs)) return false;
-  // A held wake counts as work even though it affects neither status nor queuedMessageCount.
-  return (
-    thread.handoffBlocked !== true &&
-    thread.status !== "queued" &&
-    (thread.queuedMessageCount ?? 0) === 0
-  );
+  return !threadHasQueuedTurnStart(thread, nowMs);
 }
 
 /** Match client effectiveSnoozed so agents and sidebar agree. */
@@ -398,7 +386,7 @@ export const settleScriptWorktree = Effect.fn("ThreadSettlementServiceV2.settleS
         ? [terminal.cwd]
         : [terminal.cwd, terminal.worktreePath];
     });
-    const held = yield* storageCleanupWorktreeInUse({
+    const held = yield* worktreeInUse({
       worktreePath: yield* canonicalWorkspacePath(worktreePath),
       candidateId: threadId,
       familyIds: peers.map((peer) => peer.id),
@@ -459,17 +447,11 @@ export function resolveAutoSettlementAt(input: {
   }
   if (!isAutoSettlementCandidate(thread, input.nowMs)) return null;
   const activityAtMs = threadActivityAtMs(thread);
-  // Snooze defers inactivity settlement; a merge the project settles on still settles the thread.
-  // Fork: a closed pull request does not, since it settles even with merge settlement off.
-  const snoozed = isSnoozed(thread, input.nowMs);
-  if (
-    pullRequest !== null &&
-    (!snoozed || pullRequest.state === "merged") &&
-    pullRequestSettles(thread, pullRequest, input.autoSettleOnMerge)
-  ) {
+  if (pullRequest !== null && pullRequestSettles(thread, pullRequest, input.autoSettleOnMerge)) {
     return DateTime.makeUnsafe(activityAtMs);
   }
-  if (snoozed) return null;
+  // Snooze defers inactivity settlement only; a finished pull request still settles the thread.
+  if (isSnoozed(thread, input.nowMs)) return null;
   const hasPullRequest =
     links.length > 0 ||
     pullRequest !== null ||

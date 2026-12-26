@@ -113,9 +113,7 @@ Organize threads from any project or connected environment into named groups. On
 
 ### Settlement rules and hooks
 
-- **Automatic settlement** runs even while your apps are closed. By default, the server settles a thread after 7 days of inactivity or when [its PR](#link-a-pull-request) merges or closes. Change these rules in **Settings → Threads** for one environment or **All environments**, or select a project to override them.
-  - Pinned threads and threads marked active never settle automatically. Active work, queued messages, pending questions, approvals or guest requests, background work the agent is waiting for, and PR watches also block automatic settlement.
-  - An open PR or a PR that has never synced blocks settlement by inactivity only with **Keep threads with a PR**. A snoozed thread can settle automatically only when its PR merges and the project allows settlement on merge.
+- **Automatic settlement** runs even while your apps are closed. By default, the server settles a thread after 7 days of inactivity or when [its PR](#link-a-pull-request) merges or closes. Active work, pending questions or approvals, and background work the agent is waiting for block automatic settlement. Configure rules in **Settings → Threads** (per environment or **All environments**), including **Keep threads with a PR**. When an agent merges a PR or is woken by its merge or close, it can keep the thread open if work or a question for you is left.
 - **Per-thread override**: Click the thread's title above the chat → **Auto-settle behavior → Never** to exempt a single thread. **Follow settings** returns it to the environment and project rules.
 - **Drag-to-settle** (web/desktop): Press and drag down/up from a thread's **Settle**, **Un-settle**, or **Wake** button to act on a contiguous range (press `Esc` or release outside the list to cancel).
 - **Offline settle/snooze**: Queues locally (**Pending** / **Waiting to sync**) and syncs on reconnect; remote changes take precedence if the thread changed in the meantime.

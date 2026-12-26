@@ -499,7 +499,7 @@ describe("isSnoozed", () => {
       ),
     ).toBe(false);
   });
-  it("keeps a run completed after snoozing parked until the timer or a merge", () => {
+  it("keeps a run completed after snoozing parked until the timer or a finished pull request", () => {
     const thread = shell({
       ...snoozed,
       status: "completed",
@@ -521,18 +521,14 @@ describe("isSnoozed", () => {
     expect(ThreadSettlementService.resolveAutoSettlementAt({ ...input, thread: reopened })).toEqual(
       at(-DAY_MS),
     );
-    for (const protection of [
-      { activeMarkedAt: at(-1) },
-      { queuedMessageCount: 1 },
-      { handoffBlocked: true as const },
-      { status: "queued" as const },
-    ]) {
+    // A mark or a held queue does not exempt a thread, as in upstream.
+    for (const state of [{ activeMarkedAt: at(-1) }, { queuedMessageCount: 1 }]) {
       expect(
         ThreadSettlementService.resolveAutoSettlementAt({
           ...input,
-          thread: { ...reopened, ...protection },
+          thread: { ...reopened, ...state },
         }),
-      ).toBeNull();
+      ).toEqual(at(-DAY_MS));
     }
     expect(
       ThreadSettlementService.resolveAutoSettlementAt({
@@ -553,16 +549,14 @@ describe("isSnoozed", () => {
           autoSettleOnMerge: false,
         }),
       ).toBeNull();
-      for (const autoSettleOnMerge of [true, false]) {
-        expect(
-          ThreadSettlementService.resolveAutoSettlementAt({
-            ...input,
-            thread: candidate,
-            pullRequest: closed,
-            autoSettleOnMerge,
-          }),
-        ).toBeNull();
-      }
+      expect(
+        ThreadSettlementService.resolveAutoSettlementAt({
+          ...input,
+          thread: candidate,
+          pullRequest: closed,
+          autoSettleOnMerge: false,
+        }),
+      ).toEqual(at(-DAY_MS));
     }
   });
 

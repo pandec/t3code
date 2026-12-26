@@ -294,6 +294,7 @@ import * as ManagedProviders from "./policy/managedProviders.ts";
 import * as ServerSettings from "./serverSettings.ts";
 import { invalidateSettingsSecrets } from "./sourceControl/sourceControlHostSecrets.ts";
 import * as DatabaseStorage from "./persistence/DatabaseStorage.ts";
+import * as DeletedThreadWorktreeRemoval from "./DeletedThreadWorktreeRemoval.ts";
 import * as StorageCleanup from "./storageCleanup.ts";
 import * as TerminalManager from "./terminal/Manager.ts";
 import {
@@ -3591,6 +3592,7 @@ type WsRpcServices =
   | SourceControlBuiltInDrivers.SourceControlDrivers
   | SqlClient.SqlClient
   | StorageCleanup.StorageCleanup
+  | DeletedThreadWorktreeRemoval.DeletedThreadWorktreeRemoval
   | TaskFolders.TaskFolders
   | TerminalManager.TerminalManager
   | TextGenerators.TextGenerators
@@ -3765,6 +3767,8 @@ const inferredLayerWsRpc = (
         const npmRelease = yield* NpmRelease.NpmRelease;
         const config = yield* ServerConfig.ServerConfig;
         const storageCleanup = yield* StorageCleanup.StorageCleanup;
+        const deletedThreadWorktreeRemoval =
+          yield* DeletedThreadWorktreeRemoval.DeletedThreadWorktreeRemoval;
         const databaseStorage = yield* DatabaseStorage.DatabaseStorage;
         const serverSettings = yield* ServerSettings.ServerSettingsService;
         const peerLinks = yield* PeerLinks.PeerLinks;
@@ -5336,8 +5340,8 @@ const inferredLayerWsRpc = (
                 ),
               ),
           [WS_METHODS.vcsRemoveDeletedThreadWorktree]: (input) =>
-            storageCleanup
-              .removeDeletedThreadWorktree({ ...input, projectCommands })
+            deletedThreadWorktreeRemoval
+              .remove({ ...input, projectCommands })
               .pipe(
                 Effect.tap(() =>
                   vcsStatusBroadcaster
