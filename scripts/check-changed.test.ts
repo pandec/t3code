@@ -5,13 +5,16 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { expect } from "vite-plus/test";
 import { afterAll, assert, describe, it } from "@effect/vitest";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as Option from "effect/Option";
 import * as TestClock from "effect/testing/TestClock";
 
 import {
   changedInputCategories,
+  comparisonBase,
   compactStepOutput,
   runSteps,
   type InputCategoryDigests,
@@ -456,3 +459,30 @@ it("reports which input category changed when files mutate during a passing run"
     NodeFS.existsSync(NodePath.join(project.root, "node_modules/.cache/check-changed.json")),
   ).toBe(false);
 });
+
+it.effect("compares a branch cut from dev with dev, not with the older upstream main", () =>
+  Effect.gen(function* () {
+    const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-check-changed-base-"));
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => NodeFS.rmSync(root, { recursive: true, force: true })),
+    );
+    const git = (...args: ReadonlyArray<string>) => {
+      const result = NodeChildProcess.spawnSync("git", args, { cwd: root, env, encoding: "utf8" });
+      assert.equal(result.status, 0, result.stderr);
+      return result.stdout.trim();
+    };
+    git("init", "-q");
+    git("remote", "add", "origin", root);
+    for (const branch of ["main", "dev"]) {
+      git("commit", "-q", "--allow-empty", "-m", branch);
+      git("update-ref", `refs/remotes/origin/${branch}`, "HEAD");
+    }
+    git("commit", "-q", "--allow-empty", "-m", "change");
+    const base = yield* comparisonBase(root, Option.none());
+    assert.deepEqual(base, {
+      ref: "origin/dev",
+      base: git("rev-parse", "origin/dev"),
+      ahead: 1,
+    });
+  }).pipe(Effect.provide(NodeServices.layer)),
+);

@@ -245,7 +245,7 @@ describe("makeCliProxyApiUsageProbe", () => {
       )) as CliProxyApiUsagePayload;
 
       expect(payload.modelProviders).toBeUndefined();
-      expect(requests).toEqual([`${target.managementUrl}/v0/management/auth-files`]);
+      expect(requests).toEqual([`${target.managementUrl}/v8/management/credentials`]);
     });
   });
 
@@ -341,7 +341,7 @@ describe("makeCliProxyApiUsageProbe", () => {
         if (request.url.endsWith("/v1/models")) {
           return Deferred.succeed(modelsStarted, undefined).pipe(Effect.andThen(Effect.never));
         }
-        if (request.url.endsWith("/auth-files")) {
+        if (request.url.endsWith("/credentials")) {
           return Effect.succeed(
             jsonResponse(request, {
               files: [{ auth_index: "claude-auth", name: "claude.json", provider: "claude" }],
@@ -374,7 +374,7 @@ describe("makeCliProxyApiUsageProbe", () => {
     const client = HttpClient.make((request) =>
       Effect.sync(() => {
         requests.push(request);
-        if (request.url.endsWith("/auth-files")) {
+        if (request.url.endsWith("/credentials")) {
           return jsonResponse(request, {
             files: [
               {
@@ -478,7 +478,7 @@ describe("makeCliProxyApiUsageProbe", () => {
     const client = HttpClient.make((request) =>
       Effect.sync(() => {
         requestCount += 1;
-        if (request.url.endsWith("/auth-files")) {
+        if (request.url.endsWith("/credentials")) {
           return jsonResponse(request, {
             files: [{ auth_index: "claude-auth", name: "claude.json", provider: "claude" }],
           });
@@ -510,7 +510,7 @@ describe("makeCliProxyApiUsageProbe", () => {
     const client = HttpClient.make((request) =>
       Effect.sync(() => {
         requestCount += 1;
-        if (request.url.endsWith("/auth-files")) {
+        if (request.url.endsWith("/credentials")) {
           return jsonResponse(request, {
             files: [{ auth_index: "claude-auth", name: "claude.json", provider: "claude" }],
           });
@@ -592,7 +592,7 @@ describe("makeCliProxyApiUsageProbe", () => {
       let accountRequests = 0;
       const client = HttpClient.make((request) =>
         Effect.gen(function* () {
-          if (request.url.endsWith("/auth-files")) {
+          if (request.url.endsWith("/credentials")) {
             authFilesRequests += 1;
             return jsonResponse(request, {
               files: [

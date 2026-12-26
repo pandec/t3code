@@ -121,7 +121,7 @@ export const isLabStackStopped = (runtime: LabRuntime): boolean =>
   runtime.session === false && runtime.chrome.state === "down" && runtime.wxt.state === "down";
 
 /** Where a new lab branch starts when none is named. */
-export const LAB_DEFAULT_BASE_REF = "master";
+export const LAB_DEFAULT_BASE_REF = "origin/master";
 
 /** A lab's kind; labs from an sp-labs checkout without lite labs are all full. */
 export const resolveLabKind = (environment: Pick<LabEnvironment, "kind" | "labKind">) =>

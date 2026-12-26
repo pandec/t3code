@@ -80,11 +80,11 @@ describe("lab draft intent", () => {
     expect(normalizeDraftLabIntent(undefined)).toBe(null);
   });
 
-  it("asks for an automatic name when creating without one, from master by default", () => {
+  it("asks for an automatic name when creating without one, from origin/master by default", () => {
     expect(resolveLabBranchRequest({ ...DEFAULT_DRAFT_LAB_INTENT, baseRef: " " })).toEqual({
       ok: true,
       branch: null,
-      baseRef: "master",
+      baseRef: "origin/master",
     });
     expect(
       resolveLabBranchRequest({

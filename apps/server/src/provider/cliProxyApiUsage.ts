@@ -529,7 +529,7 @@ export function makeCliProxyApiUsageProbe(
     // Auth rejection aborts the whole probe (ban-strike budget); any other
     // per-account failure degrades to an error row instead.
     const result = yield* managementRequest(
-      HttpClientRequest.post(`${target.managementUrl}/v0/management/api-call`).pipe(
+      HttpClientRequest.post(`${target.managementUrl}/v8/management/requests/api-call`).pipe(
         HttpClientRequest.bodyJsonUnsafe({
           auth_index: entry.authIndex,
           method: "GET",
@@ -588,7 +588,7 @@ export function makeCliProxyApiUsageProbe(
           Effect.forkChild({ startImmediately: true }),
         );
         const authFiles = yield* managementRequest(
-          HttpClientRequest.get(`${target.managementUrl}/v0/management/auth-files`),
+          HttpClientRequest.get(`${target.managementUrl}/v8/management/credentials`),
           AUTH_FILES_REQUEST_TIMEOUT_MS,
         );
         const entries = parseAuthFiles(authFiles);
