@@ -54,7 +54,6 @@ vi.mock("react", async (original) => ({
 vi.mock("@tanstack/react-router", () => ({ useRouter: () => router }));
 const clientSettings = vi.hoisted(() => ({
   confirmThreadArchive: false,
-  returnToPreviousThread: true,
 }));
 vi.mock("./useSettings", () => ({
   useClientSettings: (select: (settings: Record<string, unknown>) => unknown) =>
@@ -64,11 +63,6 @@ const dialogs = vi.hoisted(() => ({ confirm: vi.fn<(message: string) => Promise<
 vi.mock("../localApi", async (original) => ({
   ...(await original<typeof import("../localApi")>()),
   readLocalApi: () => ({ dialogs }),
-}));
-vi.mock("./useHandleNewThread", () => ({
-  useNewThreadHandler: () => async () => {
-    router.state.location.href = "/draft/project";
-  },
 }));
 vi.mock("../composerDraftStore", () => ({ useComposerDraftStore: () => vi.fn() }));
 vi.mock("../lib/composerDraftUploads", () => ({ releaseComposerDraftUploads: vi.fn() }));
@@ -81,12 +75,6 @@ vi.mock("../lib/archivedThreadsState", () => ({
   readArchivedThreadShells: () => [],
   readArchivedProject: () => null,
   readArchivedProjects: () => [],
-}));
-// The draft the reader is looking at when Undo runs; null means the route
-// holds a draft they already typed into or sent, or no draft at all.
-const emptyDraft = vi.hoisted(() => ({ ids: [] as (string | null)[] }));
-vi.mock("../archiveUndo", () => ({
-  readEmptyNewThreadDraftId: () => emptyDraft.ids.shift() ?? null,
 }));
 const threadShell = vi.hoisted(() => ({
   id: "thread",
@@ -116,12 +104,6 @@ vi.mock("../state/entities", async (original) => ({
   readThreadShell: () => (shellLookup.missing ? null : threadShell),
   readThreadShells: () => shellLookup.sideChats,
   waitForThreadShell,
-}));
-const visitAfterPark = vi.hoisted(() => ({
-  target: null as { kind: "server"; threadRef: { environmentId: string; threadId: string } } | null,
-}));
-vi.mock("../threadVisitTargets", () => ({
-  resolveVisitTargetAfterPark: () => visitAfterPark.target,
 }));
 vi.mock("../state/use-atom-command", () => ({
   useAtomCommand: (command: unknown) => {
@@ -172,8 +154,6 @@ beforeEach(() => {
   router.navigate.mockClear();
   router.state.location.href = "/";
   router.state.matches[0]!.params = {};
-  visitAfterPark.target = null;
-  emptyDraft.ids = [];
   shellLookup.missing = false;
   shellLookup.sideChats = [];
   threadShell.pinOrderKey = "a0";
@@ -187,7 +167,6 @@ beforeEach(() => {
   threadShell.pendingBackgroundTasks = [];
   threadShell.queuedMessageCount = 0;
   clientSettings.confirmThreadArchive = false;
-  clientSettings.returnToPreviousThread = true;
   dialogs.confirm.mockReset();
 });
 afterEach(() => {
@@ -335,7 +314,6 @@ describe("archive Undo", () => {
       await actions.archiveThread(target);
       expect(useThreadUndoNotice.getState().notice).toMatchObject({ action: "Archived", count: 1 });
       expect(add).not.toHaveBeenCalled();
-      emptyDraft.ids = ["draft-1", "draft-1"];
       // The unarchive reply arrives before the shell stream lists the thread again.
       let listThread!: () => void;
       waitForThreadShell.mockReturnValueOnce(
@@ -366,30 +344,6 @@ describe("archive Undo", () => {
     },
   );
 
-  it("keeps a draft the reader typed into after archiving left the thread", async () => {
-    router.state.matches[0]!.params = {
-      environmentId: target.environmentId,
-      threadId: target.threadId,
-    };
-    await useThreadActions().archiveThread(target);
-    emptyDraft.ids = [null];
-    await currentUndo()();
-    expect(commands.unarchive).toHaveBeenCalledOnce();
-    expect(router.navigate).not.toHaveBeenCalled();
-  });
-
-  it("stays put when the draft changed while the unarchive was in flight", async () => {
-    router.state.matches[0]!.params = {
-      environmentId: target.environmentId,
-      threadId: target.threadId,
-    };
-    await useThreadActions().archiveThread(target);
-    emptyDraft.ids = ["draft-1", "draft-2"];
-    await currentUndo()();
-    expect(commands.unarchive).toHaveBeenCalledOnce();
-    expect(router.navigate).not.toHaveBeenCalled();
-  });
-
   it("expires the Undo when the archived thread is deleted", async () => {
     const actions = useThreadActions();
     await actions.archiveThread(target);
@@ -401,81 +355,15 @@ describe("archive Undo", () => {
     expect(commands.unarchive).not.toHaveBeenCalled();
   });
 
-  it("returns the reader to the previous thread, and Undo brings them back", async () => {
-    const openThread = { environmentId: target.environmentId, threadId: target.threadId };
-    const previous = { environmentId: "undo-env", threadId: "previous" };
-    router.state.matches[0]!.params = openThread;
-    visitAfterPark.target = { kind: "server", threadRef: previous };
-    await useThreadActions().archiveThread(target);
-    expect(router.navigate).toHaveBeenCalledExactlyOnceWith({
-      to: "/$environmentId/$threadId",
-      params: previous,
-    });
-    router.navigate.mockClear();
-    router.state.matches[0]!.params = previous;
-    await currentUndo()();
-    expect(router.navigate).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ to: "/$environmentId/$threadId", params: openThread }),
-    );
-  });
-
-  it("stays on the archived thread when returning to the previous thread is off", async () => {
-    clientSettings.returnToPreviousThread = false;
+  it("stays on the archived thread", async () => {
     router.state.matches[0]!.params = {
       environmentId: target.environmentId,
       threadId: target.threadId,
-    };
-    visitAfterPark.target = {
-      kind: "server",
-      threadRef: { environmentId: "undo-env", threadId: "previous" },
     };
     await useThreadActions().archiveThread(target);
     expect(commands.archive).toHaveBeenCalledOnce();
     expect(router.navigate).not.toHaveBeenCalled();
   });
-
-  it("leaves a reader who moved off the previous thread there on Undo", async () => {
-    router.state.matches[0]!.params = {
-      environmentId: target.environmentId,
-      threadId: target.threadId,
-    };
-    visitAfterPark.target = {
-      kind: "server",
-      threadRef: { environmentId: "undo-env", threadId: "previous" },
-    };
-    await useThreadActions().archiveThread(target);
-    router.navigate.mockClear();
-    router.state.matches[0]!.params = { environmentId: "undo-env", threadId: "elsewhere" };
-    await currentUndo()();
-    expect(commands.unarchive).toHaveBeenCalledOnce();
-    expect(router.navigate).not.toHaveBeenCalled();
-  });
-});
-
-describe("archive navigation", () => {
-  it.each([{ type: "REPLACE", destination: "/", expected: "/draft/project" }])(
-    "ends at $expected after a $type to $destination while archiving",
-    async (route) => {
-      router.state.location.href = "/undo-env/thread";
-      router.state.matches[0]!.params = {
-        environmentId: target.environmentId,
-        threadId: target.threadId,
-      };
-      let finishArchive!: () => void;
-      commands.archive.mockReturnValue(
-        new Promise((resolve) => {
-          finishArchive = () => resolve({ _tag: "Success", value: undefined });
-        }),
-      );
-      const archived = useThreadActions().archiveThread(target);
-      router.state.location.href = route.destination;
-      for (const listener of router.history.listeners) listener({ action: { type: route.type } });
-      finishArchive();
-      expect((await archived)._tag).toBe("Success");
-      expect(useThreadUndoNotice.getState().notice).toMatchObject({ action: "Archived" });
-      expect(router.state.location.href).toBe(route.expected);
-    },
-  );
 });
 
 describe("delete navigation", () => {
@@ -558,84 +446,14 @@ describe("settle and snooze Undo", () => {
 });
 
 describe("snoozing the open thread", () => {
-  const snoozeOpenThread = async (
-    options?: { moveOnFallback?: () => void },
-    routeDuringSnooze?: Record<string, string>,
-    routeAtSnooze: Record<string, string> = {
+  it("stays on the snoozed thread", async () => {
+    router.state.matches[0]!.params = {
       environmentId: target.environmentId,
       threadId: target.threadId,
-    },
-  ) => {
-    router.state.matches[0]!.params = routeAtSnooze;
-    const snoozedUntil = "2030-01-01T09:00:00.000Z";
-    commands.snooze.mockImplementation(async () => {
-      threadShell.snoozedUntil = snoozedUntil;
-      if (routeDuringSnooze) router.state.matches[0]!.params = routeDuringSnooze;
-      return { _tag: "Success", value: undefined };
-    });
-    await useThreadActions().snoozeThread(target, snoozedUntil, options);
-  };
-
-  it("returns the reader to the previously visited thread", async () => {
-    visitAfterPark.target = {
-      kind: "server",
-      threadRef: { environmentId: "undo-env", threadId: "previous" },
     };
-    const moveOnFallback = vi.fn();
-    await snoozeOpenThread({ moveOnFallback });
-    expect(router.navigate).toHaveBeenCalledExactlyOnceWith({
-      to: "/$environmentId/$threadId",
-      params: { environmentId: "undo-env", threadId: "previous" },
-    });
-    expect(moveOnFallback).not.toHaveBeenCalled();
-  });
-
-  it("uses the caller's fallback when no previous thread is left", async () => {
-    const moveOnFallback = vi.fn();
-    await snoozeOpenThread({ moveOnFallback });
+    await useThreadActions().snoozeThread(target, "2030-01-01T09:00:00.000Z");
+    expect(commands.snooze).toHaveBeenCalledOnce();
     expect(router.navigate).not.toHaveBeenCalled();
-    expect(moveOnFallback).toHaveBeenCalledOnce();
-  });
-
-  it("stays on the thread when returning to the previous thread is off", async () => {
-    clientSettings.returnToPreviousThread = false;
-    visitAfterPark.target = {
-      kind: "server",
-      threadRef: { environmentId: "undo-env", threadId: "previous" },
-    };
-    const moveOnFallback = vi.fn();
-    await snoozeOpenThread({ moveOnFallback });
-    expect(router.navigate).not.toHaveBeenCalled();
-    expect(moveOnFallback).not.toHaveBeenCalled();
-  });
-
-  it("leaves a reader who navigated away during the snooze where they are", async () => {
-    visitAfterPark.target = {
-      kind: "server",
-      threadRef: { environmentId: "undo-env", threadId: "previous" },
-    };
-    const moveOnFallback = vi.fn();
-    await snoozeOpenThread(
-      { moveOnFallback },
-      { environmentId: "undo-env", threadId: "elsewhere" },
-    );
-    expect(router.navigate).not.toHaveBeenCalled();
-    expect(moveOnFallback).not.toHaveBeenCalled();
-  });
-
-  it("leaves a reader who opened the thread during the snooze on it", async () => {
-    visitAfterPark.target = {
-      kind: "server",
-      threadRef: { environmentId: "undo-env", threadId: "previous" },
-    };
-    const moveOnFallback = vi.fn();
-    await snoozeOpenThread(
-      { moveOnFallback },
-      { environmentId: target.environmentId, threadId: target.threadId },
-      { environmentId: "undo-env", threadId: "previous" },
-    );
-    expect(router.navigate).not.toHaveBeenCalled();
-    expect(moveOnFallback).not.toHaveBeenCalled();
   });
 });
 

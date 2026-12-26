@@ -4155,7 +4155,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRevealSta
   const performSnooze = async (
     threadRef: ScopedThreadRef,
     preset: Pick<SnoozePreset, "snoozedUntil" | "untilDone">,
-    opts: { coSnoozingKeys?: ReadonlySet<string> } = {},
   ) => {
     const threadKey = scopedThreadKey(threadRef);
     if (snoozingThreadKeysRef.current.has(threadKey)) {
@@ -4164,13 +4163,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRevealSta
     snoozingThreadKeysRef.current.add(threadKey);
     // Promise.finally, not try/finally: the React Compiler cannot compile the latter.
     return (async () => {
-      // snoozeThread moves the reader back to their previous thread; with
-      // none left, the sidebar moves them forward, same as settle. Planned
-      // before the await, while the thread still holds its place.
       const result = await snoozeThread(threadRef, preset.snoozedUntil, {
         untilDone: preset.untilDone === true,
-        alsoParking: opts.coSnoozingKeys,
-        moveOnFallback: planForwardNavigation(threadKey, opts.coSnoozingKeys),
       });
       if (result._tag === "Failure") {
         return isAtomCommandInterrupted(result)
@@ -4181,13 +4175,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRevealSta
     })().finally(() => snoozingThreadKeysRef.current.delete(threadKey));
   };
   const attemptSnooze = useStableCallback(
-    (
-      threadRef: ScopedThreadRef,
-      preset: Pick<SnoozePreset, "snoozedUntil" | "untilDone">,
-      opts: { coSnoozingKeys?: ReadonlySet<string> } = {},
-    ) => {
+    (threadRef: ScopedThreadRef, preset: Pick<SnoozePreset, "snoozedUntil" | "untilDone">) => {
       void (async () => {
-        const outcome = await performSnooze(threadRef, preset, opts);
+        const outcome = await performSnooze(threadRef, preset);
         if (outcome.status === "failure") {
           toastManager.add(
             stackedThreadToast({
@@ -4209,12 +4199,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRevealSta
     preset: Pick<SnoozePreset, "snoozedUntil" | "untilDone">,
   ) => {
     if (!checkThreadOperations(selectedThreads, true, messages)) return;
-    const coSnoozingKeys = new Set(selectedThreads.map(threadShellKey));
     clearSelection();
     const outcomes = await Promise.all(
       selectedThreads.map(async (thread) => {
         const threadRef = scopeThreadRef(thread.environmentId, thread.id);
-        const outcome = await performSnooze(threadRef, preset, { coSnoozingKeys });
+        const outcome = await performSnooze(threadRef, preset);
         return { outcome, threadRef };
       }),
     );

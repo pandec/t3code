@@ -41,11 +41,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { type M, getMessages, useMessages, msg, part, plural } from "gt-react";
 import { useRouter } from "@tanstack/react-router";
 
-import {
-  getFallbackThreadIdAfterDelete,
-  pinOrderKeyBetween,
-  shouldNavigateAfterThreadPark,
-} from "../components/Sidebar.logic";
+import { getFallbackThreadIdAfterDelete, pinOrderKeyBetween } from "../components/Sidebar.logic";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { pauseListeningForThread, stopListeningForThread } from "../state/listeningPlayback";
 import { environmentSession, readEnvironmentScope } from "../state/session";
@@ -57,7 +53,6 @@ import { orchestrationEnvironment } from "../state/orchestration";
 import { projectEnvironment } from "../state/projects";
 import { threadEnvironment } from "../state/threads";
 import { vcsEnvironment } from "../state/vcs";
-import { useNewThreadHandler } from "./useHandleNewThread";
 import {
   readArchivedProject,
   readArchivedProjects,
@@ -67,7 +62,6 @@ import {
 } from "../lib/archivedThreadsState";
 import { releaseComposerDraftUploads } from "../lib/composerDraftUploads";
 import { announce } from "../lib/announce";
-import { readNewThreadProjectRef } from "../lib/newThreadProject";
 import { readLocalApi } from "../localApi";
 import {
   readConversationForkOptions,
@@ -92,14 +86,12 @@ import { useRightPanelStore } from "../rightPanelStore";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { removeThreadDetailsExpanded } from "../threadDetailsExpandedStore";
 import { buildThreadRouteParams, resolveThreadRouteRef } from "../threadRoutes";
-import { resolveVisitTargetAfterPark } from "../threadVisitTargets";
 import { formatWorktreePathForDisplay, getOrphanedWorktreePathForThread } from "../worktreeCleanup";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
 import { useClientSettings } from "./useSettings";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import { showThreadUndoNotice } from "./showThreadUndoNotice";
 import { useAtomCommand } from "../state/use-atom-command";
-import { readEmptyNewThreadDraftId } from "../archiveUndo";
 import { openThreadInActivePane } from "../components/thread-split/threadOpenTarget";
 import {
   foldSplitForParkedThread,
@@ -590,7 +582,6 @@ export function useThreadActions() {
   const confirmThreadArchive = useClientSettings((settings) => settings.confirmThreadArchive);
   const confirmThreadDelete = useClientSettings((settings) => settings.confirmThreadDelete);
   const confirmThreadUnpin = useClientSettings((settings) => settings.confirmThreadUnpin);
-  const returnToPreviousThread = useClientSettings((settings) => settings.returnToPreviousThread);
   const clearComposerDraftForThread = useComposerDraftStore((store) => store.clearDraftThread);
   const clearProjectDraftThreadById = useComposerDraftStore(
     (store) => store.clearProjectDraftThreadById,
@@ -598,7 +589,6 @@ export function useThreadActions() {
   const clearTerminalUiState = useTerminalUiStateStore((state) => state.clearTerminalUiState);
   const markThreadVisited = useUiStateStore((state) => state.markThreadVisited);
   const router = useRouter();
-  const handleNewThread = useNewThreadHandler();
 
   const resolveThreadTarget = (target: ScopedThreadRef) => {
     const thread = readThreadShell(target);
@@ -615,29 +605,9 @@ export function useThreadActions() {
     return resolveThreadRouteRef(currentRouteParams);
   };
 
-  const unarchiveThread = async (
-    target: ScopedThreadRef,
-    opts: {
-      navigate?: boolean;
-      /** The thread archiving moved the reader to; still on it, they return. */
-      returnFrom?: string | null;
-    } = {},
-  ) => {
+  const unarchiveThread = async (target: ScopedThreadRef, opts: { navigate?: boolean } = {}) => {
     ThreadUndo.invalidate("archive", scopedThreadKey(target));
-    // Only an empty, unsubmitted draft (or the thread archiving moved the
-    // reader to) gets replaced by the restored thread; re-checked after the
-    // round trip so a draft the reader started typing into, or a thread
-    // they opened, meanwhile stays put.
-    const emptyDraftId = opts.navigate ? readEmptyNewThreadDraftId(router) : null;
-    const isOnLanding = () => {
-      const routeRef = getCurrentRouteThreadRef();
-      return (
-        opts.returnFrom != null &&
-        routeRef !== null &&
-        scopedThreadKey(routeRef) === opts.returnFrom
-      );
-    };
-    const wasOnLanding = isOnLanding();
+    const requestingRouteHref = router.state.location.href;
     const result = await unarchiveThreadMutation({
       environmentId: target.environmentId,
       input: { threadId: target.threadId },
@@ -646,15 +616,10 @@ export function useThreadActions() {
       return result;
     }
     refreshArchivedThreadsForEnvironment(target.environmentId);
-    if (emptyDraftId === null && !wasOnLanding) {
-      return result;
-    }
-    // The reply arrives before the shell stream, and the route sends an unlisted thread home.
-    await waitForThreadShell(target);
-    if (
-      (emptyDraftId !== null && readEmptyNewThreadDraftId(router) === emptyDraftId) ||
-      (wasOnLanding && isOnLanding())
-    ) {
+    if (opts.navigate) {
+      // The reply arrives before the shell stream, and the route sends an unlisted thread home.
+      await waitForThreadShell(target);
+      if (router.state.location.href !== requestingRouteHref) return result;
       return settlePromise(() =>
         router.navigate({
           to: "/$environmentId/$threadId",
@@ -684,19 +649,11 @@ export function useThreadActions() {
     const wasOpen =
       currentRouteThreadRef?.threadId === threadRef.threadId &&
       currentRouteThreadRef.environmentId === threadRef.environmentId;
-    // The thread the reader moves to below, which Undo leaves again.
-    let landedOn: string | null = null;
-    let navigatedDuringArchive = false;
-    // The missing-thread redirect can replace this entry before the reply arrives; any other
-    // history action while the archive is pending is the user's own choice, which must win.
-    const stopWatchingHistory = router.history.subscribe(({ action }) => {
-      if (action.type !== "REPLACE") navigatedDuringArchive = true;
-    });
     const action = ThreadUndo.begin("archive", scopedThreadKey(threadRef));
     const archiveResult = await archiveThreadMutation({
       environmentId: threadRef.environmentId,
       input: { threadId: threadRef.threadId },
-    }).finally(stopWatchingHistory);
+    });
     if (archiveResult._tag === "Failure") {
       action.finish();
       return archiveResult;
@@ -714,49 +671,18 @@ export function useThreadActions() {
     showThreadUndoNotice({
       action: "Archived",
       claim: action,
-      // Undo also brings the reader back when archiving moved them away.
-      undo: () => unarchiveThread(threadRef, { navigate: wasOpen, returnFrom: landedOn }),
+      undo: () => unarchiveThread(threadRef, { navigate: wasOpen }),
       failureTitle: msg("Failed to undo archive"),
     });
 
-    // In a split, the other pane's thread stays on screen. Otherwise a reader still
-    // on the archived thread moves to the previously visited thread (Ctrl+Tab) or a
-    // new draft, unless that setting is off. Agent and scheduled archives never move
-    // the reader (ParkedThreadWatcher).
-    const threadKey = scopedThreadKey(threadRef);
+    // Fork: the reader stays on the archived thread; in a split, the other pane takes over.
     const routeRefAfterArchive = getCurrentRouteThreadRef();
-    const routeKeyAfterArchive =
-      routeRefAfterArchive === null ? null : scopedThreadKey(routeRefAfterArchive);
-    const foldedSplit = foldSplitForParkedThread(threadKey, routeKeyAfterArchive, (ref) =>
-      router.navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) }),
+    foldSplitForParkedThread(
+      scopedThreadKey(threadRef),
+      routeRefAfterArchive === null ? null : scopedThreadKey(routeRefAfterArchive),
+      (ref) =>
+        router.navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) }),
     );
-
-    if (
-      wasOpen &&
-      returnToPreviousThread &&
-      !foldedSplit &&
-      routeKeyAfterArchive === threadKey &&
-      !navigatedDuringArchive
-    ) {
-      const previous = resolveVisitTargetAfterPark(threadRef);
-      if (previous?.kind === "server") landedOn = scopedThreadKey(previous.threadRef);
-      const navigationResult = await settlePromise((): Promise<unknown> =>
-        previous === null
-          ? handleNewThread(
-              readNewThreadProjectRef(scopeProjectRef(thread.environmentId, thread.projectId)),
-            )
-          : previous.kind === "draft"
-            ? router.navigate({ to: "/draft/$draftId", params: { draftId: previous.draftId } })
-            : router.navigate({
-                to: "/$environmentId/$threadId",
-                params: buildThreadRouteParams(previous.threadRef),
-              }),
-      );
-      if (navigationResult._tag === "Failure") {
-        return navigationResult;
-      }
-      return archiveResult;
-    }
 
     return archiveResult;
   };
@@ -1534,10 +1460,6 @@ export function useThreadActions() {
     snoozedUntil: string | null,
     options?: {
       readonly untilDone?: boolean;
-      /** Other threads snoozed in the same batch: never a place to land. */
-      readonly alsoParking?: ReadonlySet<string> | undefined;
-      /** Where to go when the reader was on the thread and no previous one is left. */
-      readonly moveOnFallback?: (() => void) | null;
     },
   ) => {
     const untilDone = options?.untilDone === true;
@@ -1573,13 +1495,6 @@ export function useThreadActions() {
     // Read before the snooze replaces it: Undo puts an earlier wake time back.
     const undoPlan = ThreadUndo.planThreadUndo("snooze", resolved?.thread);
     const threadKey = scopedThreadKey(target);
-    const routeKeyNow = () => {
-      const routeRef = getCurrentRouteThreadRef();
-      return routeRef === null ? null : scopedThreadKey(routeRef);
-    };
-    // Only a reader who had the thread open when snoozing moves on; opening
-    // it during the await is a choice to look at it.
-    const wasOpen = routeKeyNow() === threadKey;
     const action = ThreadUndo.begin("snooze", threadKey);
     const result = await snoozeThreadMutation({
       environmentId: target.environmentId,
@@ -1598,36 +1513,14 @@ export function useThreadActions() {
           ? msg("Failed to undo snooze")
           : msg("Failed to wake thread"),
     });
-    // A reader still on the snoozed thread moves back to the thread they
-    // visited before it (the Ctrl+Tab target) unless that setting is off; in a
-    // split, the other pane takes over instead. A navigation made during the
-    // await wins over ours.
-    const routeKey = routeKeyNow();
-    const navigateToThread = (ref: ScopedThreadRef) =>
-      router.navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
-    if (
-      !foldSplitForParkedThread(threadKey, routeKey, navigateToThread) &&
-      wasOpen &&
-      returnToPreviousThread &&
-      shouldNavigateAfterThreadPark({
-        threadKey,
-        currentThreadKey: routeKey,
-        action: "snooze",
-        now: new Date().toISOString(),
-        thread: readThreadShell(target),
-      })
-    ) {
-      const previous = resolveVisitTargetAfterPark(target, options?.alsoParking);
-      if (previous === null) {
-        options?.moveOnFallback?.();
-      } else if (previous.kind === "draft") {
-        void router
-          .navigate({ to: "/draft/$draftId", params: { draftId: previous.draftId } })
-          .catch(() => undefined);
-      } else {
-        void navigateToThread(previous.threadRef).catch(() => undefined);
-      }
-    }
+    // Fork: the reader stays on the snoozed thread; in a split, the other pane takes over.
+    const routeRef = getCurrentRouteThreadRef();
+    foldSplitForParkedThread(
+      threadKey,
+      routeRef === null ? null : scopedThreadKey(routeRef),
+      (ref) =>
+        router.navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) }),
+    );
     return result;
   };
 

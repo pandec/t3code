@@ -70,7 +70,6 @@ import {
 } from "../../composer-logic";
 import { useThreadGroupCatalog } from "../../hooks/useThreadGroups";
 import { useKeepFullHistoryOverrideStore } from "../../keepFullHistoryOverrideStore";
-import { draftSubmissionTracker } from "../../draftSubmissionState";
 import {
   enqueueThreadSubmission,
   hasPendingThreadSubmission,
@@ -1473,11 +1472,6 @@ export function useComposerSend(input: ComposerSendInput) {
     // Uploads finish after the message shows as sending; the turn starts once they land.
     if (turnUsesAttachmentUploads) startDraftAttachmentUploads(composerAttachmentsSnapshot);
 
-    // Fork: an emptied draft whose send is in flight must not be replaced by
-    // an archive Undo before its thread appears (see archiveUndo.ts).
-    if (draftId) {
-      draftSubmissionTracker.begin(draftId);
-    }
     if (
       isCurrentRouteThread() &&
       multipleModelSelections === null &&
@@ -1515,7 +1509,6 @@ export function useComposerSend(input: ComposerSendInput) {
       attachmentCapabilitiesBeforeDispatch.fileBlockReason !== null
     ) {
       sendInFlightRef.current = false;
-      if (draftId) draftSubmissionTracker.clear(draftId);
       setThreadError(
         threadIdForSend,
         attachmentCapabilitiesBeforeDispatch.fileBlockReason ??
@@ -1675,7 +1668,6 @@ export function useComposerSend(input: ComposerSendInput) {
         currentRouteThreadKeyRef.current !== routeThreadKey
       ) {
         sendInFlightRef.current = false;
-        if (draftId) draftSubmissionTracker.clear(draftId);
         setDockedDraftHeroThreadKey((currentThreadKey) =>
           currentThreadKey === activeThreadKey ? null : currentThreadKey,
         );
@@ -2131,9 +2123,6 @@ export function useComposerSend(input: ComposerSendInput) {
         }
         if (backgroundThreadRef) {
           if (backgroundDraftOpened) {
-            if (draftId) {
-              draftSubmissionTracker.clear(draftId);
-            }
             toastManager.add({
               type: "success",
               title: m(msg("Started in background")),
@@ -2346,9 +2335,6 @@ export function useComposerSend(input: ComposerSendInput) {
     }
     messageSent.resolve();
     sendInFlightRef.current = false;
-    if (draftId) {
-      draftSubmissionTracker.finish(draftId, turnStartSucceeded);
-    }
     setSetupQueueSendThreadKey((current) => (current === activeThreadKey ? null : current));
     if (!turnStartSucceeded) {
       setDockedDraftHeroThreadKey((currentThreadKey) =>

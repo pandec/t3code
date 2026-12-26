@@ -910,9 +910,6 @@ export const ClientSettingsSchema = Schema.Struct({
   /** thread.snoozeUntilDone snoozes a working thread until it's done and opens
    * the snooze picker otherwise; false always opens the picker. */
   snoozeShortcutUntilDone: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
-  /** Snoozing or archiving the open thread moves to the previously visited
-   * thread; false leaves the reader on it. */
-  returnToPreviousThread: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /**
    * How long the server holds a steer as an editable queued message before it
    * reaches the agent. 0 sends immediately. Mobile keeps its own per-device value.

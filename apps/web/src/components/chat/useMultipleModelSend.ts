@@ -25,7 +25,6 @@ import { threadEnvironment } from "../../state/threads";
 import { draftSendGroup } from "../../lib/draftThreadGroup";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { buildThreadRouteParams } from "../../threadRoutes";
-import { draftSubmissionTracker } from "../../draftSubmissionState";
 import { DEFAULT_INTERACTION_MODE } from "../../types";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import {
@@ -238,10 +237,6 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
           else failedSelections.push(target.selection);
         }),
       );
-      // It is never promoted, so it stays an empty draft for archive Undo.
-      if (draftId) {
-        draftSubmissionTracker.clear(draftId);
-      }
       sendInFlightRef.current = false;
       resetLocalDispatch();
       releasedComposer = true;
@@ -332,9 +327,6 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
       }
     }
     if (!releasedComposer) {
-      if (draftId) {
-        draftSubmissionTracker.clear(draftId);
-      }
       sendInFlightRef.current = false;
       resetLocalDispatch();
     }
