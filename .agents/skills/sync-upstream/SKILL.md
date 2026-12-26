@@ -49,7 +49,7 @@ Read `LEDGER.md` and every `ledger/*.md` file beside this skill, and apply their
 Compare upstream's range (old `main` → target) with the fork's changes since the merge base. A clean textual merge does not prove behavioral compatibility. Classify every overlap:
 
 - **Complementary:** both provide distinct value and coexist. Continue.
-- **Superseding:** upstream now implements the same goal or competes with the fork's approach. Collect all of these into one decision batch, with fork trimming as an explicit option, and present it as [DECISIONS.md](DECISIONS.md) describes before touching `dev`.
+- **Superseding:** upstream now implements the same goal or competes with the fork's approach. Collect all of these into one decision batch, with fork trimming as an explicit option, and present it as [DECISIONS.md](DECISIONS.md) describes. For each decision, list the files it touches, including files that merge cleanly. Then start step 4 under "Early merge" without waiting for the answer.
 
 The same gate applies when a conflict during the merge reveals an overlap the review missed.
 
@@ -61,6 +61,19 @@ One agent owns the merge state through the push: only the owner runs Git command
 2. Resolve mechanical conflicts. Treat conflicts in behavior, control flow, state, persistence, APIs, schemas, security, failure semantics, feature removal, or test expectations as semantic: never pick `ours`/`theirs` or invent a hybrid to finish. Leave the merge recoverable and report each file's upstream intent, fork intent, and realistic options.
 3. Run `node scripts/sync-upstream.ts fixups` to regenerate the context budget and i18n catalogs and list release-age pins. Stage through the real `.agents/...` paths, never the `.claude/...` symlinks.
 4. Run `node scripts/sync-upstream.ts assert`. It must pass before validation: no conflict markers, `MERGE_HEAD` at the target, no unrelated root `package.json` change, and no fork file under `apps/server/src/persistence/Migrations/`.
+
+### Early merge
+
+While decisions are open, the merge owner may start the merge and resolve files that no open decision touches.
+
+1. Before merging, write the waiting list: every file an open decision touches, its tests and docs, and any contract, schema or persistence file whose shape depends on the answer. Include files that merge cleanly.
+2. Run `git merge --no-ff --no-commit main`. Tell the user that the checkout is in an open merge.
+3. Resolve generated files first, then packages/contracts, packages/shared and packages/client-runtime, then the rest.
+4. Resolve a file early only if it is generated, conflicts only in imports, is settled by a ledger rule, or keeps both sides without a behavior choice. If you are unsure, add it to the waiting list.
+5. If a conflict reveals a new overlap, add its files to the waiting list and send the user the new decision.
+6. Do not edit files on the waiting list, commit, push or run the full suite before the user answers.
+7. If the free files are done first, report what waits and end the turn. Leave the merge open. Never run `git merge --abort` without the user's approval, because it discards the early work.
+8. After the answer, resolve the waiting list, recheck early files that the answer affects, run `fixups` and `assert` from step 4, and continue with step 5, "Validate and publish".
 
 ## 5. Validate and publish
 
