@@ -241,6 +241,8 @@
   "280f5129804c69ed": [["label"], " (optional)"],
   "5b9acf8a434c232e": "Sicher gespeichert und privat gehalten",
   "383ec0d25615ca90": ["Verwende eine 1Password-Referenz wie ", ["example"], "."],
+  "d0805730b7eb84bb": "Diesen Nebenchat in einen vollwertigen Thread umwandeln",
+  "136e82fa5c478195": "Nebenchat konnte nicht abgelöst werden.",
   "6e0ac92f285866e9": ["Auf diesem Server nicht verfügbar: ", ["hint"]],
   "a033a865a7861bfe": ["Authentifiziert als ", ["account"], " · ", ["detail"]],
   "c0012a8eed24d513": ["Authentifiziert als ", ["account"]],

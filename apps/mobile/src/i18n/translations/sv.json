@@ -3227,6 +3227,8 @@
   "280f5129804c69ed": [["label"], " (valfritt)"],
   "5b9acf8a434c232e": "Sparad säkert och hålls privat",
   "383ec0d25615ca90": ["Använd en 1Password-referens som ", ["example"], "."],
+  "d0805730b7eb84bb": "Gör den här sidochatten till en fullständig tråd",
+  "136e82fa5c478195": "Kunde inte koppla loss sidochatten.",
   "6e0ac92f285866e9": ["Inte tillgängligt på den här servern: ", ["hint"]],
   "a033a865a7861bfe": ["Autentiserad som ", ["account"], " · ", ["detail"]],
   "c0012a8eed24d513": ["Autentiserad som ", ["account"]],
