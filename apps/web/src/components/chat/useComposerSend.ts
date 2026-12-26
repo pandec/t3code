@@ -2,6 +2,7 @@ import * as Equal from "effect/Equal";
 import { type M, useMessages, msg } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
+import { takeDetachCommand } from "@t3tools/client-runtime/side-thread";
 import {
   isClearComposerCommand,
   isForkComposerCommand,
@@ -308,6 +309,7 @@ interface ComposerSendInput {
   /** `/clear` can arm a fresh session on this thread. */
   readonly freshSessionAvailable: boolean;
   readonly onForkLatest: ForkLatest | undefined;
+  readonly onDetachSideChat: (() => void) | undefined;
   readonly resumeCompactionTokens: number | null;
   readonly usageLimitsKey: string | null;
   readonly usageLimitsOffered: boolean;
@@ -409,6 +411,7 @@ export function useComposerSend(input: ComposerSendInput) {
     keepFullHistory,
     freshSessionAvailable,
     onForkLatest,
+    onDetachSideChat,
     resumeCompactionTokens,
     usageLimitsKey,
     usageLimitsOffered,
@@ -520,6 +523,26 @@ export function useComposerSend(input: ComposerSendInput) {
     // decline approvals for a draft that changed meanwhile.
     let promptAtSend = detachedOverride ? detachedOverride.prompt : promptRef.current;
     const isCurrentRouteThread = () => currentRouteThreadKeyRef.current === routeThreadKey;
+    // Only the command leaves the draft. The rest stays, since the thread keeps its id.
+    // While a message is on its way, the busy check below answers instead.
+    const draftAfterDetach =
+      onDetachSideChat === undefined ||
+      detachedOverride ||
+      directAnnotation ||
+      sendInFlightRef.current ||
+      (isSendBusy && !sendQueuesBehindSetup)
+        ? null
+        : takeDetachCommand(promptAtSend);
+    if (onDetachSideChat !== undefined && draftAfterDetach !== null) {
+      setComposerDraftPrompt(composerDraftTarget, draftAfterDetach);
+      promptRef.current = draftAfterDetach;
+      composerRef.current?.resetCursorState({
+        prompt: draftAfterDetach,
+        cursor: draftAfterDetach.length,
+      });
+      onDetachSideChat();
+      return;
+    }
     const fork =
       !queuedRunEdit.isEditing &&
       !activePendingUserInput &&

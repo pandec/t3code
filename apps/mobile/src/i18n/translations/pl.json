@@ -3268,6 +3268,8 @@
   "280f5129804c69ed": [["label"], " (opcjonalnie)"],
   "5b9acf8a434c232e": "Zapisane bezpiecznie i prywatne",
   "383ec0d25615ca90": ["Użyj odnośnika 1Password, np. ", ["example"], "."],
+  "d0805730b7eb84bb": "Zamień ten czat boczny w pełny wątek",
+  "136e82fa5c478195": "Nie udało się odłączyć czatu bocznego.",
   "6e0ac92f285866e9": ["Niedostępne na tym serwerze: ", ["hint"]],
   "a033a865a7861bfe": ["Uwierzytelniono jako ", ["account"], " · ", ["detail"]],
   "c0012a8eed24d513": ["Uwierzytelniono jako ", ["account"]],

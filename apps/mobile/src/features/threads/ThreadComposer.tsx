@@ -26,6 +26,7 @@ import {
   hasProviderUsageLimits,
   isUsageLimitsCommand,
 } from "@t3tools/shared/usageLimits";
+import { takeDetachCommand } from "@t3tools/client-runtime/side-thread";
 import { isForkComposerCommand } from "@t3tools/shared/composerTrigger";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
 import { StackActions, useFocusEffect, useNavigation } from "@react-navigation/native";
@@ -212,6 +213,7 @@ export interface ThreadComposerProps {
   /** Arms a fresh session for the next message; absent where `/clear` is unavailable. */
   readonly onFreshSession?: () => void;
   readonly onForkLatest?: ForkLatest | undefined;
+  readonly onDetachSideChat?: (() => void) | undefined;
   readonly offersSideChat?: boolean;
   readonly serverConfig: T3ServerConfig | null;
   readonly queueCount: number;
@@ -487,6 +489,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     codexFeedback: selectedProviderStatus?.driver === "codex",
     fork: handlesFork && draftContext === undefined,
     freshSession: props.onFreshSession !== undefined && draftContext === undefined,
+    detach: props.onDetachSideChat !== undefined,
   });
   const sendPresentation = resolveComposerSendPresentation(
     {
@@ -586,6 +589,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     modelProviders: props.serverConfig?.providers,
     ...(props.onFreshSession === undefined ? {} : { onFreshSession: props.onFreshSession }),
     onForkLatest: props.onForkLatest,
+    onDetachSideChat: props.onDetachSideChat,
     offersSideChat: props.offersSideChat === true,
     ...(canAddSecret ? { onAddSecret: openAddSecret } : {}),
   });
@@ -879,6 +883,14 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       return;
     }
     const draftAtSend = getComposerDraftSnapshot(composerDraftKey);
+    // Only the command leaves the draft. The rest stays, since the thread keeps its id.
+    const draftAfterDetach = props.onDetachSideChat ? takeDetachCommand(draftAtSend.text) : null;
+    if (props.onDetachSideChat && draftAfterDetach !== null) {
+      inFlightThreadIdsRef.current.delete(threadKey);
+      onChangeDraftMessage(draftAfterDetach);
+      props.onDetachSideChat();
+      return;
+    }
     if (
       handlesFork &&
       draftAtSend.attachments.length === 0 &&

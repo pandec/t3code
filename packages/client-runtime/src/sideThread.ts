@@ -1,5 +1,11 @@
 import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
+import type { ExecutionEnvironmentCapabilities } from "@t3tools/contracts/environment";
 import type { SideThreadOpenTarget } from "@t3tools/contracts/settings";
+import { collectComposerContextReferences } from "@t3tools/shared/composerContextReferences";
+import { msg } from "gt-i18n";
+
+export const DETACH_COMMAND_DESCRIPTION = msg("Turn this side chat into a full thread");
+export const DETACH_FAILED = msg("Could not detach the side chat.");
 
 /**
  * A thread that opens beside the one you are in. `linked` lives on a linked environment this client
@@ -24,6 +30,35 @@ export function sideThreadKindOf(
   }
   if (thread.lineage.relationshipToParent !== "subagent") return null;
   return thread.creationSource === "provider" ? "provider-subagent" : "subagent";
+}
+
+/** Fork: whether `/detach` can turn `thread` into a full thread. */
+export const canDetachSideChat = (
+  thread:
+    | (Pick<OrchestrationV2AppThread, "lineage"> & { readonly archivedAt: unknown })
+    | null
+    | undefined,
+  capabilities: Pick<ExecutionEnvironmentCapabilities, "sideChatDetach"> | undefined,
+): boolean =>
+  thread?.lineage.sideChat === true &&
+  thread.archivedAt === null &&
+  capabilities?.sideChatDetach === true;
+
+/**
+ * Fork: what stays in the draft when `text` is `/detach`, or null when it is another message.
+ * Context chips are links in the text, so they stay beside the command they stood next to.
+ */
+export function takeDetachCommand(text: string): string | null {
+  let command = "";
+  let kept = "";
+  let cursor = 0;
+  for (const { start, end, source } of collectComposerContextReferences(text)) {
+    command += text.slice(cursor, start);
+    kept += `${source} `;
+    cursor = end;
+  }
+  command += text.slice(cursor);
+  return command.trim().toLowerCase() === "/detach" ? kept : null;
 }
 
 export type SideThreadComposer =

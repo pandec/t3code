@@ -25,5 +25,6 @@
 ## Forks and side chats
 
 - With `threadGroupsEnabled` on, `thread.create` drops `customGroupId` (explicit and project default) and `ThreadGroupsMcpService` refuses every call; with it off, upstream drops `group`. Keep both gates when upstream edits thread creation. Forks still inherit the source's stored custom group in either mode.
+- `/detach` (`thread.side-chat.detach`) turns a side chat into a listed thread in place: `lineage.detachedSideChat` replaces `lineage.sideChat`, and `forkedFrom` stays because provider switches read the parent's history from it. When upstream adds a "side chats show only their own rows" check, use `startedAsSideChat`, or add `detachedSideChat` beside `sideChat` in SQL; checks for hidden or cascading side chats stay on `sideChat`. The agent's note is a handoff with `sideChatDetached`, delivered in `ProviderTurnStartService` and never shown.
 - Forks keep `formatForkedThreadTitle` through their first message, beside upstream's `titleRenamed`; side chats get generated titles.
 - Upstream's side-chat archive cascade and lock wrapper live in the fork's `cascadeSideChatLifecycle`/`withSideChatLocks`: port upstream edits of that loop there. `dispatchCascade` runs on top of `dispatchWith` and `withArchiveRemovalClaim`, or an unarchive races worktree removal.

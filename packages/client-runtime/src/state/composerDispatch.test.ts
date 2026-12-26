@@ -1,5 +1,6 @@
 import { expect, it } from "vite-plus/test";
 
+import { takeDetachCommand } from "../sideThread.ts";
 import { compactionBlocksSteering, composerRunsDraftLocally } from "./composerDispatch.ts";
 
 it("blocks steering for explicit compaction, and for automatic compaction unless the provider takes steers then", () => {
@@ -56,6 +57,7 @@ it("treats only the commands the composer runs itself as local", () => {
     codexFeedback: false,
     freshSession: false,
     fork: false,
+    detach: false,
   };
   const all = {
     ...none,
@@ -64,12 +66,25 @@ it("treats only the commands the composer runs itself as local", () => {
     codexFeedback: true,
     freshSession: true,
     fork: true,
+    detach: true,
   };
-  for (const text of ["/btw why?", "/usage-limits", "/feedback slow", "/clear", "/fork"]) {
+  for (const text of [
+    "/btw why?",
+    "/usage-limits",
+    "/feedback slow",
+    "/clear",
+    "/fork",
+    "/detach",
+  ]) {
     expect(composerRunsDraftLocally({ ...all, text })).toBe(true);
     expect(composerRunsDraftLocally({ ...none, text })).toBe(false);
   }
   expect(composerRunsDraftLocally({ ...all, text: "fix the bug" })).toBe(false);
   expect(composerRunsDraftLocally({ ...all, holdsOnlyText: false, text: "/clear" })).toBe(false);
   expect(composerRunsDraftLocally({ ...all, holdsOnlyText: false, text: "/side why?" })).toBe(true);
+  expect(composerRunsDraftLocally({ ...all, holdsOnlyText: false, text: "/detach" })).toBe(true);
+  const chip = "[build.log](t3-context://v1/file/ctx_1)";
+  expect(composerRunsDraftLocally({ ...all, text: `${chip} /detach` })).toBe(true);
+  expect(takeDetachCommand(`${chip} /detach`)).toBe(`${chip} `);
+  expect(takeDetachCommand(`${chip} /detach now`)).toBe(null);
 });

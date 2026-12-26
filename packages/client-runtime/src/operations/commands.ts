@@ -1365,6 +1365,19 @@ export const forkSideChat = Effect.fn("EnvironmentCommands.forkSideChat")(functi
   );
 });
 
+/** Fork: repeating a detach changes nothing, so one lost to the socket is resent. */
+export const detachSideChat = Effect.fn("EnvironmentCommands.detachSideChat")(function* (
+  input: ThreadCommandInput,
+) {
+  return yield* resendAfterSocketLoss(
+    dispatch({
+      type: "thread.side-chat.detach",
+      commandId: yield* allocateCommandId(input),
+      threadId: input.threadId,
+    }),
+  );
+});
+
 export const mergeThreadBack = Effect.fn("EnvironmentCommands.mergeThreadBack")(function* (
   input: MergeThreadBackInput,
 ) {

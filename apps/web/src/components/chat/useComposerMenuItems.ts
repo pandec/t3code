@@ -52,6 +52,7 @@ import type { ComposerCommandItem } from "./ComposerCommandMenu";
 import { matchComposerModelItems } from "./composerModelMentions";
 import type { ModelEsque } from "./providerIconUtils";
 import type { ProviderInstanceEntry } from "../../providerInstances";
+import { DETACH_COMMAND_DESCRIPTION } from "@t3tools/client-runtime/side-thread";
 import {
   searchSlashCommandItems,
   slashCommandItemsForPromptPosition,
@@ -84,6 +85,7 @@ export function useComposerMenuItems({
   sideChatDisabledReason,
   freshSessionAvailable,
   forkAvailable,
+  detachAvailable,
   secretAvailable,
   compactSlashCommandAvailable,
   savedPromptsAvailable,
@@ -108,6 +110,7 @@ export function useComposerMenuItems({
   readonly sideChatDisabledReason: string | null;
   readonly freshSessionAvailable: boolean;
   readonly forkAvailable: boolean;
+  readonly detachAvailable: boolean;
   readonly secretAvailable: boolean;
   readonly compactSlashCommandAvailable: boolean;
   /** Fork: /prompt shows only when there is a saved prompt to insert. */
@@ -343,6 +346,17 @@ export function useComposerMenuItems({
               },
             ] as const)
           : []),
+        ...(detachAvailable
+          ? ([
+              {
+                id: "slash:detach",
+                type: "slash-command",
+                command: "detach",
+                label: "/detach",
+                description: messages(DETACH_COMMAND_DESCRIPTION),
+              },
+            ] as const)
+          : []),
         ...(freshSessionAvailable
           ? ([
               {
@@ -389,6 +403,7 @@ export function useComposerMenuItems({
         (item) =>
           (item.command.name !== "compact" || compactSlashCommandAvailable) &&
           item.command.name !== "fork" &&
+          (item.command.name !== "detach" || !detachAvailable) &&
           (item.command.name !== "clear" || !freshSessionAvailable),
       );
       const slashCommandItems = slashCommandItemsForPromptPosition(

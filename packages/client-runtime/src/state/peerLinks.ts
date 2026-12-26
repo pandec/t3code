@@ -3,6 +3,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
   isMovedThreadId,
   linkOriginIsFenced,
+  startedAsSideChat,
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
 import type { PeerLinkSummary, PeerLinkThreadInput } from "@t3tools/contracts/peerLink";
@@ -330,7 +331,7 @@ export const threadCanMoveNow = (
  */
 export const threadHandoffInheritsForkHistory = (
   thread: Pick<OrchestrationV2ThreadShell, "forkedFrom" | "lineage">,
-): boolean => thread.forkedFrom?.type === "run" && thread.lineage.sideChat !== true;
+): boolean => thread.forkedFrom?.type === "run" && !startedAsSideChat(thread.lineage);
 
 /**
  * The machine a move starts on before the user picks: `preferred` while it can take the thread,

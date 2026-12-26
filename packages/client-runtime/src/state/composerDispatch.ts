@@ -1,3 +1,4 @@
+import { takeDetachCommand } from "../sideThread.ts";
 import {
   isClearComposerCommand,
   isForkComposerCommand,
@@ -76,8 +77,11 @@ export function composerRunsDraftLocally(input: {
   readonly codexFeedback: boolean;
   readonly freshSession: boolean;
   readonly fork: boolean;
+  readonly detach: boolean;
 }): boolean {
   if (input.sideChat && parseSideChatCommand(input.text) !== null) return true;
+  // The rest of the draft stays with the thread, so attachments do not block a detach.
+  if (input.detach && takeDetachCommand(input.text) !== null) return true;
   if (!input.holdsOnlyText) return false;
   const commandText = input.commandText ?? input.text;
   return (

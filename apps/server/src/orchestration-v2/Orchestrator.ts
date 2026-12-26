@@ -57,6 +57,7 @@ import {
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
   isListedThreadLineage,
+  startedAsSideChat,
   sameThreadGroup,
   ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES,
   ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
@@ -196,6 +197,8 @@ import { CommandReceiptStoreV2, type CommandReceiptV2 } from "./CommandReceiptSt
 import { idleCompactionWindow } from "./IdleCompaction.ts";
 import {
   ContextHandoffServiceV2,
+  isSideChatContextHandoff,
+  makeSideChatDetachedHandoff,
   readForkHistoryItems,
   readInheritedHandoffItems,
   readSideChatDigest,
@@ -897,7 +900,7 @@ export function forkWorkBlockingMove(
 /** Fork: as ProjectionStore's `inheritedRunFork`; side chats show only their own rows. */
 export const inheritsForkHistory = (
   thread: Pick<OrchestrationV2AppThread, "forkedFrom" | "lineage">,
-) => thread.forkedFrom?.type === "run" && thread.lineage.sideChat !== true;
+) => thread.forkedFrom?.type === "run" && !startedAsSideChat(thread.lineage);
 
 /** Fork: a same-machine workspace move takes the linked move's guards. */
 export function forkWorkspaceMoveRefusal(
@@ -1020,6 +1023,8 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "feedback_request.record":
     case "handoff_request.record":
       return command.threadId;
+    case "thread.side-chat.detach":
+      return command.threadId;
     case "thread.fork":
     case "thread.merge_back":
       return command.targetThreadId;
@@ -1055,7 +1060,7 @@ function pendingThreadTitleGenerationEffect(
 
 // Forks continue the source conversation. Only a side chat starts a new one.
 const keepsForkTitle = (thread: OrchestrationV2AppThread) =>
-  thread.lineage.relationshipToParent === "fork" && thread.lineage.sideChat !== true;
+  thread.lineage.relationshipToParent === "fork" && !startedAsSideChat(thread.lineage);
 
 // Clients seed a new thread with its first message, and empty threads start as "New thread" or
 // an agent's placeholder. Any other title on a thread without messages was chosen on purpose.
@@ -1068,7 +1073,7 @@ function hasTitleSetBeforeFirstMessage(
   const title = thread.title.trim();
   return (
     thread.forkedFrom === null &&
-    thread.lineage.sideChat !== true &&
+    !startedAsSideChat(thread.lineage) &&
     title.length > 0 &&
     title !== "New thread" &&
     !isPlaceholderThreadTitle(title) &&
@@ -7942,6 +7947,165 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     });
   });
 
+  /** The group a fork shares with `source`, and `madeGroup` when that is a new one for both. */
+  const resolveForkGroup = Effect.fnUntraced(function* (source: OrchestrationV2AppThread) {
+    if (
+      !canShareGroup(source) ||
+      !(yield* serverSettings.getSettings.pipe(Effect.orDie)).threadGroupsEnabled
+    ) {
+      return { group: undefined, madeGroup: undefined };
+    }
+    const madeGroup = source.group == null ? newGroupFor(source) : undefined;
+    return { group: source.group ?? madeGroup, madeGroup };
+  });
+
+  /** The caller holds `source`'s lock. */
+  const emitForkGroups = Effect.fnUntraced(function* (
+    command: Extract<
+      OrchestrationV2Command,
+      { readonly type: "thread.fork" | "thread.side-chat.detach" }
+    >,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    source: OrchestrationV2AppThread,
+    targetThreadId: ThreadId,
+    madeGroup: ThreadGroup | undefined,
+    now: DateTime.Utc,
+  ) {
+    const emitEvent = emit(events, command);
+    if (madeGroup !== undefined) {
+      yield* emitEvent({
+        type: "thread.tags-updated",
+        threadId: source.id,
+        providerInstanceId: source.providerInstanceId,
+        occurredAt: now,
+        payload: { ...source, group: madeGroup },
+      });
+    }
+    // Fork: a fork joins its source's custom group, but not its pin or order.
+    const sourceCustomGroupId = yield* projectionStore
+      .getThreadCustomGroupId(source.id)
+      .pipe(mapDispatchError(command));
+    const targetCustomGroupId = yield* projectionStore
+      .getThreadCustomGroupId(targetThreadId)
+      .pipe(mapDispatchError(command));
+    // A side chat copied the group when it opened, and its parent can have left that one since.
+    if (sourceCustomGroupId !== targetCustomGroupId) {
+      yield* emitEvent({
+        type: "thread.custom-group-set",
+        threadId: targetThreadId,
+        occurredAt: now,
+        payload: { customGroupId: sourceCustomGroupId },
+      });
+    }
+  });
+
+  /**
+   * Fork: turns a side chat into a listed thread in place. `forkedFrom` stays, because a later
+   * provider switch hands over the parent history it points to. The caller holds the parent's lock,
+   * then the side chat's, so a parent archive or deletion either takes the side chat or misses it.
+   */
+  const dispatchSideChatDetach = Effect.fn("orchestrationV2.dispatch.sideChatDetach")(function* (
+    command: Extract<OrchestrationV2Command, { readonly type: "thread.side-chat.detach" }>,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+  ) {
+    const reject = (cause: string) =>
+      new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: `Thread ${command.threadId} ${cause}`,
+      });
+    const { thread, contextHandoffs, runs } = yield* projectionStore
+      .getThreadRecords(command.threadId, ["contextHandoffs", "runs"], {
+        latestStartedRunOnly: true,
+      })
+      .pipe(mapDispatchError(command));
+    if (thread.deletedAt !== null) return yield* reject("is deleted.");
+    if (thread.lineage.detachedSideChat === true) return;
+    const { parentThreadId } = thread.lineage;
+    if (thread.lineage.sideChat !== true || parentThreadId === null) {
+      return yield* reject("is not a side chat.");
+    }
+    if (thread.archivedAt !== null) return yield* reject("is archived.");
+    yield* refuseMovedThread(command, thread.handoff);
+
+    const now = yield* DateTime.now;
+    const emitEvent = emit(events, command);
+    const parent = yield* findThread(parentThreadId);
+    const source = parent?.deletedAt === null ? parent : null;
+    const { group, madeGroup } =
+      source === null
+        ? { group: undefined, madeGroup: undefined }
+        : yield* resolveForkGroup(source);
+    const { sideChat: _sideChat, ...lineage } = thread.lineage;
+    yield* emitEvent({
+      type: "thread.metadata-updated",
+      threadId: thread.id,
+      providerInstanceId: thread.providerInstanceId,
+      occurredAt: now,
+      payload: {
+        ...thread,
+        ...(group === undefined ? {} : { group }),
+        lineage: {
+          ...lineage,
+          sideChatContextThreadId: parentThreadId,
+          detachedSideChat: true,
+        },
+        // Nobody settles or reads a side chat in a list. It enters one as read and just reopened,
+        // so its age cannot settle it before the user sends the next message.
+        lastVisitedAt: now,
+        settledOverride: "active",
+        settledAt: null,
+        unsettledAt: now,
+        updatedAt: now,
+      },
+    });
+    if (source !== null) {
+      yield* emitForkGroups(command, events, source, thread.id, madeGroup, now);
+    }
+
+    // Without one the side chat had no turn yet, and its first turn prepares the note itself.
+    const current = contextHandoffs.findLast(isSideChatContextHandoff);
+    if (current === undefined) return;
+    const providerInstanceId = thread.providerInstanceId;
+    const id = yield* mapDispatchError(command)(
+      idAllocator.allocate.contextHandoff({
+        threadId: thread.id,
+        fromProviderInstanceId: providerInstanceId,
+        toProviderInstanceId: providerInstanceId,
+      }),
+    );
+    const { history: _history, ...record } = current;
+    for (const payload of [
+      ...(current.status === "ready"
+        ? [
+            {
+              ...record,
+              status: "superseded" as const,
+              summaryText: "",
+              bodyOmitted: true as const,
+              updatedAt: now,
+            },
+          ]
+        : []),
+      makeSideChatDetachedHandoff({
+        id,
+        current,
+        afterRunId: latestStartedRun(runs)?.id ?? current.targetRunId,
+        parentThreadId,
+        createdAt: now,
+      }),
+    ]) {
+      yield* emitEvent({
+        type: "context-handoff.updated",
+        threadId: thread.id,
+        runId: payload.targetRunId,
+        providerInstanceId,
+        occurredAt: now,
+        payload,
+      });
+    }
+  });
+
   const dispatchThreadFork = Effect.fn("orchestrationV2.dispatch.threadFork")(function* (
     command: Extract<OrchestrationV2Command, { readonly type: "thread.fork" }>,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
@@ -8055,15 +8219,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     // A fork the user sees as its own thread stays with its source's group, and an ungrouped
     // source joins a new one with it. A side chat does not, nor does a fork of a thread that is
     // deleted or listed under another, whose group may be stale. The source's lock is held here.
-    const groupsFork =
-      command.sideChat !== true &&
-      !sourceDeleted &&
-      canShareGroup(sourceProjection.thread) &&
-      (yield* serverSettings.getSettings.pipe(Effect.orDie)).threadGroupsEnabled;
-    const sourceGroup = sourceProjection.thread.group ?? undefined;
-    const madeGroup =
-      groupsFork && sourceGroup === undefined ? newGroupFor(sourceProjection.thread) : undefined;
-    const group = groupsFork ? (sourceGroup ?? madeGroup) : undefined;
+    const { group, madeGroup } =
+      command.sideChat === true || sourceDeleted
+        ? { group: undefined, madeGroup: undefined }
+        : yield* resolveForkGroup(sourceProjection.thread);
     const { targetThread, transfer } = yield* threadForkService
       .plan({
         sourceProjection,
@@ -8095,27 +8254,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       occurredAt: now,
       payload: targetThread,
     });
-    if (madeGroup !== undefined) {
-      yield* emitEvent({
-        type: "thread.tags-updated",
-        threadId: sourceProjection.thread.id,
-        providerInstanceId: sourceProjection.thread.providerInstanceId,
-        occurredAt: now,
-        payload: { ...sourceProjection.thread, group: madeGroup },
-      });
-    }
-    // Fork: a fork joins its source's custom group, but not its pin or order.
-    const sourceCustomGroupId = yield* projectionStore
-      .getThreadCustomGroupId(command.sourceThreadId)
-      .pipe(mapDispatchError(command));
-    if (sourceCustomGroupId !== null) {
-      yield* emitEvent({
-        type: "thread.custom-group-set",
-        threadId: command.targetThreadId,
-        occurredAt: now,
-        payload: { customGroupId: sourceCustomGroupId },
-      });
-    }
+    yield* emitForkGroups(
+      command,
+      events,
+      sourceProjection.thread,
+      command.targetThreadId,
+      madeGroup,
+      now,
+    );
     yield* emitEvent({
       type: "context-transfer.created",
       threadId: command.targetThreadId,
@@ -11461,7 +11607,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ?.providerTurnId ??
           undefined);
     const sideChatFork =
-      pendingForkTransfer !== undefined && projection.thread.lineage.sideChat === true;
+      pendingForkTransfer !== undefined && startedAsSideChat(projection.thread.lineage);
+    const detachedSideChat = projection.thread.lineage.detachedSideChat === true;
     // Opened during the parent's first turn: the digest is the whole context.
     const sideChatWithoutSource =
       sideChatFork && pendingForkTransfer.sourcePoint.runId === undefined;
@@ -11710,6 +11857,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 new OrchestratorProjectionError({ threadId: sourceProjection.thread.id, cause }),
             ),
           );
+    const waitingDetachNoteId =
+      !sideChatFork || !detachedSideChat
+        ? undefined
+        : (yield* projectionStore
+            .getThreadRecords(command.threadId, ["contextHandoffs"])
+            .pipe(mapDispatchError(command))).contextHandoffs.find(
+            (handoff) => handoff.sideChatDetached === true && handoff.delivery === undefined,
+          )?.id;
     // The framing note goes in even when the parent has no activity after the fork point.
     const sideChatContextHandoff =
       !sideChatFork || pendingForkTransfer === undefined || sourceProjection === null
@@ -11732,9 +11887,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 ...sideChatInheritedItems.flatMap((item) => ("unread" in item ? [] : [item])),
                 ...sideChatDigest.map(({ line }) => line),
               ],
+              detached: detachedSideChat,
               createdAt: now,
             })
-            .pipe(mapDispatchError(command));
+            .pipe(
+              mapDispatchError(command),
+              // A first turn that failed before its fork leaves a note waiting: keep a single one.
+              Effect.map((handoff) => ({ ...handoff, id: waitingDetachNoteId ?? handoff.id })),
+            );
     const requiresFullProviderSwitchContext =
       isProviderSwitch && pendingMergeBackTransfer !== undefined;
     const targetLastCompletedRun =
@@ -20701,6 +20861,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         });
         // Checked under the thread lock: a message sent since the client looked keeps the thread.
         if (command.onlyIfUnused === true) {
+          // Fork: a client that has not seen the detach yet closes the side chat it remembers.
+          const thread = yield* findThread(command.threadId);
+          if (thread?.lineage.detachedSideChat === true) return { events: [], effects: [] };
           const [runs, messages] = yield* Effect.all([
             projectionStore.getRunCount(command.threadId),
             projectionStore.getMessageCount(command.threadId),
@@ -21219,6 +21382,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "thread.fork":
         yield* dispatchThreadFork(command, events);
         break;
+      case "thread.side-chat.detach":
+        yield* dispatchSideChatDetach(command, events);
+        break;
       case "thread.merge_back":
         yield* dispatchThreadMergeBack(command, events);
         break;
@@ -21474,6 +21640,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           command.type === "queued-run.reorder" ||
           // A group the thread already has changes nothing; a launch claims its command id this way.
           command.type === "thread.group.set" ||
+          // Fork: a detached side chat stays detached.
+          command.type === "thread.side-chat.detach" ||
           (command.type === "thread.delete" && command.onlyIfUnused === true),
         (_planned) =>
           new OrchestratorDispatchError({
@@ -22002,6 +22170,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const locked = threadDispatch.withLock(command.sourceThreadId, dispatch);
       // A deleted source keeps its files only for its live forks, so none may be deleted meanwhile.
       return yield* command.sideChat === true ? locked : threadDispatch.withDeletionLock(locked);
+    }
+    // Fork: under the parent's lock no archive or deletion can count this thread as its side chat.
+    if (command.type === "thread.side-chat.detach") {
+      const parentThreadId = (yield* findThread(command.threadId))?.lineage.parentThreadId ?? null;
+      return yield* parentThreadId === null
+        ? dispatch
+        : threadDispatch.withLock(parentThreadId, dispatch);
     }
     // Fork: an archive request can archive the thread, so it cascades like a direct archive.
     if (

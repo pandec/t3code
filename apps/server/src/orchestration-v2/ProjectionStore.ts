@@ -57,6 +57,7 @@ import {
   type OrchestrationV2PlanArtifact,
   type OrchestrationV2PendingBackgroundTask,
   type OrchestrationV2PendingRuntimeRequestSummary,
+  startedAsSideChat,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2ContextHandoff,
   type OrchestrationV2ContextTransfer,
@@ -2499,7 +2500,7 @@ function visibleTurnItemsThroughRun(input: {
 
 // Side chats show only their own rows; the fork transfer carries the parent's context to the model.
 function inheritedRunFork(thread: Pick<OrchestrationV2AppThread, "forkedFrom" | "lineage">) {
-  return thread.forkedFrom?.type === "run" && thread.lineage.sideChat !== true
+  return thread.forkedFrom?.type === "run" && !startedAsSideChat(thread.lineage)
     ? thread.forkedFrom
     : null;
 }
@@ -10569,6 +10570,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             AND json_extract(fork.payload_json, '$.forkedFrom.type') = 'run'
             AND json_extract(fork.payload_json, '$.forkedFrom.threadId') = ${threadId}
             AND json_extract(fork.payload_json, '$.lineage.sideChat') IS NOT 1
+            AND json_extract(fork.payload_json, '$.lineage.detachedSideChat') IS NOT 1
           UNION
           SELECT child.thread_id, child.deleted_at, showing.through
           FROM showing
@@ -10579,6 +10581,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           WHERE json_extract(child.payload_json, '$.forkedFrom.type') = 'run'
             AND json_extract(child.payload_json, '$.forkedFrom.threadId') = showing.thread_id
             AND json_extract(child.payload_json, '$.lineage.sideChat') IS NOT 1
+            AND json_extract(child.payload_json, '$.lineage.detachedSideChat') IS NOT 1
         )
         SELECT
           MAX(through) AS with_fork,
@@ -10694,6 +10697,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             WHERE thread.thread_id = ${threadId}
               AND json_extract(thread.payload_json, '$.forkedFrom.type') = 'run'
               AND json_extract(thread.payload_json, '$.lineage.sideChat') IS NOT 1
+              AND json_extract(thread.payload_json, '$.lineage.detachedSideChat') IS NOT 1
             UNION
             SELECT json_extract(thread.payload_json, '$.forkedFrom.threadId')
             FROM orchestration_v2_projection_threads AS thread
@@ -10701,6 +10705,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             WHERE thread.deleted_at IS NOT NULL
               AND json_extract(thread.payload_json, '$.forkedFrom.type') = 'run'
               AND json_extract(thread.payload_json, '$.lineage.sideChat') IS NOT 1
+              AND json_extract(thread.payload_json, '$.lineage.detachedSideChat') IS NOT 1
           )
           SELECT thread.thread_id
           FROM source
@@ -11512,7 +11517,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           SELECT 1 FROM orchestration_v2_projection_threads
           WHERE thread_id = ${threadId}
             AND NOT (json_extract(payload_json, '$.forkedFrom.type') IS 'run'
-              AND json_extract(payload_json, '$.lineage.sideChat') IS NOT 1)`;
+              AND json_extract(payload_json, '$.lineage.sideChat') IS NOT 1
+              AND json_extract(payload_json, '$.lineage.detachedSideChat') IS NOT 1)`;
         if (ownRowsOnly.length === 0) return null;
       }
       const records = yield* getThreadRecords(threadId, []);
@@ -13409,7 +13415,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
     };
 
     const inheritsShellHistory = sql`json_extract(t.payload_json, '$.forkedFrom.type') IS 'run'
-      AND ${indexedField("$.lineage.sideChat")} IS NOT 1`;
+      AND ${indexedField("$.lineage.sideChat")} IS NOT 1
+      AND json_extract(t.payload_json, '$.lineage.detachedSideChat') IS NOT 1`;
 
     // Cover every activity_run_status and include queued to match the recovery index.
     const liveRunThreadIds = sql`

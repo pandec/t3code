@@ -9,9 +9,10 @@ import {
 } from "@t3tools/contracts/baseSchemas";
 import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import { TextGenerationError } from "@t3tools/contracts/git";
-import type {
-  OrchestrationV2AppThread,
-  OrchestrationV2ConversationMessage,
+import {
+  startedAsSideChat,
+  type OrchestrationV2AppThread,
+  type OrchestrationV2ConversationMessage,
 } from "@t3tools/contracts/orchestrationV2";
 import type { ServerSettingsError } from "@t3tools/contracts/settings";
 import * as Cause from "effect/Cause";
@@ -136,7 +137,7 @@ const make = Effect.gen(function* () {
     let current = thread;
     while (
       current.forkedFrom?.type === "run" &&
-      current.lineage.sideChat !== true &&
+      !startedAsSideChat(current.lineage) &&
       !seen.has(current.forkedFrom.threadId)
     ) {
       const { threadId, runId } = current.forkedFrom;

@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { FORK_UNAVAILABLE } from "@t3tools/client-runtime/state/composer-dispatch";
+import { canDetachSideChat, DETACH_FAILED } from "@t3tools/client-runtime/side-thread";
 import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/models";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
@@ -112,6 +113,17 @@ export function useComposerLocalCommands(
     else if (consumeCommand()) await fork(target);
   };
   const config = picks.config;
+  const detachSideChat = async () => {
+    const result = await runAtomCommand(appAtomRegistry, threadEnvironment.detachSideChat, {
+      environmentId: threadRef.environmentId,
+      input: { threadId: threadRef.threadId },
+    });
+    if (result._tag === "Success" || isAtomCommandInterrupted(result)) return;
+    void showAlert(
+      m(DETACH_FAILED),
+      errorDisplayMessage(squashAtomCommandFailure(result), m) ?? "",
+    );
+  };
   const provider =
     config?.providers.find((candidate) => candidate.instanceId === picks.selection?.instanceId) ??
     null;
@@ -136,6 +148,10 @@ export function useComposerLocalCommands(
     sideChatUnavailableReason,
     handlesFork,
     forkLatest: forkTarget && !busy ? forkLatest : undefined,
+    detachSideChat:
+      handlesFork && canDetachSideChat(shell, config?.environment.capabilities)
+        ? detachSideChat
+        : undefined,
     offersFreshSession:
       hasThread &&
       !editingQueuedMessage &&

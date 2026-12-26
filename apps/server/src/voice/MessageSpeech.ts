@@ -161,6 +161,7 @@ export const make = Effect.gen(function* () {
         INNER JOIN lineage ON thread.thread_id = lineage.thread_id
         WHERE json_extract(thread.payload_json, '$.forkedFrom.type') = 'run'
           AND json_extract(thread.payload_json, '$.lineage.sideChat') IS NOT 1
+          AND json_extract(thread.payload_json, '$.lineage.detachedSideChat') IS NOT 1
           AND lineage.depth < ${MAX_FORK_LINEAGE_DEPTH}
       )
       SELECT

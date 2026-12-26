@@ -4,6 +4,7 @@ import {
 } from "@t3tools/client-runtime/composer-editor/trigger-continuation";
 import { MACHINE_SYMBOLS } from "@t3tools/client-runtime/machine-symbols";
 import { useAtomValue } from "@effect/atom-react";
+import { DETACH_COMMAND_DESCRIPTION } from "@t3tools/client-runtime/side-thread";
 import { appThreadOpens } from "@t3tools/client-runtime/state/thread-search";
 import {
   type ComposerEnvironmentCandidate,
@@ -129,7 +130,7 @@ type CommandItem =
       readonly id: string;
       /** T3's own commands, which the composer runs rather than sends. */
       readonly type: "command";
-      readonly command: "side" | "btw" | "clear" | "fork" | "usage" | "secret";
+      readonly command: "side" | "btw" | "clear" | "fork" | "detach" | "usage" | "secret";
       readonly label: string;
       readonly description: string;
     }
@@ -307,7 +308,7 @@ function slashItems(input: {
   const skills = input.provider ? resolveProviderSkillsForCwd(input.provider, input.cwd) : [];
   const visibleSkills = getProviderSkillsForSlashMenu(skills, true);
   const local = (
-    command: "side" | "btw" | "clear" | "fork" | "usage" | "secret",
+    command: "side" | "btw" | "clear" | "fork" | "detach" | "usage" | "secret",
     description: string,
   ) => {
     if (command.includes(query)) {
@@ -330,6 +331,9 @@ function slashItems(input: {
   if (input.atPromptStart && input.local.forkLatest) {
     local("fork", resolve(msg("Fork from the last response")));
   }
+  if (input.atPromptStart && input.local.detachSideChat) {
+    local("detach", resolve(DETACH_COMMAND_DESCRIPTION));
+  }
   if (input.atPromptStart && input.local.offersFreshSession) {
     local("clear", resolve(msg("Start a fresh session")));
   }
@@ -342,6 +346,7 @@ function slashItems(input: {
     for (const command of commands) {
       if (!foldSearchText(command.name).includes(query)) continue;
       if (command.name.toLowerCase() === "fork") continue;
+      if (command.name === "detach" && input.local.detachSideChat) continue;
       if (command.name === "clear" && input.local.offersFreshSession) continue;
       // Opens the Usage tab; sent as text, the provider would not know it.
       if (command.name === USAGE_LIMITS_COMMAND.name) {
@@ -992,6 +997,10 @@ function MenuPopover(props: {
           composerDraftContext(draftKey, readComposerDraft(draftKey).text).length === 0 &&
           props.onEdit(trigger, "", draftKey),
       );
+      return;
+    }
+    if (item.type === "command" && item.command === "detach") {
+      if (props.onEdit(trigger, "")) void props.local.detachSideChat?.();
       return;
     }
     if (item.type === "command" && item.command === "secret") {

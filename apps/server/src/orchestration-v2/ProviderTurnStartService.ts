@@ -19,6 +19,7 @@ import {
   isDelegatedAppThread,
   isDeliveredProviderTurn,
   parseGoalCommand,
+  startedAsSideChat,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ContextHandoff,
   type OrchestrationV2ExecutionNode,
@@ -1181,7 +1182,7 @@ export const layer: Layer.Layer<
                     slashCommandMessageIds.has(source.userMessageId))),
             )));
       const isSideChatHandoff = (handoff: OrchestrationV2ContextHandoff) =>
-        projection.thread.lineage.sideChat === true &&
+        startedAsSideChat(projection.thread.lineage) &&
         ContextHandoffService.isSideChatContextHandoff(handoff);
       const handoffs = projection.contextHandoffs.filter(
         (handoff) =>
@@ -1194,10 +1195,23 @@ export const layer: Layer.Layer<
       // session starts without them, and an unscheduled fresh run retires them. A schedule's fresh
       // run is a side conversation, so the thread's next turn still gets them.
       const activeSideChatHandoffs = projection.contextHandoffs.filter(
-        (handoff) => isSideChatHandoff(handoff) && handoff.status === "ready",
+        (handoff) =>
+          isSideChatHandoff(handoff) &&
+          handoff.status === "ready" &&
+          // Fork: after a detach only its note counts, even when a turn that was starting
+          // meanwhile stores the side chat's own handoff as ready again.
+          (projection.thread.lineage.sideChat === true || handoff.sideChatDetached === true),
       );
-      const carriedSideChatHandoffs = activeSideChatHandoffs.filter(
-        (handoff) => handoff.delivery === undefined && isPendingForRun(handoff, true),
+      const leftWithRewoundRun = ({ delivery }: OrchestrationV2ContextHandoff) =>
+        delivery?.runId !== undefined &&
+        projection.runs.some(
+          (source) => source.id === delivery.runId && source.status === "rolled_back",
+        );
+      // Fork: the detach note waits for any next prompt, and goes again if a rewind took it back.
+      const carriedSideChatHandoffs = activeSideChatHandoffs.filter((handoff) =>
+        handoff.sideChatDetached === true
+          ? handoff.delivery === undefined || leftWithRewoundRun(handoff)
+          : handoff.delivery === undefined && isPendingForRun(handoff, true),
       );
       const sideChatHandoff = run.freshContext === true ? undefined : carriedSideChatHandoffs[0];
       const nativeForkTransfer = projection.contextTransfers.find(
@@ -3175,11 +3189,45 @@ export const layer: Layer.Layer<
           handoff.toProviderThreadId === targetThread.id &&
           handoff.delivery !== undefined &&
           handoff.delivery.nativeThreadId === targetThread.nativeThreadRef?.nativeId;
+        const lastOrdinalBeforeDetach = ({ targetRunId }: OrchestrationV2ContextHandoff) =>
+          projection.runs.find((source) => source.id === targetRunId)?.ordinal ?? 0;
+        // Fork: a session resumed after a provider switch can still follow the side chat framing.
+        // One that took a prompt since the detach got the note with it.
+        const missedDetach = (handoff: OrchestrationV2ContextHandoff) =>
+          handoff.sideChatDetached === true &&
+          !projection.runs.some(
+            (source) =>
+              source.id !== run.id &&
+              source.providerThreadId === targetThread.id &&
+              source.ordinal > lastOrdinalBeforeDetach(handoff) &&
+              source.status !== "rolled_back" &&
+              !slashCommandMessageIds.has(source.userMessageId) &&
+              (source.status === "completed" || deliveredRunIds().has(source.id)),
+          );
         return activeSideChatHandoffs.find(
           (handoff) =>
-            (hasFullSummary || isForkHistoryOfRewoundRun(handoff)) && !deliveredToTarget(handoff),
+            (hasFullSummary || isForkHistoryOfRewoundRun(handoff) || missedDetach(handoff)) &&
+            !deliveredToTarget(handoff),
         );
       };
+      // Fork: a session that still holds the side chat's parent digest needs only the detach note.
+      const sideChatContextFor = (
+        active: OrchestrationV2ContextHandoff,
+        targetThread: OrchestrationV2ProviderThread,
+      ) =>
+        active.sideChatDetached === true &&
+        projection.thread.lineage.parentThreadId !== null &&
+        projection.contextHandoffs.some(
+          (handoff) =>
+            handoff.sideChatDetached !== true &&
+            isSideChatHandoff(handoff) &&
+            handoff.toProviderThreadId === targetThread.id &&
+            handoff.delivery !== undefined &&
+            handoff.delivery.nativeThreadId === targetThread.nativeThreadRef?.nativeId &&
+            !leftWithRewoundRun(handoff),
+        )
+          ? ContextHandoffService.sideChatDetachedNote(projection.thread.lineage.parentThreadId)
+          : active.summaryText;
       const carriesPendingContext =
         effectiveHandoffs.length > 0 ||
         retryHandoff.handoffs.length > 0 ||
@@ -3487,7 +3535,7 @@ export const layer: Layer.Layer<
           const sideChatContext =
             activeSideChatHandoff === undefined || deferSideChatContext
               ? ""
-              : activeSideChatHandoff.summaryText;
+              : sideChatContextFor(activeSideChatHandoff, targetThread);
           // Record inline handoffs before startTurn so an immediate dropped terminal can restore them.
           inlineDeliveredHandoffs = [
             ...delivery.inlineHandoffs.map((handoff) =>
