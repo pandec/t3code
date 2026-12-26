@@ -64,11 +64,6 @@ vi.mock("../localApi", async (original) => ({
   ...(await original<typeof import("../localApi")>()),
   readLocalApi: () => ({ dialogs }),
 }));
-vi.mock("./useHandleNewThread", () => ({
-  useNewThreadHandler: () => async () => {
-    router.state.location.href = "/draft/project";
-  },
-}));
 vi.mock("../composerDraftStore", () => ({ useComposerDraftStore: () => vi.fn() }));
 vi.mock("../lib/composerDraftUploads", () => ({ releaseComposerDraftUploads: vi.fn() }));
 vi.mock("../terminalUiStateStore", () => ({ useTerminalUiStateStore: () => vi.fn() }));
