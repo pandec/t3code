@@ -35,6 +35,7 @@ import { openCommandPalette } from "../commandPaletteBus";
 import { DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { makeThreadFixture } from "../test-fixtures";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
+import { useRecentArchivedThreadSnapshots } from "../lib/archivedThreadsState";
 import { useNowMinute } from "../hooks/useNowMinute";
 import { __setClientSettingsForTests, getClientSettings } from "../hooks/useSettings";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
@@ -70,6 +71,7 @@ vi.mock(import("../state/olderSettledShelf"), async (original) => {
 vi.mock("../state/assets", { spy: true });
 vi.mock("@t3tools/client-runtime/state/thread-sort", { spy: true });
 vi.mock("../state/entities", { spy: true });
+vi.mock("../lib/archivedThreadsState", { spy: true });
 vi.mock("../state/environments", { spy: true });
 vi.mock("../hooks/useHandleNewThread", { spy: true });
 vi.mock("../hooks/useNowMinute", { spy: true });
@@ -214,6 +216,36 @@ it("hides and restores an environment's threads and drafts from the project pick
   await page.getByRole("checkbox", { name: "All environments" }).click();
   await expect.element(remoteThread).toBeInTheDocument();
   await expect.element(draft).toBeInTheDocument();
+});
+
+it("limits the archived shelf to the filtered project on every environment", async () => {
+  using stack = new DisposableStack();
+  const ui = useUiStateStore.getState();
+  stack.defer(() => useUiStateStore.setState(ui, true));
+  const local = project("web");
+  const remote = { ...project("api"), environmentId: EnvironmentId.make("remote") };
+  useUiStateStore.setState({
+    sidebarProjectScopeKeys: [`local:${local.workspaceRoot}`],
+    sidebarExcludedEnvironmentIds: [],
+  });
+  vi.mocked(useEnvironmentIdentities).mockReturnValue([
+    { environmentId: local.environmentId, label: "Laptop" },
+    { environmentId: remote.environmentId, label: "Studio" },
+  ]);
+  vi.mocked(useProjects).mockReturnValue([local, remote]);
+  stack.defer(() => vi.mocked(useEnvironmentIdentities).mockRestore());
+  stack.defer(() => vi.mocked(useProjects).mockRestore());
+  await using _screen = await render(
+    <SidebarProvider>
+      <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+    </SidebarProvider>,
+  );
+  expect(vi.mocked(useRecentArchivedThreadSnapshots).mock.lastCall?.[2]).toEqual(
+    new Map([
+      [local.environmentId, [local.id]],
+      [remote.environmentId, []],
+    ]),
+  );
 });
 
 it("offers a way back when the environment filter hides every thread", async () => {
