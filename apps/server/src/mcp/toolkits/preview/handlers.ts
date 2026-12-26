@@ -17,6 +17,7 @@ import {
   type PreviewAutomationRecordingStatus,
   type PreviewAutomationResizeResult,
   type PreviewAutomationSetColorSchemeResult,
+  type PreviewAutomationFramelessSnapshot,
   type PreviewAutomationSnapshot,
   type PreviewAutomationSnapshotMetadata,
   type PreviewAutomationStatus,
@@ -227,14 +228,15 @@ const handlers = {
   preview_snapshot: McpToolAccess.readsAsCaller((input) => {
     const { includeImage, save, ...operationInput } = input ?? {};
     // The saved file is for people, so it keeps the resolution the agent's image is capped below.
-    return invokeTargeted<PreviewAutomationSnapshot | PreviewAutomationSnapshotMetadata>(
-      "snapshot",
-      {
-        ...operationInput,
-        ...(save === true ? { fullScreenshot: true } : {}),
-        ...(includeImage === true || save === true ? {} : { pixelsRequired: false }),
-      },
-    );
+    return invokeTargeted<
+      | PreviewAutomationSnapshot
+      | PreviewAutomationSnapshotMetadata
+      | PreviewAutomationFramelessSnapshot
+    >("snapshot", {
+      ...operationInput,
+      ...(save === true ? { fullScreenshot: true } : {}),
+      ...(includeImage === true || save === true ? {} : { pixelsRequired: false }),
+    });
   }),
   preview_act: McpToolAccess.actsAsCaller(({ action, ...input }) =>
     // The flat schema offers modifiers to every action; decoding would silently drop them.

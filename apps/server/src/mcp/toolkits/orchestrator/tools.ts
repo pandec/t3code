@@ -49,9 +49,7 @@ import {
 import * as McpSchema from "effect/ai/McpSchema";
 import * as Tool from "effect/ai/Tool";
 import * as Toolkit from "effect/ai/Toolkit";
-import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import * as SchemaIssue from "effect/SchemaIssue";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 import * as Struct from "effect/Struct";
 
@@ -167,7 +165,7 @@ const BackgroundTaskIds = Schema.Array(TrimmedNonEmptyString).check(
   Schema.isMaxLength(20),
 );
 const BackgroundWaitInput = Schema.Struct({
-  taskIds: BackgroundTaskIds,
+  taskIds: Schema.optional(BackgroundTaskIds),
   waiting: Schema.optional(Schema.Boolean),
   needsUserAction: Schema.optional(Schema.Boolean),
 });
@@ -180,22 +178,12 @@ const backgroundWaitParameters = Schema.Struct({
 }).pipe(
   Schema.decodeTo(
     BackgroundWaitInput,
-    SchemaTransformation.transformEffect({
-      decode: ({ taskIds = [], taskId, waiting, needsUserAction }) => {
-        const ids = taskId === undefined ? taskIds : [...taskIds, taskId];
-        return ids.length === 0
-          ? Effect.fail(
-              new SchemaIssue.InvalidValue({
-                message: 'Pass `taskIds`, e.g. `{"taskIds":["<id>"]}`.',
-              }),
-            )
-          : Effect.succeed<typeof BackgroundWaitInput.Type>({
-              taskIds: ids,
-              waiting,
-              needsUserAction,
-            });
-      },
-      encode: (value) => Effect.succeed(value),
+    SchemaTransformation.transform({
+      decode: ({ taskIds, taskId, ...input }): typeof BackgroundWaitInput.Type =>
+        taskId === undefined
+          ? { ...input, taskIds }
+          : { ...input, taskIds: [...(taskIds ?? []), taskId] },
+      encode: (value) => value,
     }),
   ),
 );
@@ -204,7 +192,7 @@ const backgroundWaitExample = {
 } satisfies typeof backgroundWaitParameters.Encoded;
 
 const BackgroundWaitTool = Tool.make("t3_background_wait", {
-  description: `Keep thread Working for background shells/Monitors (not subagents, dev servers). \`waiting=false\` clears without stopping tasks. Example: \`${Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))(backgroundWaitExample)}\`.`,
+  description: `Keep thread Working for background shells/Monitors (not subagents, dev servers). Without \`taskIds\`: every one you started this turn, so pass IDs if a dev server is among them. \`waiting=false\` clears without stopping tasks. Example: \`${Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))(backgroundWaitExample)}\`.`,
   parameters: backgroundWaitParameters,
   success: Schema.Struct({
     matched: Schema.Array(Schema.String),

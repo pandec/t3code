@@ -83,8 +83,8 @@ function agentDeviceQuickStart(
     `  ${run("open <bundle-or-package-id> <deep-link-url>")}`,
     `  ${run("snapshot -i")}  # accessibility tree with @eN refs`,
     // Refs are quoted because PowerShell reads a bare @e3 as a splat and passes no argument.
-    `  ${run('press "@e3" --settle')}`,
-    `  ${run('fill "@e5" "text" --settle')}`,
+    `  ${run('press "@e3" --settle')}  # every action expires all refs, so chain with selectors:`,
+    `  ${run('fill \'label="Email"\' "text" --settle')}`,
     `  ${run("alert accept")}`,
     `  ${run("settings appearance dark")}  # also text-size, permission grant <name>`,
     `  ${run("screenshot /tmp/shot.png")}  # ${device.platform === "ios" ? "iOS saves 1x points; add --pixel-density <n> (3 on most iPhones) for device resolution, " : ""}or call device_screenshot to look`,

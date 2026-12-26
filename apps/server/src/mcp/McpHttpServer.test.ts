@@ -475,6 +475,47 @@ it.effect("saves the uncapped screenshot while the agent sees the capped one", (
   ).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("returns the page without an image when the browser draws no frames", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const server = yield* McpServer.McpServer;
+      const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
+      const connected = yield* Deferred.make<void>();
+      const { screenshot: _screenshot, ...page } = snapshotResult;
+      const events = yield* broker.connect({ clientId: "mcp-frameless-client", environmentId });
+      yield* Stream.runForEach(events, (event) =>
+        event.type === "connected"
+          ? Deferred.succeed(connected, undefined)
+          : broker.respond({
+              clientId: "mcp-frameless-client",
+              connectionId: event.connectionId,
+              requestId: event.request.requestId,
+              ok: true,
+              result: { ...page, screenshotUnavailable: "No frames." },
+            }),
+      ).pipe(Effect.forkScoped);
+      yield* Deferred.await(connected);
+
+      const snapshot = yield* server
+        .callTool({
+          name: "preview_snapshot",
+          arguments: { tabId: alternateTabId, save: true, includeImage: true },
+        })
+        .pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, invocation),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+      expect(snapshot.isError).toBe(false);
+      expect(snapshot.structuredContent).toMatchObject({
+        url: page.url,
+        screenshotUnavailable: "No frames.",
+      });
+      expect(snapshot.structuredContent).not.toHaveProperty("screenshotPath");
+      expect(snapshot.content.map((content) => content.type)).not.toContain("image");
+    }),
+  ).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("keeps screenshot results only for provider instances that recover them", () =>
   Effect.scoped(
     Effect.gen(function* () {

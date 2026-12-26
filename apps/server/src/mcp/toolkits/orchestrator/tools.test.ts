@@ -25,7 +25,7 @@ it("accepts a single taskId for t3_background_wait", () => {
   expect(decode({ taskIds: ["a"], taskId: "b", waiting: false })).toEqual(
     Exit.succeed({ taskIds: ["a", "b"], waiting: false }),
   );
-  expect(String(decode({}))).toContain("Pass `taskIds`");
+  expect(decode({ waiting: false })).toEqual(Exit.succeed({ waiting: false }));
   // The MCP server rejects arguments the advertised schema does not declare.
   const advertised = Tool.getJsonSchema(tool) as { readonly properties: object };
   expect(Object.keys(advertised.properties)).toEqual([

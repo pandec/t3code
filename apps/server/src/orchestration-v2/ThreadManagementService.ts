@@ -43,6 +43,7 @@ import {
   OrchestrationV2StopWorkflowError,
   OrchestrationV2ForceStopThreadError,
   type OrchestrationV2PendingBackgroundTask,
+  type OrchestrationV2ProviderThread,
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { resolveProjectProviderInstanceEnabled } from "@t3tools/contracts/settings";
@@ -448,6 +449,7 @@ export class ThreadManagementBackgroundWaitError extends Schema.TaggedError<Thre
       "unavailable",
       "failed",
       "unmatched",
+      "nothing_started",
     ]),
     unmatchedKind: Schema.optional(
       Schema.Literals(["finished", "never_listed", "foreground_subagent"]),
@@ -465,6 +467,8 @@ export class ThreadManagementBackgroundWaitError extends Schema.TaggedError<Thre
         return "This thread has no live provider session.";
       case "failed":
         return "Failed to update the awaited background work.";
+      case "nothing_started":
+        return "T3 sees no running background command or Monitor that you started this turn, so this request registers no wait. If the task already finished, read its output now. Otherwise pass its ID in `taskIds`.";
       case "unmatched":
         if (this.unmatchedKind === "foreground_subagent") {
           return "T3 recorded this wait, but it cannot wake you: Claude Code stops these tasks as soon as the subagent that started them ends its turn. If you are that subagent, do not end your turn yet. Wait for them within this turn, read their output, then report.";
@@ -660,7 +664,8 @@ export interface ThreadManagementServiceShape {
   ) => Effect.Effect<OrchestrationV2ForceStopThreadResult, OrchestrationV2ForceStopThreadError>;
   readonly awaitBackgroundTasks: (input: {
     readonly threadId: ThreadId;
-    readonly taskIds: ReadonlyArray<string>;
+    /** Omitted: mark the commands and Monitors the current turn started, or clear every mark. */
+    readonly taskIds?: ReadonlyArray<string> | undefined;
     readonly awaited: boolean;
     /** Only a person can end the awaited work; ignored when unmarking. */
     readonly needsUserAction?: boolean;
@@ -2360,6 +2365,34 @@ const make = Effect.gen(function* () {
     (effect, input) => effect.pipe((effect) => threadDispatch.withLock(input.threadId, effect)),
   );
 
+  const readUnnamedBackgroundTaskIds = (
+    threadId: ThreadId,
+    providerThreadId: OrchestrationV2ProviderThread["id"],
+    awaited: boolean,
+  ) =>
+    orchestrator
+      .getThreadRecords(threadId, ["providerThreads", "runs"], {
+        runStatuses: ACTIVE_RUN_STATUSES,
+      })
+      .pipe(
+        Effect.map((records) => {
+          const runId = latestActiveRun(records)?.id;
+          const tasks =
+            records.providerThreads.find((candidate) => candidate.id === providerThreadId)
+              ?.pendingBackgroundTasks ?? [];
+          return tasks
+            .filter((task) =>
+              awaited
+                ? (task.kind === "command" || task.kind === "monitor") &&
+                  task.parentTaskId === undefined &&
+                  runId !== undefined &&
+                  task.runId === runId
+                : task.awaited === true,
+            )
+            .map((task) => task.taskId);
+        }),
+      );
+
   const awaitBackgroundTasks: ThreadManagementServiceShape["awaitBackgroundTasks"] = Effect.fn(
     "ThreadManagementService.awaitBackgroundTasks",
   )(function* (input) {
@@ -2399,10 +2432,29 @@ const make = Effect.gen(function* () {
         reason: "user_action_unsupported",
       });
     }
+    const taskIds =
+      input.taskIds ??
+      // A provider that holds the turn lists nothing while it runs, and any ID means all its commands.
+      (runtime.value.holdsTurnForBackgroundWait === true
+        ? ["all"]
+        : // Agents launch commands and wait in one parallel batch, so the call can arrive before the
+          // roster lists them all.
+          yield* readUnnamedBackgroundTaskIds(
+            input.threadId,
+            providerThread.id,
+            input.awaited,
+          ).pipe(Effect.delay(input.awaited ? "1 second" : 0), Effect.mapError(unavailable)));
+    if (taskIds.length === 0) {
+      if (!input.awaited) return { matched: [], unmatched: [] };
+      return yield* new ThreadManagementBackgroundWaitError({
+        threadId: input.threadId,
+        reason: "nothing_started",
+      });
+    }
     const { matched, unmatchedKind } = yield* runtime.value
       .awaitBackgroundTasks({
         providerThread,
-        taskIds: input.taskIds,
+        taskIds,
         awaited: input.awaited,
         needsUserAction,
       })
@@ -2420,12 +2472,17 @@ const make = Effect.gen(function* () {
     if (input.awaited && matched.length === 0) {
       return yield* new ThreadManagementBackgroundWaitError({
         threadId: input.threadId,
-        reason: "unmatched",
+        reason:
+          input.taskIds === undefined && unmatchedKind !== "foreground_subagent"
+            ? "nothing_started"
+            : "unmatched",
         ...(unmatchedKind === undefined ? {} : { unmatchedKind }),
       });
     }
+    // The agent named no IDs, and the roster also lists work no provider can wait on, such as crons.
+    if (input.taskIds === undefined) return { matched, unmatched: [] };
     const matchedIds = new Set(matched);
-    return { matched, unmatched: input.taskIds.filter((taskId) => !matchedIds.has(taskId)) };
+    return { matched, unmatched: taskIds.filter((taskId) => !matchedIds.has(taskId)) };
   });
 
   // Mirrors what Orchestrator's thread.stop would change; a clause missing here leaves that work running.

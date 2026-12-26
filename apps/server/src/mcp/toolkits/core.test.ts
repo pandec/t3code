@@ -983,7 +983,7 @@ it.effect(
         layerOrchestratorServer({
           seedThreads: [McpToolAccessTestkit.liveThreadShell(threadId, { activeRunId: null })],
           wrapThreads: () => ({
-            awaitBackgroundTasks: ({ threadId, taskIds }) =>
+            awaitBackgroundTasks: ({ threadId, taskIds = [] }) =>
               taskIds.includes("checks")
                 ? Effect.succeed({ matched: taskIds, unmatched: [] })
                 : Effect.fail(

@@ -148,7 +148,7 @@ export const OrchestratorMcpTarget = Schema.Struct({
   projectId: Schema.optional(
     ProjectId.annotate({
       description:
-        "With `environmentId`: its project to run in. Default: the one with this project's repository.",
+        "Only with a linked `environmentId`: its project to run in. Default: the one with this project's repository. For another project on this machine, call `t3_thread_launch` with `projectId` and `notifyOnCompletion: true`.",
     }),
   ),
 });

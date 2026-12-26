@@ -13,6 +13,7 @@ import type {
   PreviewAutomationScrollInput,
   PreviewAutomationSelectInput,
   PreviewAutomationSelectResult,
+  PreviewAutomationFramelessSnapshot,
   PreviewAutomationSnapshot,
   PreviewAutomationSnapshotMetadata,
   PreviewAutomationSnapshotStage,
@@ -305,6 +306,9 @@ const frameUnanswered = () =>
 const isTimeout = (cause: unknown) => cause instanceof Error && cause.name === "TimeoutError";
 
 const VALUE_TOO_LONG = "A password field holds a value too long to hide, so no snapshot was taken.";
+
+const NO_FRAMES =
+  "The browser is not producing screenshot frames. For a desktop tab, show or restore the T3 Code window and try again.";
 
 /** Reuse one CDP session per out-of-process frame across snapshots. */
 const frameSessions = new WeakMap<Frame, Promise<CDPSession>>();
@@ -602,8 +606,7 @@ export const captureViewport = async (
         reject(
           new ServerBrowserOperationError({
             tag: "PreviewAutomationExecutionError",
-            message:
-              "The browser is not producing screenshot frames. For a desktop tab, show or restore the T3 Code window and try again.",
+            message: NO_FRAMES,
           }),
         ),
       timeoutMs,
@@ -783,7 +786,7 @@ const capture = async (
     ),
     // A cheap real frame still sizes the screenshot; computing it from metrics drifted from the PNG.
     track("screenshot", () =>
-      metadataOnly
+      (metadataOnly
         ? captureViewport(input.cdp, { format: "jpeg", quality: 10 }).then((data) => ({
             data,
             full: undefined,
@@ -795,7 +798,12 @@ const capture = async (
                   full: input.fullScreenshot ? full : undefined,
                 }
               : { data: full, full: undefined },
-          ),
+          )
+      ).catch((cause: unknown) => {
+        // The tree needs no drawn frame, so a window that paints nothing still gets it.
+        if (cause instanceof Error && cause.message === NO_FRAMES) return undefined;
+        throw cause;
+      }),
     ),
   ]);
   void pageAndScreenshot.catch(Function.constVoid);
@@ -824,7 +832,7 @@ const capture = async (
     void iframe.dispose().catch(Function.constVoid);
     if (frame && unread.includes(frame)) throw frameUnanswered();
   }
-  const [page, { full, data }] = await pageAndScreenshot;
+  const [page, image] = await pageAndScreenshot;
   if (state.generation !== generation) throw pageChanged();
   const mask = (text: string) => (dotted ? text.replace(dotted, MASKED_VALUE) : text);
   // Redacted before the cut, so a payload crossing it can't leave its start showing, and before
@@ -846,11 +854,17 @@ const capture = async (
     consoleEntries: [...input.consoleEntries],
     networkEntries: [...input.networkEntries],
     actionTimeline: [...input.actionTimeline],
-    // Reports the size the PNG path would have shrunk to.
-    screenshot: metadataOnly
-      ? scaledSize(jpegSize(data), scale)
-      : { mimeType: "image/png" as const, data, ...pngSize(data) },
-    ...(full !== undefined ? { fullScreenshot: { data: full, ...pngSize(full) } } : {}),
+    ...(image === undefined
+      ? { screenshotUnavailable: `${NO_FRAMES} The page text and accessibilityTree are current.` }
+      : {
+          // Reports the size the PNG path would have shrunk to.
+          screenshot: metadataOnly
+            ? scaledSize(jpegSize(image.data), scale)
+            : { mimeType: "image/png" as const, data: image.data, ...pngSize(image.data) },
+          ...(image.full !== undefined
+            ? { fullScreenshot: { data: image.full, ...pngSize(image.full) } }
+            : {}),
+        }),
   };
 };
 
@@ -884,10 +898,14 @@ const runSnapshot = async (input: SnapshotInput, metadataOnly: boolean) => {
 };
 
 export const snapshot = (input: SnapshotInput) =>
-  runSnapshot(input, false) as Promise<PreviewAutomationSnapshot>;
+  runSnapshot(input, false) as Promise<
+    PreviewAutomationSnapshot | PreviewAutomationFramelessSnapshot
+  >;
 
 export const snapshotMetadata = (input: SnapshotInput) =>
-  runSnapshot(input, true) as Promise<PreviewAutomationSnapshotMetadata>;
+  runSnapshot(input, true) as Promise<
+    PreviewAutomationSnapshotMetadata | PreviewAutomationFramelessSnapshot
+  >;
 
 /** Return when a dialog opens; waiting for the action to finish would block until dialog resolution. */
 export const click = async (

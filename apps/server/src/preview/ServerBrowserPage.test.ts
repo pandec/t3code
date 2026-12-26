@@ -570,7 +570,9 @@ describe("server browser snapshot screenshot", () => {
       networkEntries: [],
       actionTimeline: [],
     };
-    const { screenshot, fullScreenshot } = await ServerBrowserPage.snapshot(input);
+    const taken = await ServerBrowserPage.snapshot(input);
+    if (!("screenshot" in taken)) throw new Error(taken.screenshotUnavailable);
+    const { screenshot, fullScreenshot } = taken;
     // The server has no DOM types, so the decoder runs as page source.
     const points = [
       [0.15, 0.75],
@@ -594,6 +596,33 @@ describe("server browser snapshot screenshot", () => {
   const colorOf = ([red, green, blue]: readonly [number, number, number, number]) =>
     blue - red > 100 ? "blue" : red - blue > 100 ? "red" : `rgb(${red}, ${green}, ${blue})`;
 
+  it.each(["snapshot", "snapshotMetadata"] as const)(
+    "%s returns the tree of a page whose browser draws no frames",
+    async (read) => {
+      const page = await context.newPage();
+      await page.setContent("<button>Save</button>");
+      const cdp = await context.newCDPSession(page);
+      const send = cdp.send.bind(cdp) as (...args: ReadonlyArray<unknown>) => Promise<unknown>;
+      vi.spyOn(cdp, "send").mockImplementation(((method: string, ...args: ReadonlyArray<unknown>) =>
+        method === "Page.captureScreenshot"
+          ? new Promise(() => {})
+          : send(method, ...args)) as never);
+      const taken = await ServerBrowserPage[read]({
+        page,
+        cdp,
+        renderScale: 2,
+        consoleEntries: [],
+        networkEntries: [],
+        actionTimeline: [],
+      });
+      expect(taken).not.toHaveProperty("screenshot");
+      expect(taken).toMatchObject({
+        accessibilityTree: expect.stringContaining('button "Save"'),
+        screenshotUnavailable: expect.stringContaining("not producing screenshot frames"),
+      });
+    },
+  );
+
   it("captures a blurred backdrop-filter page as rendered, not mirrored", async () => {
     const { screenshot, pixels } = await screenshotOf(halves("backdrop-filter: blur(4px);"));
 
@@ -610,7 +639,7 @@ describe("server browser snapshot screenshot", () => {
     expect({
       size: [screenshot.width, screenshot.height],
       fullSize: [fullScreenshot?.width, fullScreenshot?.height],
-      metadataSize: metadata.screenshot,
+      metadataSize: "screenshot" in metadata && metadata.screenshot,
       colors: pixels.map(colorOf),
     }).toEqual({
       size: [1280, 800],
