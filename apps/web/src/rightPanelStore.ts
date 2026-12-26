@@ -1856,7 +1856,20 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
           ),
         ),
       }),
-      migrate: migratePersistedRightPanelState,
+      migrate: (persisted, version) => {
+        const migrated = migratePersistedRightPanelState(persisted);
+        const saved = persisted as Partial<
+          Pick<RightPanelStoreState, "terminalObservationsByThreadKey">
+        > | null;
+        // Fork: 17 already saved today's observations; without them a terminal closed elsewhere
+        // while this client was offline keeps its tab.
+        return version === 17 && saved?.terminalObservationsByThreadKey
+          ? {
+              ...migrated,
+              terminalObservationsByThreadKey: saved.terminalObservationsByThreadKey,
+            }
+          : migrated;
+      },
       onRehydrateStorage: () => (state) => {
         for (const thread of Object.values(state?.byThreadKey ?? {})) {
           for (const surface of thread.surfaces) {

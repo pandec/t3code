@@ -168,7 +168,8 @@ export const useClosedViewStore = create<ClosedViewStoreState>()(
           return createMemoryStorage();
         }
       }),
-      version: 3,
+      // Fork: upstream has 3. The fraction runs the migration once, which drops closed Linear tabs.
+      version: 3.1,
       migrate: (persisted) => {
         const entries = (persisted as Partial<Pick<ClosedViewStoreState, "entries">> | null)
           ?.entries;
