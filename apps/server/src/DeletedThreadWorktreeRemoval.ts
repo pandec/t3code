@@ -97,12 +97,16 @@ const make = Effect.gen(function* () {
     return false;
   });
 
+  /** A symlinked parent (a linked drive) is fine, a symlinked worktree directory is not. */
+  const isSymlinked = Effect.fnUntraced(function* (checkout: string) {
+    const parent = yield* fs.realPath(path.dirname(checkout));
+    return (yield* fs.realPath(checkout)) !== path.join(parent, path.basename(checkout));
+  });
+
   /** Why a checkout is not T3's to delete, by its location alone. */
   const locationReason = Effect.fnUntraced(function* (checkout: string) {
+    if (yield* isSymlinked(checkout)) return "worktree is a symbolic link";
     const realPath = yield* fs.realPath(checkout);
-    // A symlinked parent (a linked drive) is fine, a symlinked worktree directory is not.
-    if (realPath !== path.join(yield* fs.realPath(path.dirname(checkout)), path.basename(checkout)))
-      return "worktree is a symbolic link";
     // A git worktree's dev home is seeded from real data, so its threads and any copied settings
     // can point at the developer's real worktrees.
     const isWorktreeDevHome =
@@ -119,7 +123,11 @@ const make = Effect.gen(function* () {
       const root = yield* canonicalWorkspacePath(directory);
       if (isFilesystemRoot(root, path) || path.relative(root, realPath) === "") continue;
       if (isWithinRoot(path, realPath, root))
-        return (yield* isLinkedWorktree(checkout)) ? null : "not a linked worktree";
+        return (yield* isLinkedWorktree(checkout).pipe(
+          Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(false)),
+        ))
+          ? null
+          : "not a linked worktree";
     }
     return "outside the managed worktree folder";
   });
@@ -145,14 +153,18 @@ const make = Effect.gen(function* () {
       const { branch } = thread;
       const recordedPath = path.resolve(input.path);
       const worktreePath = yield* fs.realPath(recordedPath);
+      // Lower case on Windows, as every path it is compared with.
+      const canonicalPath = yield* canonicalWorkspacePath(recordedPath);
+      // Before the lookup: a link could name another thread's task folder.
+      if (yield* isSymlinked(recordedPath)) return yield* refuse("worktree is a symbolic link");
       const taskFolder = yield* taskFolders.find(worktreePath);
       // Checked for each checkout of a task folder when it is inspected.
       const location = taskFolder === null ? yield* locationReason(recordedPath) : null;
       if (location !== null) return yield* refuse(location);
       if (
         taskFolder !== null &&
-        worktreePath !== (yield* canonicalWorkspacePath(taskFolder.root)) &&
-        worktreePath !== (yield* canonicalWorkspacePath(taskFolder.projectPath))
+        canonicalPath !== (yield* canonicalWorkspacePath(taskFolder.root)) &&
+        canonicalPath !== (yield* canonicalWorkspacePath(taskFolder.projectPath))
       )
         return yield* refuse("worktree belongs to another task folder");
       // A task folder is guarded whole: its root and each checkout recorded outside it.

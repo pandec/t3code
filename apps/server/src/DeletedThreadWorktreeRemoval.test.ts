@@ -453,6 +453,15 @@ it.effect("removes a task folder whole, or reports the checkout that stays", () 
         }).pipe(Effect.orDie),
     };
     assert.include((yield* Effect.flip(fixture.remove)).reason, "uncommitted changes");
+    // The recorded folder replaced by a link to this one: not the deleted thread's to remove.
+    const alias = `${worktree}-alias`;
+    yield* fs.symlink(worktree, alias);
+    state.deleted = { ...state.deleted, worktreePath: alias };
+    assert.include(
+      (yield* Effect.flip(fixture.service.remove({ ...fixture.input, path: alias }))).reason,
+      "symbolic link",
+    );
+    state.deleted = { ...state.deleted, worktreePath: worktree };
     kept = [];
     // A link below full access started this thread, so the project's commands stay off.
     state.deleted = { ...state.deleted, linkOrigin: { sessionId: "link", label: "Link" } };
