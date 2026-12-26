@@ -801,6 +801,19 @@ export const Thread = {
       }),
   }),
 
+  setCustomGroup: (threadId: ThreadId, customGroupId: string | null): CommandBuilder => ({
+    _tag: "CommandBuilder",
+    label: `thread.custom-group.set (${customGroupId})`,
+    threadId,
+    build: (ctx, tid) =>
+      Effect.succeed({
+        type: "thread.custom-group.set",
+        commandId: ctx.nextCommandId("custom-group"),
+        threadId: tid,
+        customGroupId,
+      }),
+  }),
+
   detachSideChat: (threadId: ThreadId): CommandBuilder => ({
     _tag: "CommandBuilder",
     label: `thread.side-chat.detach (${threadId})`,

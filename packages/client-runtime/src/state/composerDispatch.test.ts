@@ -1,5 +1,6 @@
 import { expect, it } from "vite-plus/test";
 
+import { takeDetachCommand } from "../sideThread.ts";
 import { compactionBlocksSteering, composerRunsDraftLocally } from "./composerDispatch.ts";
 
 it("blocks steering for explicit compaction, and for automatic compaction unless the provider takes steers then", () => {
@@ -82,4 +83,8 @@ it("treats only the commands the composer runs itself as local", () => {
   expect(composerRunsDraftLocally({ ...all, holdsOnlyText: false, text: "/clear" })).toBe(false);
   expect(composerRunsDraftLocally({ ...all, holdsOnlyText: false, text: "/side why?" })).toBe(true);
   expect(composerRunsDraftLocally({ ...all, holdsOnlyText: false, text: "/detach" })).toBe(true);
+  const chip = "[build.log](t3-context://v1/file/ctx_1)";
+  expect(composerRunsDraftLocally({ ...all, text: `${chip} /detach` })).toBe(true);
+  expect(takeDetachCommand(`${chip} /detach`)).toBe(`${chip} `);
+  expect(takeDetachCommand(`${chip} /detach now`)).toBe(null);
 });

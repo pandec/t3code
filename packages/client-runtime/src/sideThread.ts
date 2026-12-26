@@ -1,6 +1,7 @@
 import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
 import type { ExecutionEnvironmentCapabilities } from "@t3tools/contracts/environment";
 import type { SideThreadOpenTarget } from "@t3tools/contracts/settings";
+import { collectComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import { msg } from "gt-i18n";
 
 export const DETACH_COMMAND_DESCRIPTION = msg("Turn this side chat into a full thread");
@@ -42,6 +43,23 @@ export const canDetachSideChat = (
   thread?.lineage.sideChat === true &&
   thread.archivedAt === null &&
   capabilities?.sideChatDetach === true;
+
+/**
+ * Fork: what stays in the draft when `text` is `/detach`, or null when it is another message.
+ * Context chips are links in the text, so they stay beside the command they stood next to.
+ */
+export function takeDetachCommand(text: string): string | null {
+  let command = "";
+  let kept = "";
+  let cursor = 0;
+  for (const { start, end, source } of collectComposerContextReferences(text)) {
+    command += text.slice(cursor, start);
+    kept += `${source} `;
+    cursor = end;
+  }
+  command += text.slice(cursor);
+  return command.trim().toLowerCase() === "/detach" ? kept : null;
+}
 
 export type SideThreadComposer =
   /** The normal composer. */

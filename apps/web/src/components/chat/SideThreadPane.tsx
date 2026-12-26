@@ -209,7 +209,10 @@ export default function SideThreadPane(props: {
   // A deleted thread takes its data with it, so the tab remembers what it showed.
   const [shownKind, setShownKind] = useState(liveKind);
   if (liveKind !== null && liveKind !== shownKind) setShownKind(liveKind);
-  const kind = liveKind ?? shownKind ?? "subagent";
+  // Fork: detached elsewhere, by an agent or another client. The tab stays readable, without the
+  // side chat actions, which would now act on a full thread.
+  const detached = threadMeta?.lineage.detachedSideChat === true;
+  const kind = detached ? "side-chat" : (liveKind ?? shownKind ?? "subagent");
   const isSideChat = kind === "side-chat";
   // A focused pane stays focusable when its chat comes back, or focus would drop to the page then.
   const [paneFocused, setPaneFocused] = useState(false);
@@ -373,7 +376,7 @@ export default function SideThreadPane(props: {
       }}
       className="flex h-full min-h-0 flex-col outline-none"
     >
-      {isSideChat ? (
+      {isSideChat && !detached ? (
         <div className="flex h-9 shrink-0 items-center gap-1 border-b border-border pr-1 pl-3">
           <h2 className="min-w-0 flex-1 truncate text-xs font-medium" dir={textDirection(title)}>
             {title}
@@ -417,15 +420,17 @@ export default function SideThreadPane(props: {
       ) : (
         <SubagentPaneHeader
           title={title}
-          onBackToSubagents={props.onBackToSubagents}
+          onBackToSubagents={detached ? undefined : props.onBackToSubagents}
           onOpenInMainView={thread !== null ? props.onOpenInMainView : undefined}
           onClose={props.onClose}
           leading={
-            <ThreadRelationshipIcon
-              driver={subagentDriver}
-              provider={subagentProvider}
-              status={subagentStatus}
-            />
+            detached ? undefined : (
+              <ThreadRelationshipIcon
+                driver={subagentDriver}
+                provider={subagentProvider}
+                status={subagentStatus}
+              />
+            )
           }
           trailing={
             <>

@@ -2928,6 +2928,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         return;
       }
       if (item.command === "detach") {
+        // Detaching moves the chat, which must not cut off a message on its way.
+        if (isSendBusy || composerSendHeld) return;
         const applied = applyPromptReplacement(trigger.rangeStart, trigger.rangeEnd, "");
         if (!applied) return;
         setComposerHighlightedItemId(null);

@@ -312,11 +312,6 @@ export function isForkComposerCommand(text: string): boolean {
   return text.trim().toLowerCase() === "/fork";
 }
 
-/** Fork: only a side chat takes this command; elsewhere a provider may own the name. */
-export function isDetachComposerCommand(text: string): boolean {
-  return text.trim().toLowerCase() === "/detach";
-}
-
 /**
  * `/side [prompt]`, or its alias `/btw [prompt]`, as the whole message. A `/btw` repeated on the
  * same line counts once: Claude Code refuses a prompt that opens with `/btw` without calling the

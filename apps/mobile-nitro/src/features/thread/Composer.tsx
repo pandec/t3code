@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { takeDetachCommand } from "@t3tools/client-runtime/side-thread";
 import {
   formatComposerModelMention,
   type ComposerModelMentionOccurrence,
@@ -61,7 +62,6 @@ import {
 import {
   type ComposerTrigger,
   isClearComposerCommand,
-  isDetachComposerCommand,
   isForkComposerCommand,
   isTriggerAtPromptStart,
   parseSideChatCommand,
@@ -1259,9 +1259,10 @@ export const Composer = memo(function Composer(props: {
       setUsageOpenedAt(Date.now());
       return;
     }
-    if (local.detachSideChat && isDetachComposerCommand(text)) {
-      // Attachments stay in the draft, since the thread keeps its id.
-      replaceDraft("");
+    const draftAfterDetach = local.detachSideChat ? takeDetachCommand(text) : null;
+    if (local.detachSideChat && draftAfterDetach !== null) {
+      // Attachments and context stay in the draft, since the thread keeps its id.
+      replaceDraft(draftAfterDetach);
       await local.detachSideChat();
       return;
     }

@@ -26,7 +26,8 @@ import {
   hasProviderUsageLimits,
   isUsageLimitsCommand,
 } from "@t3tools/shared/usageLimits";
-import { isDetachComposerCommand, isForkComposerCommand } from "@t3tools/shared/composerTrigger";
+import { takeDetachCommand } from "@t3tools/client-runtime/side-thread";
+import { isForkComposerCommand } from "@t3tools/shared/composerTrigger";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
 import { StackActions, useFocusEffect, useNavigation } from "@react-navigation/native";
 import { msg, T, useGT, useMessages } from "gt-react-native";
@@ -883,9 +884,10 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     }
     const draftAtSend = getComposerDraftSnapshot(composerDraftKey);
     // Only the command leaves the draft. The rest stays, since the thread keeps its id.
-    if (props.onDetachSideChat && isDetachComposerCommand(draftAtSend.text)) {
+    const draftAfterDetach = props.onDetachSideChat ? takeDetachCommand(draftAtSend.text) : null;
+    if (props.onDetachSideChat && draftAfterDetach !== null) {
       inFlightThreadIdsRef.current.delete(threadKey);
-      onChangeDraftMessage("");
+      onChangeDraftMessage(draftAfterDetach);
       props.onDetachSideChat();
       return;
     }

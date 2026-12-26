@@ -7985,7 +7985,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const sourceCustomGroupId = yield* projectionStore
       .getThreadCustomGroupId(source.id)
       .pipe(mapDispatchError(command));
-    if (sourceCustomGroupId !== null) {
+    const targetCustomGroupId = yield* projectionStore
+      .getThreadCustomGroupId(targetThreadId)
+      .pipe(mapDispatchError(command));
+    // A side chat copied the group when it opened, and its parent can have left that one since.
+    if (sourceCustomGroupId !== targetCustomGroupId) {
       yield* emitEvent({
         type: "thread.custom-group-set",
         threadId: targetThreadId,

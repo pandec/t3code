@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { mSource, msg, T, useGT, useMessages } from "gt-react";
 import { contextMenuSourceOf } from "../contextMenuSource";
+import { startedAsSideChat } from "@t3tools/contracts/orchestrationV2";
 import {
   preloadPullRequestDetailPanel,
   preloadRightPanelSurface,
@@ -877,11 +878,11 @@ function sideChatTabState(shell: EnvironmentThreadShell | null) {
 
 const NO_THREAD_SHELL = Atom.make<EnvironmentThreadShell | null>(null);
 const selectIsSubagentTab = (shell: EnvironmentThreadShell | null) =>
-  shell !== null && shell.lineage.sideChat !== true;
+  shell !== null && !startedAsSideChat(shell.lineage);
 const selectSideChatTabTitle = (shell: EnvironmentThreadShell | null) =>
   shell === null
     ? null
-    : shell.lineage.sideChat === true
+    : startedAsSideChat(shell.lineage)
       ? shell.title
       : formatSubagentDisplayTitle(shell.title);
 

@@ -2,9 +2,9 @@ import * as Equal from "effect/Equal";
 import { type M, useMessages, msg } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
+import { takeDetachCommand } from "@t3tools/client-runtime/side-thread";
 import {
   isClearComposerCommand,
-  isDetachComposerCommand,
   isForkComposerCommand,
   parseSideChatCommand,
 } from "@t3tools/shared/composerTrigger";
@@ -524,14 +524,18 @@ export function useComposerSend(input: ComposerSendInput) {
     let promptAtSend = detachedOverride ? detachedOverride.prompt : promptRef.current;
     const isCurrentRouteThread = () => currentRouteThreadKeyRef.current === routeThreadKey;
     // Only the command leaves the draft. The rest stays, since the thread keeps its id.
-    if (
-      onDetachSideChat !== undefined &&
-      !detachedOverride &&
-      !directAnnotation &&
-      isDetachComposerCommand(promptAtSend)
-    ) {
-      setComposerDraftPrompt(composerDraftTarget, "");
-      promptRef.current = "";
+    // While a message is on its way, the busy check below answers instead.
+    const draftAfterDetach =
+      onDetachSideChat === undefined ||
+      detachedOverride ||
+      directAnnotation ||
+      sendInFlightRef.current ||
+      (isSendBusy && !sendQueuesBehindSetup)
+        ? null
+        : takeDetachCommand(promptAtSend);
+    if (onDetachSideChat !== undefined && draftAfterDetach !== null) {
+      setComposerDraftPrompt(composerDraftTarget, draftAfterDetach);
+      promptRef.current = draftAfterDetach;
       composerRef.current?.resetCursorState();
       onDetachSideChat();
       return;

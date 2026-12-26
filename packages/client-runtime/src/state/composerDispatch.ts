@@ -1,6 +1,6 @@
+import { takeDetachCommand } from "../sideThread.ts";
 import {
   isClearComposerCommand,
-  isDetachComposerCommand,
   isForkComposerCommand,
   parseSideChatCommand,
 } from "@t3tools/shared/composerTrigger";
@@ -80,10 +80,10 @@ export function composerRunsDraftLocally(input: {
   readonly detach: boolean;
 }): boolean {
   if (input.sideChat && parseSideChatCommand(input.text) !== null) return true;
-  const commandText = input.commandText ?? input.text;
   // The rest of the draft stays with the thread, so attachments do not block a detach.
-  if (input.detach && isDetachComposerCommand(commandText)) return true;
+  if (input.detach && takeDetachCommand(input.text) !== null) return true;
   if (!input.holdsOnlyText) return false;
+  const commandText = input.commandText ?? input.text;
   return (
     (input.usageLimits && isUsageLimitsCommand(input.text)) ||
     (input.codexFeedback && parseCodexFeedbackCommand(commandText) !== null) ||

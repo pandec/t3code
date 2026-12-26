@@ -196,7 +196,9 @@ describe("Spec: Thread Fork, Side Chats & Merge Back", () => {
         Story.runningTurn(parent, "parent work"),
         Story.emit(Provider.assistantMessage(parent, "PARENT_ANSWER")),
         Story.emit(Provider.turnCompleted(parent)),
+        Story.when(Thread.setCustomGroup(parent, "left-later")),
         Story.when(Thread.fork(parent, side, { sideChat: true })),
+        Story.when(Thread.setCustomGroup(parent, null)),
         Story.when(Thread.send(side, "side question")),
         Story.call(Provider.forkThread, { threadId: side }),
         Story.succeed(Provider.forkThread),
@@ -207,6 +209,8 @@ describe("Spec: Thread Fork, Side Chats & Merge Back", () => {
           assert.isTrue(isListedThreadLineage(shell.lineage));
           assert.equal(shell.settledOverride, "active");
           assert.isNotNull(shell.lastVisitedAt);
+          // The parent left its custom group after the side chat had copied it.
+          assert.isNull(shell.customGroupId ?? null);
         }),
         Story.projection(parent, (p) => assert.isNotNull(p.thread.group)),
         Story.projection(side, (p) => {
