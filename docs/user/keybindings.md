@@ -104,8 +104,8 @@ The last matching rule in `keybindings.json` wins, even across different command
 - `chat.citeSelection`: Cites the text selected in an assistant message, like clicking **Cite** (unbound by default).
 - `thread.undo` (`mod+z`): Undoes recent sidebar actions (unpin, settle, snooze, archive, discard draft) within 5 seconds, including consecutive actions of the same kind.
 - `navigation.back` (`mod+[`) / `navigation.forward` (`mod+]`): Moves through visited pages.
-- `thread.recent.next` (`Ctrl+Tab`) / `thread.recent.previous` (`Ctrl+Shift+Tab`) switch between recent threads and unsent drafts in this window. Tap `Ctrl+Tab` to go back, or hold `Ctrl` and use `Tab` or `Shift+Tab` to move through the list. Release `Ctrl` to open the selection or press `Esc` to cancel. In split view, the switcher follows the focused pane. Opening a draft from the right pane closes the split.
-  - The defaults work on desktop, including in the composer and terminal. Browsers reserve `Ctrl+Tab`, so bind another `Ctrl` shortcut on web. A binding without `Ctrl` switches immediately.
+- On desktop, `Ctrl+Tab` (`thread.next`) and `Ctrl+Shift+Tab` (`thread.previous`) cycle through the sidebar in the same order as `mod+1` through `mod+9`. Browsers reserve these shortcuts for tabs.
+- To switch by visit history, assign shortcuts to `thread.recent.next` and `thread.recent.previous` in **Settings → Keybindings**. With a Ctrl shortcut, hold Ctrl to see the list, press Tab to move, then release Ctrl to open the selected thread. Press Escape to cancel. In split view, the switch happens in the focused pane. Shortcuts you already saved for visit history, `Ctrl+Tab` included, stay as they are.
 - `chat.new` / `chat.newLocal` / `chat.newWithoutProject` (`mod+alt+n`): Start new threads using your [new-thread defaults](./thread-sidebar.md#start-a-thread) or [without a project](./thread-sidebar.md#start-without-a-project).
 
 ## Reserved and platform shortcuts

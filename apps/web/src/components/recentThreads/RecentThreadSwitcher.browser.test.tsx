@@ -1,9 +1,5 @@
 import { RegistryContext } from "@effect/atom-react";
-import {
-  scopedThreadKey,
-  scopeProjectRef,
-  scopeThreadRef,
-} from "@t3tools/client-runtime/environment";
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { scopeProject, scopeThreadShell } from "@t3tools/client-runtime/state/models";
 import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { EnvironmentMachineKind } from "@t3tools/contracts/environment";
@@ -25,7 +21,6 @@ import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
-import { DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import { useThreadSplitStore } from "../thread-split/threadSplitStore";
 import { registerCommands } from "~/shortcuts/dispatcher";
 import { environmentSummaries } from "~/state/presentation";
@@ -42,7 +37,7 @@ const PROJECT_ID = ProjectId.make("project-render");
 const CODEX = ProviderInstanceId.make("codex");
 const AT = DateTime.makeUnsafe("2026-03-17T19:12:28.000Z");
 
-// The browser fixture omits the desktop-only condition on the default shortcuts.
+// Users can bind Ctrl+Tab back to the recent thread switcher.
 const TEST_KEYBINDINGS = compileResolvedKeybindingsConfig([
   { key: "ctrl+tab", command: "thread.recent.next" },
   { key: "ctrl+shift+tab", command: "thread.recent.previous" },
@@ -50,7 +45,6 @@ const TEST_KEYBINDINGS = compileResolvedKeybindingsConfig([
   { key: "ctrl+shift+j", command: "thread.recent.previous" },
   { key: "ctrl+k", command: "thread.recent.previous" },
   { key: "ctrl+s", command: "composer.stash" },
-  { key: "ctrl+l", command: "thread.lastVisited" },
 ]);
 
 const PROJECT = scopeProject(ENVIRONMENT_ID, {
@@ -146,12 +140,6 @@ function createTestRouter(onStash: () => void) {
     },
   });
 
-  const draftRoute = createRoute({
-    getParentRoute: () => rootRoute,
-    path: "/draft/$draftId",
-    component: () => <div>Unsent draft</div>,
-  });
-
   const settingsRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: "/settings",
@@ -167,12 +155,7 @@ function createTestRouter(onStash: () => void) {
   });
 
   return createRouter({
-    routeTree: rootRoute.addChildren([
-      threadRoute,
-      draftRoute,
-      settingsRoute,
-      settingsGeneralRoute,
-    ]),
+    routeTree: rootRoute.addChildren([threadRoute, settingsRoute, settingsGeneralRoute]),
     history: createMemoryHistory({ initialEntries: [pathOf(threadA)] }),
     disableGlobalCatchBoundary: true,
   });
@@ -366,40 +349,6 @@ it("returns to the starting thread on two taps before the first switch resolves"
   await vi.waitFor(() => expect(router.state.location.pathname).toBe(pathOf(threadC)));
 });
 
-it("returns to an unsent draft and coalesces its promotion with the server visit", async () => {
-  const initial = useComposerDraftStore.getState();
-  using stack = new DisposableStack();
-  stack.defer(() => useComposerDraftStore.setState(initial, true));
-  const draftId = DraftId.make("recent-unsent");
-  initial.setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
-    threadId: threadA.id,
-  });
-  initial.setPrompt(draftId, "Unsent prompt");
-  const { router, app } = await renderAfterVisitingThreeThreads();
-  await using _app = app;
-  await act(() => router.navigate({ to: "/draft/$draftId", params: { draftId } }));
-  await userEvent.keyboard("{Control>}{Tab}{/Control}");
-  await vi.waitFor(() => expect(router.history.location.pathname).toBe(pathOf(threadC)));
-  await userEvent.keyboard("{Control>}l");
-  await expect
-    .element(recentThreads().getByRole("option", { selected: true }))
-    .toHaveAccessibleName(/Unsent prompt.*Draft/);
-  await userEvent.keyboard("{/Control}");
-  await vi.waitFor(() => expect(router.history.location.pathname).toBe(`/draft/${draftId}`));
-
-  await act(() => {
-    initial.markDraftThreadPromoting(draftId, scopeThreadRef(ENVIRONMENT_ID, threadA.id));
-    initial.finalizePromotedDraftThread(draftId);
-  });
-  await act(() =>
-    router.navigate({
-      to: "/$environmentId/$threadId",
-      params: { environmentId: ENVIRONMENT_ID, threadId: threadA.id },
-    }),
-  );
-  expect(readThreadVisits().slice(0, 2)).toEqual([threadKeyOf(threadA), threadKeyOf(threadC)]);
-});
-
 it("tracks the focused split pane and switches it without replacing the primary route", async () => {
   const initial = useThreadSplitStore.getState();
   using stack = new DisposableStack();
@@ -414,34 +363,4 @@ it("tracks the focused split pane and switches it without replacing the primary 
   expect(router.history.location.pathname).toBe(pathOf(threadC));
   expect(useThreadSplitStore.getState().secondaryRef?.threadId).toBe(threadA.id);
   expect(readThreadVisits().slice(0, 2)).toEqual([threadKeyOf(threadA), threadKeyOf(threadB)]);
-});
-
-it("captures matching releases after Ctrl commits or the press is blocked", async () => {
-  const { router, composer, app } = await renderAfterVisitingThreeThreads();
-  await using _app = app;
-  const tab = (type: "keydown" | "keyup", options: KeyboardEventInit = {}) =>
-    composer.element().dispatchEvent(
-      new KeyboardEvent(type, {
-        key: "Tab",
-        code: "Tab",
-        bubbles: true,
-        cancelable: true,
-        ...options,
-      }),
-    );
-  await act(() => {
-    expect(tab("keydown", { ctrlKey: true })).toBe(false);
-    window.dispatchEvent(new KeyboardEvent("keyup", { key: "Control" }));
-    expect(tab("keyup")).toBe(false);
-    expect(tab("keyup")).toBe(true);
-  });
-  await vi.waitFor(() => expect(router.history.location.pathname).toBe(pathOf(threadB)));
-  composer.element().setAttribute("data-slot", "dialog-popup");
-  expect(tab("keydown", { ctrlKey: true })).toBe(false);
-  expect(tab("keyup")).toBe(false);
-  composer.element().removeAttribute("data-slot");
-  expect(tab("keydown", { ctrlKey: true, repeat: true })).toBe(false);
-  expect(tab("keydown")).toBe(true);
-  expect(tab("keyup")).toBe(true);
-  expect(router.history.location.pathname).toBe(pathOf(threadB));
 });

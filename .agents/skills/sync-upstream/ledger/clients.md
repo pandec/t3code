@@ -6,8 +6,8 @@ No watchpoint covers this area; the sync owner applies it while resolving confli
 
 - Desktop pop-outs are upstream's full single-thread workspace with their own router and key scope; the fork's split-pane gate (`isThreadPaneActive`) applies only in the main window, and pop-out listeners bind to the owner window. Gate new pane-local keyboard handlers with `isThreadPaneActive`, and route thread navigation through `openThreadInActivePane`/`useThreadLinkClick`. Palette and thread actions, new upstream ones included, target the active pane's thread (`currentThreadRef`), not the routed one.
 - Desktop app links (`t3code*://new|threads`) accept only the running build's scheme (`DesktopClerk.openAppLink`); `pair` links stay scheme-agnostic.
-- Ctrl+Tab stays on the fork's recent threads: drop upstream's `thread.next`/`thread.previous` Ctrl+Tab defaults, their late migrations and the tests for them.
-- `RecentThreadSwitcher` handles both recent-thread commands and the legacy `thread.lastVisited` binding. Keep recording focused-pane visits, including drafts. Snoozing or archiving the open thread leaves the reader on it: drop upstream's forward navigation (snooze) and new draft (archive).
+- Ctrl+Tab uses upstream's defaults and upstream's `RecentThreadSwitcher`. The fork adds two things: the switcher records and opens threads in the focused split pane, and saved history shortcuts survive. Leave out upstream's late migrations that turn `thread.recent.*` into sidebar order, and keep the alias for the old `thread.lastVisited` name in the contracts `keybindings.ts`.
+- Snoozing or archiving the open thread leaves the reader on it: drop upstream's forward navigation (snooze) and new draft (archive).
 - The fork keeps its palette submenus, accents, actions and row spacing over upstream's palette; current-thread rows come from upstream's `CommandPaletteThreadActions`.
 - Linear links in web messages (linear.app URLs, bare team keys) open the fork Linear panel; upstream's issue tracker owns every other issue link.
 - Queued-edit recovery keeps the fork's append-and-rescue (`queuedMessageEdit.ts`) over upstream's discard-on-occupied-draft rules.
@@ -17,7 +17,7 @@ No watchpoint covers this area; the sync owner applies it while resolving confli
 - The Working section uses client-runtime's `isThreadWorking`, which carries the fork's Monitoring rule.
 - One group system runs per environment: `threadGroupsEnabled` on selects upstream groups, off selects Thread groups (BD). `environmentThreadsAtom` strips the inactive system's membership (`group` or `customGroupId`); fork group UI and defaults gate through `customThreadGroups{Active,Available,Mode}` (`@t3tools/shared/threadGroups`), never raw capability or setting reads.
 - The fork keeps the context meter that upstream removed: `contextWindowMeterEnabled` and its Labs `LegacyFeaturesSection` row.
-- Fork lists and counts (groups, archives, prewarm, offline overlay, Ctrl+Tab) filter with `isListedThreadLineage`. Upstream tag hiding also covers fork lists and open split panes; adopt its off-shell archive blocking only while it is enabled.
+- Fork lists and counts (groups, archives, prewarm, offline overlay) filter with `isListedThreadLineage`. Upstream tag hiding also covers fork lists and open split panes; adopt its off-shell archive blocking only while it is enabled.
 - Web keeps the fork's project allowlist, hidden projects and environment filter; upstream's last-used new-thread project applies only when they show it (`readSidebarProjectFilter`). Upstream's multi-project select stays dropped: delete upstream files only it uses, such as `ProjectComboboxRow.tsx`.
 - Cards pin from the fork's hover action (upstream's card pin button stays dropped), and the fork keeps its two-rail minimap.
 - Upstream's `threadRowLayout.ts` is the only row renderer on web and mobile. Fork Extras settings only seed its default (`forkSidebarDefaultStoredLayout`); a saved layout wins.

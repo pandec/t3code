@@ -7258,7 +7258,6 @@
   "7d63b633f9abbc41": [["total", "plural", { "one": ["Closed ", ["closed"], " of ", ["total"], " pull request"], "other": ["Closed ", ["closed"], " of ", ["total"], " pull requests"] }]],
   "57ea90f3b2eb4784": [["closed", "plural", { "one": ["Closed ", ["closed"], " pull request"], "other": ["Closed ", ["closed"], " pull requests"] }]],
   "095a31bac63ac346": "Unable to update the thread pull request",
-  "0f5b427987aa98b9": "Draft",
   "9ac86d9a92dfda2c": "current",
   "bbfee7d6375fc94b": [["position"], " of ", ["count"]],
   "f52752fa2ecef485": "Current",

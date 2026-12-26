@@ -83,9 +83,7 @@ export function switcherKeyEvent(
   if (press.key === "Escape") return { type: "cancel" };
   // Ctrl's key-up was missed, such as when it was released over another window.
   if (!press.ctrlKey) return { type: "commit" };
-  if (command === "thread.recent.next" || command === "thread.lastVisited") {
-    return { type: "tab", backwards: false };
-  }
+  if (command === "thread.recent.next") return { type: "tab", backwards: false };
   if (command === "thread.recent.previous") return { type: "tab", backwards: true };
   if (press.key === "Tab") return { type: "tab", backwards: press.shiftKey };
   if (press.key === "Enter") return { type: "commit" };

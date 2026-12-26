@@ -1,16 +1,12 @@
-import {
-  threadVisitHistory,
-  threadVisitKey,
-  type ThreadVisitResolver,
-} from "../../threadLastVisited";
+/** This window's thread visits, most recent first. Lives in memory only. */
+let visits: readonly string[] = [];
 
-export function readThreadVisits(resolve?: ThreadVisitResolver): readonly string[] {
-  const keys = new Set<string>();
-  for (const visit of threadVisitHistory.read()) {
-    const target = resolve ? resolve(visit) : visit;
-    if (target) keys.add(threadVisitKey(target));
-  }
-  return [...keys];
+export function readThreadVisits(): readonly string[] {
+  return visits;
+}
+
+export function recordThreadVisit(threadKey: string): void {
+  visits = [threadKey, ...visits.filter((key) => key !== threadKey)];
 }
 
 let switcherOpen = false;
