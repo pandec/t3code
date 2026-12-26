@@ -210,7 +210,15 @@ const makeFixture = Effect.gen(function* () {
 type Fixture = Effect.Success<typeof makeFixture>;
 
 const TestLayer = GitVcsDriver.layer.pipe(
-  Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "deleted-worktree-" })),
+  Layer.provideMerge(
+    Layer.unwrap(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const parent = yield* fs.makeTempDirectoryScoped({ prefix: "deleted-worktree-" });
+        return ServerConfig.layerTest(process.cwd(), `${yield* fs.realPath(parent)}/.t3`);
+      }),
+    ),
+  ),
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
 
@@ -381,10 +389,36 @@ it.effect.each(guards)("keeps the worktree because of %s", ([, reason, block]) =
   }).pipe(Effect.provide(TestLayer)),
 );
 
+it.effect("deletes only inside this instance's managed worktree folders", () =>
+  Effect.gen(function* () {
+    const fixture = yield* makeFixture;
+    const { state, fs, repo, command } = fixture;
+    const elsewhere = yield* fs.realPath(
+      yield* fs.makeTempDirectoryScoped({ prefix: "removal-elsewhere-" }),
+    );
+    const worktree = `${elsewhere}/real`;
+    yield* command(repo, ["worktree", "add", "-b", "real", worktree]);
+    state.deleted = { ...fixture.deleted, branch: "real", worktreePath: worktree };
+    const remove = fixture.service.remove({ ...fixture.input, path: worktree });
+    assert.include((yield* Effect.flip(remove)).reason, "Outside the managed worktree folder");
+    state.settings = { ...state.settings, worktreesDirectory: elsewhere };
+    // A git worktree's dev home holds a copy of real settings, so they do not count there.
+    const config = yield* ServerConfig.ServerConfig;
+    const gitFile = `${config.baseDir.slice(0, -"/.t3".length)}/.git`;
+    yield* fs.writeFileString(gitFile, `gitdir: ${repo}/.git/worktrees/dev\n`);
+    assert.include((yield* Effect.flip(remove)).reason, "Outside the managed worktree folder");
+    assert.isTrue(yield* fs.exists(`${worktree}/tracked.txt`));
+    yield* fs.remove(gitFile);
+    yield* remove;
+    assert.isFalse(yield* fs.exists(worktree));
+  }).pipe(Effect.provide(TestLayer)),
+);
+
 it.effect("removes a task folder whole, or reports the checkout that stays", () =>
   Effect.gen(function* () {
     const fixture = yield* makeFixture;
     const { state, worktree, repo, fs } = fixture;
+    const commands: unknown[] = [];
     let kept: ReadonlyArray<{ readonly path: string; readonly reason: string }> = [
       { path: worktree, reason: "has uncommitted changes (1 file)" },
     ];
@@ -402,14 +436,28 @@ it.effect("removes a task folder whole, or reports the checkout that stays", () 
       remove: (input) =>
         Effect.gen(function* () {
           assert.isFalse(input.force);
+          commands.push(input.projectCommands);
           assert.isNull(yield* input.guard!);
+          for (const phase of ["teardown", "remove"] as const) {
+            const checkout = { worktreePath: worktree, repositoryPath: repo };
+            const inspected = yield* input.inspect!(checkout, phase);
+            assert.isNull(inspected.keep);
+            // Written after the inspection, as while another checkout is measured.
+            yield* fs.writeFileString(`${worktree}/.env`, "SECRET=1");
+            assert.include(yield* inspected.recheck!, ".env");
+            yield* fs.remove(`${worktree}/.env`);
+            assert.isNull(yield* inspected.recheck!);
+          }
           if (kept.length === 0) yield* fs.remove(worktree, { recursive: true });
           return { removed: [], kept };
         }).pipe(Effect.orDie),
     };
     assert.include((yield* Effect.flip(fixture.remove)).reason, "uncommitted changes");
     kept = [];
+    // A link below full access started this thread, so the project's commands stay off.
+    state.deleted = { ...state.deleted, linkOrigin: { sessionId: "link", label: "Link" } };
     yield* fixture.remove;
+    assert.deepEqual(commands, ["permitted", "request-not-permitted"]);
     assert.isFalse(yield* fs.exists(worktree));
   }).pipe(Effect.provide(TestLayer)),
 );

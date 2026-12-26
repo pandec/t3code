@@ -369,8 +369,20 @@ export class StorageCleanup extends Context.Service<
       /** Undefined skips the branch comparison, for a task folder's other checkouts. */
       readonly branch: string | undefined;
       readonly rules: WorktreeCleanupRules;
+      /** Checkouts the task folder removes before this one; at "remove" they must be gone. */
       readonly nestedCheckouts?: ReadonlySet<string>;
-    }) => Effect.Effect<{ readonly keep: string | null; readonly force: boolean }>;
+      readonly phase: "teardown" | "remove";
+    }) => Effect.Effect<
+      {
+        readonly keep: string | null;
+        readonly force: boolean;
+        /** The repository that owns the checkout, which the project folder need not be. */
+        readonly repository: string;
+        /** The checks that read files, again: a file written since the inspection keeps the checkout. */
+        readonly recheck: Effect.Effect<string | null>;
+      },
+      GitCommandError | PlatformError.PlatformError
+    >;
     readonly latestReport: Effect.Effect<StorageCleanupReport | null>;
     readonly reports: Stream.Stream<StorageCleanupReport | null>;
     readonly drain: Effect.Effect<void>;
@@ -3403,25 +3415,36 @@ const make = Effect.gen(function* () {
   const inspectConfirmedRemoval: StorageCleanup["Service"]["inspectConfirmedRemoval"] = Effect.fn(
     "StorageCleanup.inspectConfirmedRemoval",
   )(
-    function* ({ worktreePath, branch, rules, nestedCheckouts = new Set<string>() }) {
-      const keep = (reason: string) => ({ keep: reason, force: false });
-      if (yield* mayBeSpLabWorktree(fs, path, worktreePath)) return keep(LAB_WORKTREE_REASON);
-      // Measuring takes time, so the files are looked at after it.
-      const measured = yield* measureWorktreeBounded(worktreePath, true, nestedCheckouts);
-      if (measured.reason !== null) return keep(measured.reason);
-      if (yield* branchChanged(worktreePath, branch)) return keep("repository or branch changed");
+    function* ({ worktreePath, branch, rules, nestedCheckouts = new Set<string>(), phase }) {
+      // Once force rests on nested gitlinks it is earned again: Git then skips its own check.
+      let nestedForce = false;
+      const check = Effect.fnUntraced(
+        function* (gitlinks: Gitlink[] | undefined) {
+          if (yield* mayBeSpLabWorktree(fs, path, worktreePath)) return LAB_WORKTREE_REASON;
+          if (yield* branchChanged(worktreePath, branch)) return "repository or branch changed";
+          if (nestedForce && !(yield* nestedGitlinksOnly(worktreePath, nestedCheckouts)))
+            return "nested checkouts changed since check";
+          return yield* localChangesReason(worktreePath, rules, nestedCheckouts, gitlinks);
+        },
+        Effect.catch((error) => Effect.succeed(cleanupFailureReason(error))),
+        Effect.provideService(FileSystem.FileSystem, fs),
+        Effect.provideService(Path.Path, path),
+      );
+      const recheck = check(undefined);
+      const repository = yield* worktreeRepository(worktreePath);
+      const keep = (reason: string) => ({ keep: reason, force: false, repository, recheck });
+      const measuredNested = phase === "teardown" ? nestedCheckouts : undefined;
       const gitlinks: Gitlink[] = [];
-      const changes = yield* localChangesReason(worktreePath, rules, nestedCheckouts, gitlinks);
-      if (changes !== null) return keep(changes);
-      const submodules = yield* submoduleRemoval(worktreePath, rules, gitlinks, nestedCheckouts);
+      const reason = yield* check(gitlinks);
+      if (reason !== null) return keep(reason);
+      const measured = yield* measureWorktreeBounded(worktreePath, true, measuredNested);
+      if (measured.reason !== null) return keep(measured.reason);
+      const submodules = yield* submoduleRemoval(worktreePath, rules, gitlinks, measuredNested);
       if (submodules.reason !== null) return keep(submodules.reason);
-      const force = submodules.force || (yield* nestedGitlinksOnly(worktreePath, nestedCheckouts));
-      return {
-        keep: force ? yield* localChangesReason(worktreePath, rules, nestedCheckouts) : null,
-        force,
-      };
+      nestedForce = !submodules.force && (yield* nestedGitlinksOnly(worktreePath, nestedCheckouts));
+      const force = submodules.force || nestedForce;
+      return { keep: yield* recheck, force, repository, recheck };
     },
-    Effect.catch((error) => Effect.succeed({ keep: cleanupFailureReason(error), force: false })),
     Effect.provideService(FileSystem.FileSystem, fs),
     Effect.provideService(Path.Path, path),
   );

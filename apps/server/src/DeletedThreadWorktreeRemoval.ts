@@ -8,16 +8,20 @@ import {
   DeletedThreadWorktreeError,
   type VcsRemoveDeletedThreadWorktreeInput,
 } from "@t3tools/contracts/git";
+import { resolveWorktreeT3Home } from "@t3tools/shared/devHome";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { isWslSharePath } from "@t3tools/shared/path";
 import { resolveWorktreeCleanup } from "@t3tools/shared/projectSettings";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import * as ServerConfig from "./config.ts";
 import * as GitManager from "./git/GitManager.ts";
 import * as PendingSettleScripts from "./orchestration-v2/PendingSettleScripts.ts";
 import * as ProjectionStore from "./orchestration-v2/ProjectionStore.ts";
@@ -43,6 +47,7 @@ import {
   readWorktreeThreads,
   worktreeInUse,
 } from "./worktreeInUse.ts";
+import { isFilesystemRoot, managedWorktreesDirectories } from "./worktreesDirectory.ts";
 
 /** Sequences upstream's cleanup does not check: their state is lost with the checkout. */
 const PAUSED_SEQUENCES = ["CHERRY_PICK_HEAD", "REVERT_HEAD", "sequencer"];
@@ -66,6 +71,7 @@ export class DeletedThreadWorktreeRemoval extends Context.Service<
 >()("t3/DeletedThreadWorktreeRemoval") {}
 
 const make = Effect.gen(function* () {
+  const config = yield* ServerConfig.ServerConfig;
   const settings = yield* ServerSettings.ServerSettingsService;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const projectStore = yield* ProjectStore.ProjectStoreV2;
@@ -91,6 +97,33 @@ const make = Effect.gen(function* () {
     return false;
   });
 
+  /** Why a checkout is not T3's to delete, by its location alone. */
+  const locationReason = Effect.fnUntraced(function* (checkout: string) {
+    const realPath = yield* fs.realPath(checkout);
+    // A symlinked parent (a linked drive) is fine, a symlinked worktree directory is not.
+    if (realPath !== path.join(yield* fs.realPath(path.dirname(checkout)), path.basename(checkout)))
+      return "worktree is a symbolic link";
+    // A git worktree's dev home is seeded from real data, so its threads and any copied settings
+    // can point at the developer's real worktrees.
+    const isWorktreeDevHome =
+      (yield* resolveWorktreeT3Home(config.baseDir)) === path.resolve(config.baseDir);
+    const directories = isWorktreeDevHome
+      ? [config.worktreesDir]
+      : managedWorktreesDirectories(
+          yield* settings.getSettings,
+          config.worktreesDir,
+          path,
+          yield* HostProcess.HomeDirectory,
+        );
+    for (const directory of directories) {
+      const root = yield* canonicalWorkspacePath(directory);
+      if (isFilesystemRoot(root, path) || path.relative(root, realPath) === "") continue;
+      if (isWithinRoot(path, realPath, root))
+        return (yield* isLinkedWorktree(checkout)) ? null : "not a linked worktree";
+    }
+    return "outside the managed worktree folder";
+  });
+
   const remove = Effect.fn("DeletedThreadWorktreeRemoval.remove")(
     function* (input: Parameters<DeletedThreadWorktreeRemoval["Service"]["remove"]>[0]) {
       const readThread = projections.getThreadRecords(input.threadId, ["runs"], {
@@ -112,22 +145,16 @@ const make = Effect.gen(function* () {
       const { branch } = thread;
       const recordedPath = path.resolve(input.path);
       const worktreePath = yield* fs.realPath(recordedPath);
-      // A symlinked parent (a linked drive) is fine, a symlinked worktree directory is not.
-      if (
-        worktreePath !==
-        path.join(yield* fs.realPath(path.dirname(recordedPath)), path.basename(recordedPath))
-      )
-        return yield* refuse("worktree is a symbolic link");
-
       const taskFolder = yield* taskFolders.find(worktreePath);
+      // Checked for each checkout of a task folder when it is inspected.
+      const location = taskFolder === null ? yield* locationReason(recordedPath) : null;
+      if (location !== null) return yield* refuse(location);
       if (
         taskFolder !== null &&
         worktreePath !== (yield* canonicalWorkspacePath(taskFolder.root)) &&
         worktreePath !== (yield* canonicalWorkspacePath(taskFolder.projectPath))
       )
         return yield* refuse("worktree belongs to another task folder");
-      if (taskFolder === null && !(yield* isLinkedWorktree(worktreePath)))
-        return yield* refuse("not a linked worktree");
       // A task folder is guarded whole: its root and each checkout recorded outside it.
       const footprint: string[] = [];
       for (const target of taskFolder === null
@@ -147,6 +174,8 @@ const make = Effect.gen(function* () {
         const { thread: current, runs } = yield* readThread;
         if (
           current.deletedAt === null ||
+          // Re-imported and deleted again: that deletion has its own confirmation.
+          !Equal.equals(current.deletedAt, thread.deletedAt) ||
           current.projectId !== thread.projectId ||
           current.worktreePath !== thread.worktreePath ||
           current.branch !== branch
@@ -192,19 +221,36 @@ const make = Effect.gen(function* () {
       const inspect = Effect.fnUntraced(function* (
         checkout: string,
         checkoutBranch: string | undefined,
-        nestedCheckouts?: ReadonlySet<string>,
+        phase: "teardown" | "remove",
+        nestedCheckouts: ReadonlySet<string> = new Set(),
       ) {
         const rules = yield* readRules;
-        const allowUntracked = rules.worktreeKeepWhen === "tracked-changes";
-        if (yield* hasPausedSequence(checkout))
-          return { keep: "a Git operation is paused", force: false, allowUntracked };
         const verdict = yield* storageCleanup.inspectConfirmedRemoval({
           worktreePath: checkout,
           branch: checkoutBranch,
           rules,
-          ...(nestedCheckouts === undefined ? {} : { nestedCheckouts }),
+          phase,
+          nestedCheckouts,
         });
-        return { ...verdict, allowUntracked };
+        // The inspection takes time: these run again after it and right before the deletion.
+        const recheck = Effect.gen(function* () {
+          const reason = yield* locationReason(checkout);
+          if (reason !== null) return reason;
+          if (!Equal.equals(yield* readRules, rules)) return "settings changed since check";
+          if (yield* hasPausedSequence(checkout)) return "a Git operation is paused";
+          return yield* verdict.recheck;
+        }).pipe(
+          Effect.catch((error) => Effect.succeed(error.message)),
+          Effect.provideService(FileSystem.FileSystem, fs),
+          Effect.provideService(Path.Path, path),
+        );
+        return {
+          keep: verdict.keep ?? (yield* recheck),
+          force: verdict.force,
+          repository: verdict.repository,
+          allowUntracked: rules.worktreeKeepWhen === "tracked-changes",
+          recheck,
+        };
       });
 
       yield* withWorkspaceLease(
@@ -221,7 +267,11 @@ const make = Effect.gen(function* () {
               root: taskFolder.root,
               force: false,
               forget: true,
-              projectCommands: input.projectCommands,
+              // The thread's own link still limits it when the deleting session may run commands.
+              projectCommands:
+                input.projectCommands === "permitted"
+                  ? TaskFolders.projectCommandsForLink(thread.linkOrigin)
+                  : input.projectCommands,
               guard: keepReason.pipe(
                 Effect.catch((error) => Effect.succeed(error.message)),
                 Effect.provideService(FileSystem.FileSystem, fs),
@@ -230,10 +280,11 @@ const make = Effect.gen(function* () {
                 Effect.provideService(ProjectionStore.ProjectionStoreV2, projections),
                 Effect.provideService(ProjectStore.ProjectStoreV2, projectStore),
               ),
-              inspect: (checkout) =>
+              inspect: (checkout, phase) =>
                 inspect(
                   checkout.worktreePath,
                   undefined,
+                  phase,
                   new Set(
                     taskFolder.repositories
                       .filter(
@@ -256,14 +307,16 @@ const make = Effect.gen(function* () {
             });
             if (kept.length > 0) return yield* refuse(kept[0]!.reason);
           } else {
-            const { keep, force, allowUntracked } = yield* inspect(worktreePath, branch);
-            if (keep !== null) return yield* refuse(keep);
-            // The inspection takes time: what started meanwhile still keeps the checkout.
-            const after = yield* keepReason;
-            if (after !== null) return yield* refuse(after);
+            const { keep, force, repository, allowUntracked, recheck } = yield* inspect(
+              recordedPath,
+              branch,
+              "remove",
+            );
+            const reason = keep ?? (yield* keepReason) ?? (yield* recheck);
+            if (reason !== null) return yield* refuse(reason);
             yield* removeLinkedWorktree({
               operation: "DeletedThreadWorktreeRemoval.remove",
-              cwd: input.cwd,
+              cwd: repository,
               worktreePath,
               force,
               allowUntracked,
