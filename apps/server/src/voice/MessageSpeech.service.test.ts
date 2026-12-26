@@ -124,6 +124,18 @@ it.layer(TestLayer)("agent voice replies", (it) => {
         assert.deepEqual(yield* takeRecordedIds(updates), []);
       }
 
+      // A full directory in the file's place cannot be removed: its row stays for the next pass.
+      const blocked = (yield* Path.Path).join(attachmentsDir, "speech-user-listened.wav");
+      yield* fileSystem.remove(blocked);
+      yield* fileSystem.makeDirectory(`${blocked}/held`, { recursive: true });
+      yield* service.purge;
+      assert.deepEqual(yield* sql`SELECT speech_id FROM fork_message_speech ORDER BY speech_id`, [
+        { speech_id: "speech-agent-kept" },
+        { speech_id: "speech-user-listened" },
+      ]);
+      yield* fileSystem.remove(blocked, { recursive: true });
+      yield* fileSystem.writeFileString(blocked, "audio");
+
       yield* service.purge;
       yield* service.purge;
 
