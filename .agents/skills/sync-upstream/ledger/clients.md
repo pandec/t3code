@@ -21,7 +21,9 @@ No watchpoint covers this area; the sync owner applies it while resolving confli
 - Web uses upstream's project scope, environment filter, header and `Projects` menu (`SidebarThreadHeader`, `SidebarProjectScopeMenu`). The fork adds its work filter and thread group buttons through the header's `projectScope` slot (`SidebarHeaderExtras.tsx`), a **Filter by** project item in the thread menu, and a second `resolveSidebarRouteReveal` call for the other split pane. The recent-archive shelf follows the same scope.
 - Cards pin from the fork's hover action (upstream's card pin button stays dropped), and the fork keeps its two-rail minimap.
 - Upstream's `threadRowLayout.ts` is the only row renderer on web and mobile. Fork Extras settings only seed its default (`forkSidebarDefaultStoredLayout`); a saved layout wins.
-- Web `Sidebar.tsx` keeps the fork's `partitionSidebarThreads` and shelves (upstream's `deriveThreadListShelves` has no secondary-pane route key): port upstream Sidebar edits onto the fork file instead of resolving its hunks.
+- Web `Sidebar.tsx` is upstream's file with fork hooks. Resolve its conflicts hunk by hunk. Fork code lives in `apps/web/src/components/sidebar/`; put new fork code there too:
+  - `forkSidebarThreads.ts` replaces upstream's `useSidebarThreads` and `partitionSidebarThreads` (custom groups, foldable shelves, work filters, held drops; upstream's `deriveThreadListShelves` has no secondary-pane route key). When upstream changes those two functions in `Sidebar.tsx`, port the change there.
+  - `sidebarSplitRow.ts` (split pane row and reveal), `SidebarRecentArchive.tsx`, `SidebarShelfHeaders.tsx`, `SidebarHeaderExtras.tsx`, `sidebarActiveWork.ts` and `forkThreadActions.ts` (custom group menus, action errors).
 
 ## Mobile
 
