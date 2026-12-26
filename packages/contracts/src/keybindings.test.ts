@@ -14,6 +14,8 @@ const decode = <S extends Schema.Top>(
     never
   >;
 
+const encodeKeybindings = Schema.encodeEffect(ResolvedKeybindingsConfig);
+
 it.effect("parses fork thread commands", () =>
   Effect.gen(function* () {
     const parsedThreadArchive = yield* decode(KeybindingRule, {
@@ -39,6 +41,22 @@ const shortcut = {
   altKey: false,
   modKey: true,
 };
+
+it.effect(
+  "reads the fork's old recent-thread command from an older server and writes the new one",
+  () =>
+    Effect.gen(function* () {
+      const parsed = yield* decode(ResolvedKeybindingsConfig, [
+        { command: "thread.lastVisited", shortcut },
+      ]);
+      assert.deepEqual(
+        parsed.map((rule) => rule.command),
+        ["thread.recent.next"],
+      );
+      const encoded = yield* encodeKeybindings(parsed);
+      assert.deepInclude(encoded[0], { command: "thread.recent.next" });
+    }),
+);
 
 it.effect("drops resolved rules with commands this build does not know", () =>
   Effect.gen(function* () {

@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import * as SchemaTransformation from "effect/SchemaTransformation";
 import { ForwardCompatibleArray, TrimmedString } from "./baseSchemas.ts";
 
 const MAX_KEYBINDING_VALUE_LENGTH = 64;
@@ -144,9 +145,21 @@ export const SCRIPT_RUN_COMMAND_PATTERN = Schema.TemplateLiteral([
   Schema.Literal(".run"),
 ]);
 
+// Fork: the name saved configs and fork servers from before upstream's switcher use.
+const LegacyRecentThreadCommand = Schema.Literal("thread.lastVisited").pipe(
+  Schema.decodeTo(
+    Schema.Literal("thread.recent.next"),
+    SchemaTransformation.transform({
+      decode: () => "thread.recent.next" as const,
+      encode: () => "thread.lastVisited" as const,
+    }),
+  ),
+);
+
 export const KeybindingCommand = Schema.Union([
   Schema.Literals(STATIC_KEYBINDING_COMMANDS),
   SCRIPT_RUN_COMMAND_PATTERN,
+  LegacyRecentThreadCommand,
 ]);
 export type KeybindingCommand = typeof KeybindingCommand.Type;
 

@@ -27,6 +27,5 @@
   "apps/web/src/components/pullRequest/PullRequestDetailPanel.browser.test.tsx",
   "apps/web/src/components/settings/PromptsSettings.browser.test.tsx",
   "apps/web/src/components/thread-split/threadSplitStore.test.ts",
-  "apps/web/src/state/usage.browser.test.tsx",
-  "apps/web/src/threadVisitTargets.test.ts"
+  "apps/web/src/state/usage.browser.test.tsx"
 ]

@@ -214,14 +214,7 @@ function encodeWhenAst(node: KeybindingWhenNode): string {
 
 const RawKeybindingsEntries = fromLenientJson(Schema.Array(Schema.Unknown));
 const RawKeybindingsEntriesPrettyJson = fromJsonStringPretty(Schema.Array(Schema.Unknown));
-const decodeCurrentKeybindingRuleExit = Schema.decodeUnknownExit(KeybindingRule);
-// Fork: configs saved before upstream's switcher call the forward switch "thread.lastVisited".
-const decodeKeybindingRuleExit = (entry: unknown) =>
-  decodeCurrentKeybindingRuleExit(
-    Predicate.isObject(entry) && "command" in entry && entry.command === "thread.lastVisited"
-      ? { ...entry, command: "thread.recent.next" }
-      : entry,
-  );
+const decodeKeybindingRuleExit = Schema.decodeUnknownExit(KeybindingRule);
 const decodeResolvedKeybindingFromConfigExit = Schema.decodeExit(ResolvedKeybindingFromConfig);
 const decodeRawKeybindingsEntriesExit = Schema.decodeUnknownExit(RawKeybindingsEntries);
 const encodeRawKeybindingsEntriesPrettyJson = Schema.encodeEffect(RawKeybindingsEntriesPrettyJson);
