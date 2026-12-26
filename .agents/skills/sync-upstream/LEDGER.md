@@ -42,5 +42,5 @@ Watchpoints, with their path globs and reviewer questions, live in `sync-paths.j
 
 ## Due dates
 
-- **Full audit** next due **2026-12-21** (last run 2026-11-21, all areas). Scope: fork hooks rebuilt in upstream v2 paths, especially lifecycle/worktree ownership, upstream thread actions that bypass split-pane targeting or archive-when-done, and reasoning propagation into voice and client caches.
+- **Full audit** next due **2027-01-25** (last run 2026-11-21, all areas). Scope: fork hooks rebuilt in upstream v2 paths, especially lifecycle/worktree ownership, upstream thread actions that bypass split-pane targeting or archive-when-done, and reasoning propagation into voice and client caches.
 - **Ledger prune** next due **2027-01-08**. Procedure: verify each entry here and in `ledger/` against the code and tests, remove stale ones, convert testable ones into tests, then set the next date 14 days out.
