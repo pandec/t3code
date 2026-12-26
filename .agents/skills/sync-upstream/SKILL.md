@@ -73,7 +73,7 @@ While decisions are open, the merge owner may start the merge and resolve files 
 5. If a conflict reveals a new overlap, add its files to the waiting list and send the user the new decision.
 6. Do not edit files on the waiting list, commit, push or run the full suite before the user answers.
 7. If the free files are done first, report what waits and end the turn. Leave the merge open. Never run `git merge --abort` without the user's approval, because it discards the early work.
-8. After the answer, resolve the waiting list, recheck early files that the answer affects, and continue with step 5.
+8. After the answer, resolve the waiting list, recheck early files that the answer affects, run `fixups` and `assert` from step 4, and continue with step 5, "Validate and publish".
 
 ## 5. Validate and publish
 
