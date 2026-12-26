@@ -764,6 +764,23 @@ const layerThreadPullRequestWorker = Layer.effectDiscard(
   ThreadPullRequestService.make.pipe(Effect.flatMap((service) => service.start())),
 ).pipe(Layer.provide(layerPullRequestService));
 
+// The removed Linear issue panel stored a personal API key that nothing reads any more. Parked,
+// so a failed update trial leaves the key for the build it returns to.
+const layerLinearPanelKeyRemoval = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const secrets = yield* ServerSecretStore.ServerSecretStore;
+    yield* ServerActivation.forkParked(
+      secrets.remove("linear-api-key").pipe(
+        Effect.catch((error) =>
+          Effect.logWarning("could not remove the unused Linear API key", {
+            errorTag: error._tag,
+          }),
+        ),
+      ),
+    );
+  }),
+);
+
 // Deleting a thread leaves its voice replies, audio included, to this purge: once at startup (catching up after a crash), then after
 // every deletion.
 const layerMessageSpeechPurge = Layer.effectDiscard(
@@ -855,6 +872,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   ),
   layerThreadPullRequestWorker,
   layerMessageSpeechPurge,
+  layerLinearPanelKeyRemoval,
   KeepAwake.layer,
   DelegatedTaskAnalytics.layer,
   Layer.effectDiscard(

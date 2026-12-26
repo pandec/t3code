@@ -49,7 +49,6 @@ import { ProjectScript, type ProjectMutation } from "./project.ts";
 import { DEFAULT_RUNTIME_MODE, RuntimeMode } from "./providerPolicy.ts";
 import { BrowserProfile, BrowserProfileId, DEFAULT_BROWSER_PROFILE_ID } from "./browserProfile.ts";
 import { BrowserExtensionSettingsById } from "./browserExtension.ts";
-import { LINEAR_TEAM_KEY_SOURCE } from "./linear.ts";
 import {
   BrowserRecordingFrameRate,
   DEFAULT_BROWSER_RECORDING_FRAME_RATE,
@@ -433,33 +432,6 @@ export const OpenRouterCreditsBudgetUsd = Schema.Number.check(
 );
 export type OpenRouterCreditsBudgetUsd = typeof OpenRouterCreditsBudgetUsd.Type;
 
-const LINEAR_TEAM_KEY_PATTERN = new RegExp(`^${LINEAR_TEAM_KEY_SOURCE}$`, "u");
-export const LinearTeamKey = Schema.String.check(Schema.isPattern(LINEAR_TEAM_KEY_PATTERN));
-export type LinearTeamKey = typeof LinearTeamKey.Type;
-
-export function normalizeLinearTeamKeys(
-  values: ReadonlyArray<string>,
-): ReadonlyArray<LinearTeamKey> {
-  return [
-    ...new Set(
-      values
-        .map((value) => value.trim().toUpperCase())
-        .filter((value): value is LinearTeamKey => LINEAR_TEAM_KEY_PATTERN.test(value)),
-    ),
-  ];
-}
-
-export const LinearTeamKeys = Schema.Array(Schema.String).pipe(
-  Schema.decodeTo(
-    Schema.Array(LinearTeamKey),
-    SchemaTransformation.transform({
-      decode: normalizeLinearTeamKeys,
-      encode: normalizeLinearTeamKeys,
-    }),
-  ),
-);
-export type LinearTeamKeys = typeof LinearTeamKeys.Type;
-
 export const MIN_ACCENT_TINT_INTENSITY_PERCENT = 4;
 export const MAX_ACCENT_TINT_INTENSITY_PERCENT = 30;
 export const AccentTintIntensityPercent = Schema.Int.check(
@@ -797,8 +769,6 @@ export const ClientSettingsSchema = Schema.Struct({
   openRouterCreditsBudgetUsd: Schema.NullOr(OpenRouterCreditsBudgetUsd).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
-  /** Web-only: team keys whose bare Linear identifiers become issue links. */
-  linearTeamKeys: LinearTeamKeys.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   pullRequestMergeMethodOverrides: Schema.Record(
     TrimmedNonEmptyString,
     PullRequestMergeMethod,

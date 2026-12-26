@@ -165,9 +165,6 @@ function reopenPanelTab(
     case "pull-request":
       panels.openPullRequest(ref, surface);
       break;
-    case "linear-issue":
-      panels.openLinearIssue(ref, surface.identifier);
-      break;
     case "issue":
       panels.openIssue(ref, surface);
       break;

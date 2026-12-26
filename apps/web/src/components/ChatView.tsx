@@ -4363,7 +4363,6 @@ export default function ChatView(props: ChatViewProps) {
         onAttachFile: canAttachPreviewFile ? onAttachPreviewFile : undefined,
         onPendingChange: handleFilePendingChangeStable,
       }}
-      linearIssuesSupported={serverConfig?.environment.capabilities.linearIssues === true}
     />
   ) : null;
   const panelToggleControlProps = {

@@ -276,13 +276,6 @@ import * as ProviderUsageRefresh from "./provider/ProviderUsageRefresh.ts";
 import * as ProviderInstanceRegistry from "./provider/ProviderInstanceRegistry.ts";
 import { configureOpenRouterCredits, readOpenRouterCredits } from "./provider/openRouterCredits.ts";
 import { MessageSpeech } from "./voice/MessageSpeech.ts";
-import {
-  configureLinear,
-  createLinearComment,
-  readLinearComments,
-  readLinearIssue,
-  readLinearStatus,
-} from "./linear/LinearApi.ts";
 import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as AcpRegistrySupport from "@t3tools/provider-acp-registry/server/AcpRegistrySupport";
@@ -3987,14 +3980,6 @@ const inferredLayerWsRpc = (
             ),
           [WS_METHODS.voiceSubscribeMessageSpeech]: (input) =>
             messageSpeech.streamThread(input.threadId),
-          [WS_METHODS.linearStatus]: (_input) => provideSecretHttpServices(readLinearStatus),
-          [WS_METHODS.linearConfigure]: (input) =>
-            provideSecretHttpServices(configureLinear(input.apiKey)),
-          [WS_METHODS.linearIssue]: (input) => provideSecretHttpServices(readLinearIssue(input)),
-          [WS_METHODS.linearComments]: (input) =>
-            provideSecretHttpServices(readLinearComments(input)),
-          [WS_METHODS.linearCreateComment]: (input) =>
-            provideSecretHttpServices(createLinearComment(input)),
           [WS_METHODS.labsSubscribe]: (_input) => labs.subscribe,
           [WS_METHODS.labsGetInventory]: (_input) => labs.getInventory,
           [WS_METHODS.labsPrepareThread]: (input) =>

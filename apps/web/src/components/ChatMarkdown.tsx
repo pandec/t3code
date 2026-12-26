@@ -224,12 +224,6 @@ import {
 } from "../browser/openFileInPreview";
 import { resolveLinkTarget } from "../browser/browserLinkTarget";
 import { PullRequestLinkPreview } from "./pullRequest/PullRequestLinkPreview";
-import { LinearIssueLinkPreview } from "./linear/LinearIssueLinkPreview";
-import {
-  environmentCanOpenLinearLink,
-  parseLinearIssueUrl,
-  useOpenLinearIssueLink,
-} from "~/lib/openLinearLink";
 import { IssueLinkPreview, IssueLinkPreviewFallback } from "./issue/IssueLinkPreview";
 import { MarkdownCodeBlock, SuspenseShikiCodeBlock } from "./chat/MarkdownCodeBlock";
 import { MarkdownFindContext } from "./chat/markdownFindContext";
@@ -506,7 +500,6 @@ type MarkdownServerConfigFields = ReturnType<typeof markdownServerConfigFields>;
 function markdownServerConfigFields(config: ServerConfig | null, serverBrowser: boolean) {
   return {
     pullRequestsEnabled: config !== null,
-    linearIssuesEnabled: config?.environment.capabilities.linearIssues === true,
     issuesEnabled: config?.environment.capabilities.issues === true,
     serverBrowser,
     isMacOS: config?.environment.platform.os === "darwin",
@@ -526,7 +519,6 @@ function markdownServerConfigFieldsEqual(
 ): boolean {
   return (
     previous.pullRequestsEnabled === next.pullRequestsEnabled &&
-    previous.linearIssuesEnabled === next.linearIssuesEnabled &&
     previous.issuesEnabled === next.issuesEnabled &&
     previous.serverBrowser === next.serverBrowser &&
     previous.isMacOS === next.isMacOS &&
@@ -936,7 +928,6 @@ function useChatMarkdownState(
   };
   const {
     pullRequestsEnabled,
-    linearIssuesEnabled,
     issuesEnabled,
     availableEditors,
     revealInFileManager,
@@ -1025,13 +1016,6 @@ function useChatMarkdownState(
     );
   };
   const openChangeRequestLink = useOpenChangeRequestLink(threadRef, pullRequestPanelRef, projectId);
-  const openLinearIssueLink = useOpenLinearIssueLink(threadRef);
-  // Bare `SP-123` references only link for the team keys the user listed, and only where the
-  // environment can open them. The extension depends on nothing that loads later, so every message
-  // parses once; the workspace-less URL it writes is one the panel opens from directly.
-  const linearTeamKeys = useClientSettings((settings) => settings.linearTeamKeys);
-  const linearAutolinkTeamKeys =
-    linearIssuesEnabled && linearTeamKeys.length > 0 ? linearTeamKeys : null;
   const startDeferredLinkOpen = () =>
     startDeferredChangeRequestLinkOpen(pullRequestPanelRef ?? threadRef);
   const openIssueLink = useOpenIssueLink(threadRef, pullRequestPanelRef);
@@ -1455,7 +1439,6 @@ function useChatMarkdownState(
     onUseArtifactTemplate,
     onRunShellCommand,
     openChangeRequestLink,
-    openLinearIssueLink,
     startDeferredLinkOpen,
     openIssueLink,
     openDeferredMarkdownLink,
@@ -1470,7 +1453,6 @@ function useChatMarkdownState(
     resolveThreadPullRequest,
     resolvedTheme,
     pullRequestsEnabled,
-    linearIssuesEnabled,
     issuesEnabled,
     skills,
     threadRef,
@@ -1483,7 +1465,6 @@ function useChatMarkdownState(
     markdownRef,
     localMediaPreview,
     closeLocalMediaPreview,
-    linearAutolinkTeamKeys,
   };
 }
 
@@ -1694,7 +1675,6 @@ const CHAT_MARKDOWN_COMPONENTS = {
       threadRef,
       openMarkdownMedia,
       openChangeRequestLink,
-      openLinearIssueLink,
       startDeferredLinkOpen,
       openIssueLink,
       openDeferredMarkdownLink,
@@ -1708,7 +1688,6 @@ const CHAT_MARKDOWN_COMPONENTS = {
       linkedThreadPullRequestFor,
       resolveThreadPullRequest,
       pullRequestsEnabled,
-      linearIssuesEnabled,
       issuesEnabled,
       updateThreadPullRequestLink,
       fileLinkChip,
@@ -1807,24 +1786,8 @@ const CHAT_MARKDOWN_COMPONENTS = {
             lendHostProject: confirmBeforeOpen,
           })
         : null;
-      const linearAutolink =
-        String((props as Record<string, unknown>)["data-linear-autolink"] ?? "") === "reference";
-      // The fork Linear panel opens in a thread's right panel; elsewhere upstream's issue panel does.
-      const linearLink =
-        threadRef !== undefined &&
-        environmentId !== null &&
-        linearIssuesEnabled &&
-        href !== undefined
-          ? parseLinearIssueUrl(href)
-          : null;
-      const linearIssue =
-        linearLink !== null &&
-        environmentId !== null &&
-        environmentCanOpenLinearLink(environmentId, linearLink)
-          ? linearLink
-          : null;
       const issueTarget =
-        issuesEnabled && linearIssue === null && environmentId !== null && href
+        issuesEnabled && environmentId !== null && href
           ? resolveIssueLinkTarget({
               url: href,
               projects: issueProjects,
@@ -1914,14 +1877,9 @@ const CHAT_MARKDOWN_COMPONENTS = {
             }
             if (
               !href ||
-              openChangeRequestLink(event, href, undefined, environmentId ?? undefined)
+              openChangeRequestLink(event, href, undefined, environmentId ?? undefined) ||
+              openIssueLink(event, href, environmentId ?? undefined, issueTrackers)
             ) {
-              return;
-            }
-            // Fork: Linear links open the Linear panel, not the generic issue panel.
-            if (linearIssue !== null) {
-              if (openLinearIssueLink(event, href)) return;
-            } else if (openIssueLink(event, href, environmentId ?? undefined, issueTrackers)) {
               return;
             }
             if (event.defaultPrevented) return;
@@ -2030,7 +1988,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
             });
           }}
         >
-          {faviconHost && hasText && !isPullRequestAutolink && !linearAutolink ? (
+          {faviconHost && hasText && !isPullRequestAutolink ? (
             <MarkdownExternalLinkContent host={faviconHost} plainText={plainHastText(node)}>
               {linkChildren}
             </MarkdownExternalLinkContent>
@@ -2041,31 +1999,6 @@ const CHAT_MARKDOWN_COMPONENTS = {
       );
       if (!faviconHost || !href) {
         return link;
-      }
-      if (linearIssue !== null && environmentId !== null) {
-        return (
-          <LinearIssueLinkPreview
-            link={link}
-            originalUrl={href}
-            environmentId={environmentId}
-            identifier={linearIssue.identifier}
-            confirmBeforeOpen={linearAutolink}
-            onOpenIssue={(targetUrl) =>
-              openLinearIssueLink(
-                {
-                  metaKey: false,
-                  ctrlKey: false,
-                  shiftKey: false,
-                  altKey: false,
-                  preventDefault: () => undefined,
-                  stopPropagation: () => undefined,
-                },
-                targetUrl,
-              )
-            }
-            onOpenFallback={openDeferredMarkdownLink}
-          />
-        );
       }
       if (pullRequestPreviewTarget !== null) {
         return (
@@ -2529,26 +2462,6 @@ function parseOptions(
   return options;
 }
 
-const linearExtensions = new WeakMap<
-  MarkdownExtensions,
-  WeakMap<ReadonlyArray<string>, MarkdownExtensions>
->();
-
-/** Fork: `extensions` plus Linear autolinks, one stable object per pair for the render caches. */
-function withLinearTeamKeys(
-  extensions: MarkdownExtensions,
-  teamKeys: ReadonlyArray<string> | null,
-): MarkdownExtensions {
-  if (teamKeys === null) return extensions;
-  let byKeys = linearExtensions.get(extensions);
-  if (!byKeys) linearExtensions.set(extensions, (byKeys = new WeakMap()));
-  const cached = byKeys.get(teamKeys);
-  if (cached) return cached;
-  const combined: MarkdownExtensions = { ...extensions, linearTeamKeys: teamKeys };
-  byKeys.set(teamKeys, combined);
-  return combined;
-}
-
 const markdownRenderers = new WeakMap<
   MarkdownParseOptions,
   ReturnType<typeof createMarkdownRenderer>
@@ -2774,23 +2687,17 @@ function ChatMarkdown({
   const canSplitStreamingBlocks =
     keepBlocks && !inline && extensions === NO_EXTENSIONS && !props.onTaskListChange;
   const streamingBlocks = canSplitStreamingBlocks ? splitMarkdownStreamBlocks(text) : null;
-  const {
-    componentState,
-    handleCopy,
-    markdownRef,
-    localMediaPreview,
-    closeLocalMediaPreview,
-    linearAutolinkTeamKeys,
-  } = useChatMarkdownState(
-    { text, inline, ...props },
-    canSplitStreamingBlocks ? streamingBlocks : undefined,
-  );
+  const { componentState, handleCopy, markdownRef, localMediaPreview, closeLocalMediaPreview } =
+    useChatMarkdownState(
+      { text, inline, ...props },
+      canSplitStreamingBlocks ? streamingBlocks : undefined,
+    );
   const searching = use(MarkdownFindContext);
   const Root = inline ? "span" : "div";
   const bindMarkdownRef = (node: HTMLElement | null) => {
     markdownRef.current = node;
   };
-  const markdown = parseOptions(withLinearTeamKeys(extensions, linearAutolinkTeamKeys), {
+  const markdown = parseOptions(extensions, {
     math: componentState.mathEnabled,
     mathSearch: searching && componentState.mathEnabled && /[$\\]/.test(text),
     localFileLinks: !componentState.sourceControlContent,

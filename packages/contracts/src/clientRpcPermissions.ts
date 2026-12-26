@@ -111,7 +111,6 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // Fork methods.
   [WS_METHODS.sessionImportImport]: AuthOrchestrationOperateScope,
   [WS_METHODS.sessionImportForkThread]: AuthOrchestrationOperateScope,
-  [WS_METHODS.linearCreateComment]: AuthOrchestrationOperateScope,
   // SP Labs mutations reserve labs and run their dev stacks on the host.
   [WS_METHODS.labsPrepareThread]: AuthOrchestrationOperateScope,
   [WS_METHODS.labsAction]: AuthOrchestrationOperateScope,
