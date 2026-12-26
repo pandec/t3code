@@ -41,7 +41,7 @@
     },
     {
       "name": "usage",
-      "question": "Do fork usage semantics (homes, malformed vs deliberate skips, retained history, the gateway probe's Claude headers in `apps/server/src/provider/cliProxyApiUsage.ts`) and the fork usage cache survive?",
+      "question": "Do the fork's usage lines survive on top of upstream's reader (homes, the `userdata/usage/history` folder, the one-time conversion in `forkUsageHistory.ts`, the gateway probe's Claude headers in `apps/server/src/provider/cliProxyApiUsage.ts`)?",
       "paths": [
         "apps/server/src/usage/**",
         "apps/server/src/provider/Drivers/*Usage*",

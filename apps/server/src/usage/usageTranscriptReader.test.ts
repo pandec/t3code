@@ -1,13 +1,13 @@
-// oxlint-disable effecttsgo/node-builtin-import -- Byte-exact fixtures for resume, append, truncation, and malformed tails.
-import { afterEach, assert, beforeEach, describe, expect, it } from "@effect/vitest";
+// oxlint-disable effecttsgo/node-builtin-import -- resume coverage writes, appends
+// to, and truncates real transcript files byte-exactly, mirroring the reader's
+// own deliberate node:fs usage.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeZlib from "node:zlib";
 
-import { totalTokens, type TranscriptUsageFormat } from "@t3tools/provider-core/server/usage";
-import * as Schema from "effect/Schema";
+import { afterEach, assert, beforeEach, describe, it } from "@effect/vitest";
 
 import { TEST_FORMATS } from "./usageTestFormats.ts";
 import {
@@ -15,117 +15,7 @@ import {
   physicalSourceIdOf,
   readPhysicalSourceId,
   readTranscriptRecords,
-  type TranscriptParseResult,
 } from "./usageTranscriptReader.ts";
-
-/**
- * `malformedRecords` is the reader's way of saying "this file's totals are
- * understated". The Codex format yields no record both for lines it could not
- * read and for well-formed lines it deliberately declined to count, so these
- * cover the seam between the two.
- */
-async function withCodexTranscript<A>(
-  lines: string,
-  use: (path: string) => Promise<A>,
-): Promise<A> {
-  const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-usage-reader-"));
-  const path = NodePath.join(dir, "rollout.jsonl");
-  try {
-    await NodeFSP.writeFile(path, lines, "utf8");
-    return await use(path);
-  } finally {
-    await NodeFSP.rm(dir, { force: true, recursive: true });
-  }
-}
-
-const meta = (overrides: { readonly forkedFromId?: string; readonly timestamp: string }) =>
-  JSON.stringify({
-    type: "session_meta",
-    timestamp: overrides.timestamp,
-    payload: {
-      type: "session_meta",
-      id: "child",
-      ...(overrides.forkedFromId ? { forked_from_id: overrides.forkedFromId } : {}),
-    },
-  });
-
-const turnContext = (timestamp: string) =>
-  JSON.stringify({
-    type: "turn_context",
-    timestamp,
-    payload: { type: "turn_context", model: "gpt-5.6-sol" },
-  });
-
-const tokenCount = (timestamp: string, inputTokens: number, output: number) =>
-  JSON.stringify({
-    type: "event_msg",
-    timestamp,
-    payload: {
-      type: "token_count",
-      info: {
-        last_token_usage: {
-          input_tokens: inputTokens,
-          cached_input_tokens: 0,
-          cache_write_input_tokens: 0,
-          output_tokens: output,
-          reasoning_output_tokens: 0,
-        },
-      },
-    },
-  });
-
-describe("readTranscriptRecords", () => {
-  it("does not report deliberately dropped fork copies as malformed", async () => {
-    const forkInstant = "2026-08-01T05:00:00.000Z";
-    const lines =
-      [
-        meta({ timestamp: forkInstant, forkedFromId: "parent" }),
-        turnContext(forkInstant),
-        // Copied parent history, written in one burst at the fork instant.
-        tokenCount("2026-08-01T05:00:00.001Z", 100, 10),
-        tokenCount("2026-08-01T05:00:00.002Z", 200, 20),
-        // The child's own first turn, seconds later.
-        tokenCount("2026-08-01T05:00:06.000Z", 300, 30),
-      ].join("\n") + "\n";
-
-    const result = await withCodexTranscript(lines, (path) =>
-      readTranscriptRecords(path, TEST_FORMATS.codex),
-    );
-
-    expect(result?.records).toHaveLength(1);
-    expect(result?.records[0]?.totals.outputTokens).toBe(30);
-    // The two copies were read perfectly; only their usage was declined.
-    expect(result?.malformedRecords).toEqual([]);
-    expect(result?.undatedMalformedRecords).toBe(0);
-  });
-
-  it("still reports a usage line it could not parse as malformed", async () => {
-    const start = "2026-08-01T05:00:00.000Z";
-    const lines = [
-      meta({ timestamp: start }),
-      turnContext(start),
-      tokenCount("2026-08-01T05:00:01.000Z", 100, 10),
-      // Truncated mid-write, as a crashed rollout leaves it.
-      '{"type":"event_msg","payload":{"type":"token_count","info":{"last_token',
-    ].join("\n");
-
-    const result = await withCodexTranscript(lines, (path) =>
-      readTranscriptRecords(path, TEST_FORMATS.codex),
-    );
-
-    expect(result?.records).toHaveLength(1);
-    expect(result?.undatedMalformedRecords).toBe(0);
-    // A line cut before its timestamp cannot be dated.
-    expect(result?.tailMalformedRecords).toEqual([]);
-    expect(result?.tailUndatedMalformedRecords).toBe(1);
-  });
-
-  it("reports an unreadable file as null rather than an empty read", async () => {
-    expect(
-      await readTranscriptRecords("/nonexistent/rollout.jsonl", TEST_FORMATS.codex),
-    ).toBeNull();
-  });
-});
 
 let dir: string;
 
@@ -389,93 +279,6 @@ describe("usage marker gate", () => {
 });
 
 describe("readTranscriptRecords resume", () => {
-  it.each([
-    { mode: "buffered", streamingThresholdBytes: Infinity, dated: false },
-    { mode: "streaming", streamingThresholdBytes: 0, dated: false },
-    { mode: "buffered", streamingThresholdBytes: Infinity, dated: true },
-    { mode: "streaming", streamingThresholdBytes: 0, dated: true },
-  ])(
-    "counts malformed tails once across $mode reads and resume (dated: $dated)",
-    async ({ dated, ...options }) => {
-      // Undated lines are the reader's own detection; dated ones are the reducer's diagnostics.
-      const committedCount = (result: TranscriptParseResult) =>
-        dated ? result.malformedRecords.length : result.undatedMalformedRecords;
-      const tailCount = (result: TranscriptParseResult) =>
-        dated ? result.tailMalformedRecords.length : result.tailUndatedMalformedRecords;
-      const otherKind = (result: TranscriptParseResult) =>
-        dated
-          ? result.undatedMalformedRecords + result.tailUndatedMalformedRecords
-          : result.malformedRecords.length + result.tailMalformedRecords.length;
-      const format: TranscriptUsageFormat<{ errors: number }> = {
-        ...TEST_FORMATS.claude,
-        selectFields: { ...TEST_FORMATS.claude.selectFields, usage: true },
-        state: {
-          initial: () => ({ errors: 0 }),
-          schema: Schema.Struct({ errors: Schema.Number }),
-        },
-        parseLine(line, state) {
-          return this.parseProjected(JSON.parse(line), state);
-        },
-        parseProjected(value, state) {
-          if (
-            typeof value === "object" &&
-            value !== null &&
-            "usage" in value &&
-            value.usage === "malformed"
-          ) {
-            state.errors += 1;
-            return [];
-          }
-          return TEST_FORMATS.claude.parseProjected(value, undefined);
-        },
-        ...(dated
-          ? { readMalformedRecords: (state: { errors: number }) => Array(state.errors).fill(0) }
-          : {}),
-      };
-      const path = NodePath.join(dir, "diagnostics.jsonl");
-      const malformed = JSON.stringify({ usage: "malformed" });
-      // Completed lines enter the projected parser only when they cross a stream chunk.
-      const committed = `${JSON.stringify({ usage: "malformed", padding: "x".repeat(256 * 1024) })}\n${claudeLine(1, 5)}`;
-      await NodeFSP.writeFile(path, committed + malformed);
-
-      const first = await readTranscriptRecords(path, format, undefined, options);
-      assert.isNotNull(first);
-      assert.deepStrictEqual(
-        first.records.map((record) => record.totals.outputTokens),
-        [5],
-      );
-      assert.deepStrictEqual(first.tailRecords, []);
-      assert.strictEqual(first.position.resumeOffset, Buffer.byteLength(committed));
-      assert.deepStrictEqual(first.position.state, { errors: 1 });
-      assert.strictEqual(committedCount(first), 1);
-      assert.strictEqual(tailCount(first), 1);
-      assert.strictEqual(otherKind(first), 0);
-
-      const savedPosition = JSON.parse(JSON.stringify(first.position));
-      await NodeFSP.appendFile(path, `\n${claudeLine(2, 7)}${malformed}\n`);
-      const resumed = await readTranscriptRecords(path, format, savedPosition, options);
-      assert.isNotNull(resumed);
-      assert.isTrue(resumed.resumed);
-      assert.deepStrictEqual(
-        resumed.records.map((record) => record.totals.outputTokens),
-        [7],
-      );
-      assert.deepStrictEqual(resumed.position.state, { errors: 3 });
-      // The resumed read re-reads the formerly tentative tail as a completed line.
-      assert.strictEqual(committedCount(resumed), 2);
-      assert.strictEqual(tailCount(resumed), 0);
-      assert.strictEqual(otherKind(resumed), 0);
-
-      const full = await readTranscriptRecords(path, format, undefined, options);
-      assert.isNotNull(full);
-      assert.deepStrictEqual([...first.records, ...resumed.records], full.records);
-      assert.deepStrictEqual(resumed.tailRecords, full.tailRecords);
-      assert.deepStrictEqual(resumed.position, full.position);
-      assert.strictEqual(committedCount(first) + committedCount(resumed), committedCount(full));
-      assert.strictEqual(tailCount(resumed), tailCount(full));
-    },
-  );
-
   it("parses only appended lines when resuming a grown file", async () => {
     const path = NodePath.join(dir, "claude.jsonl");
     await NodeFSP.writeFile(path, claudeLine(1, 5) + claudeLine(2, 7));
@@ -515,62 +318,6 @@ describe("readTranscriptRecords resume", () => {
     assert.strictEqual(second.records[0]?.model, "gpt-5.2-codex");
     assert.strictEqual(second.records[0]?.speed, "ultrafast");
     assert.strictEqual(second.records[0]?.sessionId, "codex-session-1");
-  });
-
-  it("reports the request a rewound Codex snapshot discards, across a resume", async () => {
-    const counters = (input: number, output: number) => ({
-      input_tokens: input,
-      cached_input_tokens: 0,
-      cache_write_input_tokens: 0,
-      output_tokens: output,
-      reasoning_output_tokens: 0,
-      total_tokens: input + output,
-    });
-    const snapshot = (second: number, last: unknown, total: unknown) =>
-      `${JSON.stringify({
-        type: "event_msg",
-        timestamp: `2026-08-01T10:00:0${second}Z`,
-        payload: {
-          type: "token_count",
-          info: { last_token_usage: last, total_token_usage: total },
-        },
-      })}\n`;
-    const anonymousRequest = (second: number, usage: unknown) =>
-      `${JSON.stringify({
-        type: "token_usage_record",
-        timestamp: `2026-08-01T10:00:0${second}Z`,
-        payload: { usage },
-      })}\n`;
-    const path = NodePath.join(dir, "rollout.jsonl");
-    await NodeFSP.writeFile(
-      path,
-      codexMetaLine() +
-        codexModelLine("gpt-5.2-codex") +
-        snapshot(2, counters(100, 20), counters(100, 20)) +
-        anonymousRequest(5, counters(40, 8)) +
-        anonymousRequest(6, counters(20, 4)),
-    );
-    const first = await readTranscriptRecords(path, TEST_FORMATS.codex);
-    assert.isNotNull(first);
-    assert.deepStrictEqual(first.malformedRecords, []);
-
-    // The rewound snapshot bills only the 20/4 request; the 40/8 one is lost.
-    await NodeFSP.appendFile(path, snapshot(7, counters(20, 4), counters(60, 12)));
-    const resumed = await readTranscriptRecords(path, TEST_FORMATS.codex, first.position);
-    assert.isNotNull(resumed);
-    assert.isTrue(resumed.resumed);
-    assert.deepStrictEqual(
-      resumed.records.map((record) => totalTokens(record.totals)),
-      [24],
-    );
-    // The reducer dates the lost request by the snapshot that discarded it.
-    const lostAt = [Date.parse("2026-08-01T10:00:07Z")];
-    assert.deepStrictEqual(resumed.malformedRecords, lostAt);
-    assert.strictEqual(resumed.undatedMalformedRecords, 0);
-
-    const full = await readTranscriptRecords(path, TEST_FORMATS.codex);
-    assert.isNotNull(full);
-    assert.deepStrictEqual(full.malformedRecords, lostAt);
   });
 
   it("suppresses a Codex duplicate usage event that straddles the boundary", async () => {

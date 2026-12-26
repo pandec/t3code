@@ -44,20 +44,10 @@ export interface TranscriptParseResult {
   readonly records: readonly UsageRecord[];
   /** Unterminated tail records stay outside records/position so the next scan rereads them. */
   readonly tailRecords: readonly UsageRecord[];
-  /** Timestamps of the reducer's diagnostics on newline-terminated lines. */
+  /** Timestamps, including tentative tail diagnostics; position.state only includes committed lines. */
   readonly malformedRecords: readonly number[];
-  /** Newline-terminated usage-bearing lines that parsed to nothing, so they have no timestamp. */
-  readonly undatedMalformedRecords: number;
-  /** The same two diagnostics for the unconsumed trailing segment. */
-  readonly tailMalformedRecords: readonly number[];
-  readonly tailUndatedMalformedRecords: number;
   readonly position: TranscriptParsePosition;
   readonly resumed: boolean;
-}
-
-interface MalformedTally {
-  readonly dated: number[];
-  undated: number;
 }
 
 export const GUARD_LENGTH = 64;
@@ -497,12 +487,7 @@ function formatHelpersFor<State>(
   return created;
 }
 
-/**
- * Returns null on read failure: caching it as empty would hide usage until size/mtime changes, and
- * the report must flag understated totals. With `resumeFrom` and matching guard bytes, parsing
- * continues from that position (with a stateful format's saved state); otherwise, or when that
- * state fails its schema, the whole file re-parses and `resumed` is `false`.
- */
+/** Returns null on read failure; caching it as empty would hide usage until size/mtime changes. */
 export async function readTranscriptRecords<State>(
   filePath: string,
   format: TranscriptUsageFormat<State>,
@@ -543,37 +528,6 @@ export async function readTranscriptRecords<State>(
       resumed = true;
     }
 
-    const accounting = format.malformed;
-    const carriesUsage = (text: string) => accounting?.carriesUsage(text) ?? false;
-    const skipsOf = (lineState: State) => accounting?.deliberateSkips?.(lineState) ?? 0;
-    const diagnosedOf = (lineState: State) => format.readMalformedRecords?.(lineState) ?? [];
-    /**
-     * Records the reducer's own dated diagnostics for the line (such as requests a valid snapshot
-     * discarded), or else one undated record for a usage-bearing line that yielded nothing it chose to skip.
-     */
-    const classify = (
-      usageBearing: boolean,
-      parsed: readonly UsageRecord[],
-      lineState: State,
-      before: { readonly skips: number; readonly diagnosed: number },
-      out: UsageRecord[],
-      malformed: MalformedTally,
-    ): void => {
-      for (const record of parsed) out.push(record);
-      const diagnosed = diagnosedOf(lineState);
-      if (diagnosed.length > before.diagnosed) {
-        for (let index = before.diagnosed; index < diagnosed.length; index++) {
-          malformed.dated.push(diagnosed[index]!);
-        }
-      } else if (usageBearing && parsed.length === 0 && skipsOf(lineState) === before.skips) {
-        malformed.undated += 1;
-      }
-    };
-    const countersOf = (lineState: State) => ({
-      skips: skipsOf(lineState),
-      diagnosed: diagnosedOf(lineState).length,
-    });
-
     const toLineString = (lineBuffer: Buffer): string => {
       const content =
         lineBuffer.length > 0 && lineBuffer[lineBuffer.length - 1] === CARRIAGE_RETURN
@@ -582,45 +536,18 @@ export async function readTranscriptRecords<State>(
       return content.toString("utf8");
     };
 
-    const parseLine = (
-      lineBuffer: Buffer,
-      lineState: State,
-      out: UsageRecord[],
-      malformed: MalformedTally,
-    ): void => {
+    const parseLine = (lineBuffer: Buffer, lineState: State, out: UsageRecord[]): void => {
       if (!mightCarryUsage(lineBuffer)) return;
-      const line = toLineString(lineBuffer);
-      const before = countersOf(lineState);
-      classify(
-        carriesUsage(line),
-        format.parseLine(line, lineState),
-        lineState,
-        before,
-        out,
-        malformed,
-      );
+      for (const record of format.parseLine(toLineString(lineBuffer), lineState)) out.push(record);
     };
 
     const records: UsageRecord[] = [];
-    const malformed: MalformedTally = { dated: [], undated: 0 };
     let resumeOffset = start;
     let scanOffset = start;
     let pendingChunks: Buffer[] = [];
     let pendingBytes = 0;
     let streaming: ReturnType<typeof createTranscriptJsonReader> | undefined;
     let decoder: NodeStringDecoder.StringDecoder | undefined;
-    let streamingCarriesUsage = false;
-    let usageProbeTail = "";
-    const writeStreaming = (text: string) => {
-      // Keep enough overlap to recognize a usage marker split across chunks,
-      // even when malformed JSON prevents the projected record from surviving.
-      if (accounting !== undefined && !streamingCarriesUsage) {
-        const probe = usageProbeTail + text;
-        streamingCarriesUsage = carriesUsage(probe);
-        usageProbeTail = probe.slice(-16);
-      }
-      streaming!.write(text);
-    };
 
     const append = (segment: Buffer) => {
       if (!streaming && pendingBytes + segment.length <= streamingThresholdBytes) {
@@ -633,38 +560,28 @@ export async function readTranscriptRecords<State>(
         // Usage has no import-history budget; retain selected fields regardless of surrounding tool payload size.
         streaming = createTranscriptJsonReader(() => {}, selectPath, { maxDepth: Infinity });
         decoder = new NodeStringDecoder.StringDecoder("utf8");
-        for (const pending of pendingChunks) writeStreaming(decoder.write(pending));
+        for (const pending of pendingChunks) streaming.write(decoder.write(pending));
         pendingChunks = [];
         pendingBytes = 0;
       }
-      writeStreaming(decoder!.write(segment));
+      streaming.write(decoder!.write(segment));
     };
-    const finish = (lineState: State, out: UsageRecord[], tally: MalformedTally): void => {
+    const finish = (lineState: State, out: UsageRecord[]) => {
       if (streaming) {
-        writeStreaming(decoder!.end());
+        streaming.write(decoder!.end());
         const projected = streaming.finish();
-        const before = countersOf(lineState);
-        classify(
-          streamingCarriesUsage,
-          format.parseProjected(projected, lineState),
-          lineState,
-          before,
-          out,
-          tally,
-        );
+        for (const record of format.parseProjected(projected, lineState)) out.push(record);
       } else if (pendingBytes > 0) {
         const line =
           pendingChunks.length === 1
             ? pendingChunks[0]!
             : Buffer.concat(pendingChunks, pendingBytes);
-        parseLine(line, lineState, out, tally);
+        parseLine(line, lineState, out);
       }
       pendingChunks = [];
       pendingBytes = 0;
       streaming = undefined;
       decoder = undefined;
-      streamingCarriesUsage = false;
-      usageProbeTail = "";
     };
     const consume = (chunk: Buffer) => {
       let lineStart = 0;
@@ -675,10 +592,10 @@ export async function readTranscriptRecords<State>(
           break;
         }
         if (!streaming && pendingBytes === 0) {
-          parseLine(chunk.subarray(lineStart, newlineIndex), state, records, malformed);
+          parseLine(chunk.subarray(lineStart, newlineIndex), state, records);
         } else {
           append(chunk.subarray(lineStart, newlineIndex));
-          finish(state, records, malformed);
+          finish(state, records);
         }
         lineStart = newlineIndex + 1;
         resumeOffset = scanOffset + lineStart;
@@ -694,12 +611,9 @@ export async function readTranscriptRecords<State>(
     // Parse unfinished tails against copied state so the next scan can replay from resumeOffset.
     const encodedState = encodeState === undefined ? null : encodeState(state);
     const tailRecords: UsageRecord[] = [];
-    const tailMalformed: MalformedTally = { dated: [], undated: 0 };
-    finish(
-      decodeState === undefined ? state : (Option.getOrThrow(decodeState(encodedState)) as State),
-      tailRecords,
-      tailMalformed,
-    );
+    const tailState =
+      decodeState === undefined ? state : (Option.getOrThrow(decodeState(encodedState)) as State);
+    finish(tailState, tailRecords);
 
     const guardLength = compressed ? 0 : Math.min(GUARD_LENGTH, resumeOffset);
     let guardHash = 0;
@@ -712,10 +626,7 @@ export async function readTranscriptRecords<State>(
     return {
       records,
       tailRecords,
-      malformedRecords: malformed.dated,
-      undatedMalformedRecords: malformed.undated,
-      tailMalformedRecords: tailMalformed.dated,
-      tailUndatedMalformedRecords: tailMalformed.undated,
+      malformedRecords: format.readMalformedRecords?.(tailState) ?? [],
       position: {
         fileId,
         resumeOffset: compressed ? 0 : resumeOffset,

@@ -1,4 +1,4 @@
-import { UsageProviderKind } from "@t3tools/contracts/usage";
+import type { UsageProviderKind } from "@t3tools/contracts/usage";
 import type {
   TranscriptUsageFormat,
   UsageRecord,
@@ -11,20 +11,22 @@ import { CLAUDE_SYNTHETIC_MODEL } from "../provider/Drivers/claudeUsage.ts";
 import { mergeUsageCopies } from "./usageAggregation.ts";
 import { GUARD_LENGTH, type TranscriptParsePosition } from "./usageTranscriptReader.ts";
 
-// Fork and upstream v4-v13 and v18-v22 share versions with different layouts, identified by `x`/`tx`.
-const USAGE_SCAN_CACHE_VERSION = 23 as const;
-const OLDEST_MIGRATED_VERSION = 4;
+const USAGE_SCAN_CACHE_VERSION = 22 as const;
+const SPEED_COMPATIBLE_SINCE_VERSION = 4;
 
 /**
- * Each cache version writes its own file, so an older server sharing the state dir cannot replace a
- * newer cache and drop saved usage. Without its own file, this server migrates older builds' files:
- * fork v4/v5 and upstream v4 share the unversioned name, upstream v5 has its own, v6-v13 and v18-v22 share theirs.
+ * An older server sharing that directory cannot read a newer cache and would
+ * replace it, dropping saved usage for deleted transcripts. Separate files keep
+ * the newer one; older files are removed once it is saved.
  */
-export const SCAN_CACHE_FILE_NAME = `usage-scan-cache-v${USAGE_SCAN_CACHE_VERSION}.json`;
-export const LEGACY_SCAN_CACHE_FILE_NAMES = [
-  "usage-scan-cache-v22.json",
+export const SCAN_CACHE_FILE_NAME = "usage-scan-cache-v22.json";
+/** Older versions that saved a `.changes` file next to their snapshot. */
+export const LEGACY_SCAN_CACHE_FILE_NAMES_WITH_CHANGES = [
   "usage-scan-cache-v21.json",
   "usage-scan-cache-v20.json",
+] as const;
+export const LEGACY_SCAN_CACHE_FILE_NAMES = [
+  ...LEGACY_SCAN_CACHE_FILE_NAMES_WITH_CHANGES,
   "usage-scan-cache-v19.json",
   "usage-scan-cache-v18.json",
   "usage-scan-cache-v17.json",
@@ -34,16 +36,15 @@ export const LEGACY_SCAN_CACHE_FILE_NAMES = [
   "usage-scan-cache-v13.json",
   "usage-scan-cache-v12.json",
   "usage-scan-cache-v11.json",
-  "usage-scan-cache.json",
-  "usage-scan-cache-v5.json",
-  "usage-scan-cache-v6.json",
-  "usage-scan-cache-v7.json",
-  "usage-scan-cache-v8.json",
-  "usage-scan-cache-v9.json",
   "usage-scan-cache-v10.json",
+  "usage-scan-cache-v9.json",
+  "usage-scan-cache-v8.json",
+  "usage-scan-cache-v7.json",
+  "usage-scan-cache-v6.json",
+  "usage-scan-cache-v5.json",
+  "usage-scan-cache.json",
 ] as const;
 
-/** Serialised as the index into this list. Index 0 and 1 match the legacy `fast` flag. */
 const SPEEDS: readonly UsageSpeed[] = ["standard", "fast", "ultrafast"];
 
 export interface CachedFile {
@@ -51,18 +52,11 @@ export interface CachedFile {
   readonly mtimeMs: number;
   readonly provider: UsageProviderKind;
   readonly records: readonly UsageRecord[];
-  /** Timestamps of malformed records up to the resume offset. */
-  readonly malformedRecords: readonly number[];
-  /** Malformed usage-bearing lines up to the resume offset that carry no timestamp. */
-  readonly undatedMalformedRecords: number;
   /** Unterminated tail records stay separate because incremental parsing rereads them. */
   readonly tailRecords: readonly UsageRecord[];
-  /** The unconsumed trailing segment's diagnostics, likewise dated and undated. */
-  readonly tailMalformedRecords: readonly number[];
-  readonly tailUndatedMalformedRecords: number;
+  /** Whole-file timestamps, including diagnostics from the tentative tail. */
+  readonly malformedRecords: readonly number[];
   readonly position: TranscriptParsePosition;
-  /** Migrated history is a fallback until its transcript can be parsed in full. */
-  readonly requiresReparse?: true;
 }
 
 export type ScanCache = Map<string, CachedFile>;
@@ -79,29 +73,19 @@ type SerializedRecord = readonly [
   dedupeKey: string | null,
   reportedCostUsd: number | null,
   speed: number,
-  rateModelIndex: number | null,
-  /** `1` for a provisional record. Trailing unset columns are omitted. */
-  provisional?: 0 | 1,
-  cacheCreation1hTokens?: number,
+  rateModelIndex?: number | null,
   unresolvedServiceTierTurnId?: string | null,
+  cacheCreation1hTokens?: number,
   modelCalls?: number,
 ];
 
 interface SerializedFile {
-  readonly reparse?: true;
   readonly s: number;
   readonly m: number;
   readonly p: UsageProviderKind;
   readonly r: readonly SerializedRecord[];
-  /** Completed and trailing undated malformed counts; through v18 they counted every malformed record. */
-  readonly x: number;
-  readonly tx: number;
-  /** Completed and trailing malformed record timestamps (v19+), omitted when empty. */
-  readonly xd?: readonly number[];
-  readonly txd?: readonly number[];
   readonly t: readonly SerializedRecord[];
-  /** Upstream's whole-file malformed count and optional timestamps since v17. */
-  readonly mr?: number;
+  readonly mr: number;
   readonly mt?: readonly number[];
   readonly fi?: string;
   readonly o: number;
@@ -140,46 +124,41 @@ function intern(table: string[], index: Map<string, number>, value: string): num
 }
 
 function serializeFile(entry: CachedFile, tables: InternTables): SerializedFile {
-  const serializeRecord = (record: UsageRecord): SerializedRecord => {
-    const row: [...SerializedRecord] = [
-      record.timestampMs,
-      intern(tables.models, tables.modelIndex, record.model),
-      intern(tables.sessions, tables.sessionIndex, record.sessionId),
-      record.totals.uncachedInputTokens,
-      record.totals.cachedInputTokens,
-      record.totals.cacheCreationTokens,
-      record.totals.outputTokens,
-      record.totals.reasoningTokens,
-      record.dedupeKey,
-      record.reportedCostUsd,
-      SPEEDS.indexOf(record.speed),
-      record.rateModel === undefined
-        ? null
-        : intern(tables.models, tables.modelIndex, record.rateModel),
-    ];
-    const oneHour = record.cacheCreation1hTokens ?? 0;
-    const turnId = record.unresolvedServiceTierTurnId;
-    const modelCalls = (record.modelCalls ?? 1) > 1 ? record.modelCalls : undefined;
-    const hasTurnColumn = turnId !== undefined || modelCalls !== undefined;
-    if (record.provisional || oneHour > 0 || hasTurnColumn) {
-      row.push(record.provisional ? 1 : 0);
-    }
-    if (oneHour > 0 || hasTurnColumn) row.push(oneHour);
-    if (hasTurnColumn) row.push(turnId ?? null);
-    if (modelCalls !== undefined) row.push(modelCalls);
-    return row;
-  };
+  const serializeRecord = (record: UsageRecord): SerializedRecord => [
+    record.timestampMs,
+    intern(tables.models, tables.modelIndex, record.model),
+    intern(tables.sessions, tables.sessionIndex, record.sessionId),
+    record.totals.uncachedInputTokens,
+    record.totals.cachedInputTokens,
+    record.totals.cacheCreationTokens,
+    record.totals.outputTokens,
+    record.totals.reasoningTokens,
+    record.dedupeKey,
+    record.reportedCostUsd,
+    SPEEDS.indexOf(record.speed),
+    record.rateModel === undefined
+      ? null
+      : intern(tables.models, tables.modelIndex, record.rateModel),
+    ...(record.modelCalls !== undefined && record.modelCalls > 1
+      ? ([
+          record.unresolvedServiceTierTurnId ?? null,
+          record.cacheCreation1hTokens ?? 0,
+          record.modelCalls,
+        ] as const)
+      : record.cacheCreation1hTokens !== undefined
+        ? ([record.unresolvedServiceTierTurnId ?? null, record.cacheCreation1hTokens] as const)
+        : record.unresolvedServiceTierTurnId !== undefined
+          ? ([record.unresolvedServiceTierTurnId] as const)
+          : ([] as const)),
+  ];
   return {
-    ...(entry.requiresReparse ? { reparse: true as const } : {}),
     s: entry.size,
     m: entry.mtimeMs,
     p: entry.provider,
     r: entry.records.map(serializeRecord),
-    x: entry.undatedMalformedRecords,
-    ...(entry.malformedRecords.length === 0 ? {} : { xd: entry.malformedRecords }),
     t: entry.tailRecords.map(serializeRecord),
-    tx: entry.tailUndatedMalformedRecords,
-    ...(entry.tailMalformedRecords.length === 0 ? {} : { txd: entry.tailMalformedRecords }),
+    mr: entry.malformedRecords.length,
+    ...(entry.malformedRecords.length === 0 ? {} : { mt: entry.malformedRecords }),
     ...(entry.position.fileId === undefined ? {} : { fi: entry.position.fileId }),
     o: entry.position.resumeOffset,
     gl: entry.position.guardLength,
@@ -218,13 +197,7 @@ type PathRange = [start: number, count: number];
 const isPathOrder = Schema.is(Schema.Array(Schema.Tuple([Schema.Int, Schema.Int])));
 
 function rowCount(entry: CachedFile) {
-  return (
-    1 +
-    entry.records.length +
-    entry.tailRecords.length +
-    entry.malformedRecords.length +
-    entry.tailMalformedRecords.length
-  );
+  return 1 + entry.records.length + entry.tailRecords.length + entry.malformedRecords.length;
 }
 
 /**
@@ -290,195 +263,19 @@ function isRecordArray(value: unknown): value is readonly unknown[] {
   return Array.isArray(value);
 }
 
-const isProviderKind = Schema.is(UsageProviderKind);
-
-function isCount(value: unknown): value is number {
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
-}
-
-/** Absent is no timestamps; anything else must be a list of finite times. */
-function decodeTimestamps(value: unknown): readonly number[] | null {
-  if (value === undefined) return [];
-  return Array.isArray(value) && value.every(Number.isFinite) ? (value as number[]) : null;
-}
-
-/**
- * The entry layouts this build reads, named for the build that wrote them.
- * Fork entries always carry malformed counts (`x`, `tx`); upstream's never do.
- */
-type EntryLayout =
-  | "current"
-  | "forkV22"
-  | "forkV21"
-  | "forkV20"
-  | "forkV19"
-  | "forkV18"
-  | "forkV13"
-  | "forkV12"
-  | "forkV11"
-  | "forkV10"
-  | "forkV9"
-  | "forkV8"
-  | "forkV7"
-  | "forkV6"
-  | "forkV5"
-  | "forkV4"
-  | "upstreamV22"
-  | "upstreamV21"
-  | "upstreamV20"
-  | "upstreamV19"
-  | "upstreamV18"
-  | "upstreamV17"
-  | "upstreamV16"
-  | "upstreamV15"
-  | "upstreamV14"
-  | "upstreamV13"
-  | "upstreamV12"
-  | "upstreamV11"
-  | "upstreamV10"
-  | "upstreamV9"
-  | "upstreamV8"
-  | "upstreamV7"
-  | "upstreamV6"
-  | "upstreamV5"
-  | "upstreamV4";
-
-function entryLayout(version: number, entry: Partial<SerializedFile>): EntryLayout | null {
-  if (version === USAGE_SCAN_CACHE_VERSION) return "current";
-  const fork = entry.x !== undefined || entry.tx !== undefined;
-  if (version === 22) return fork ? "forkV22" : "upstreamV22";
-  if (version === 21) return fork ? "forkV21" : "upstreamV21";
-  if (version === 20) return fork ? "forkV20" : "upstreamV20";
-  if (version === 19) return fork ? "forkV19" : "upstreamV19";
-  if (version === 18) return fork ? "forkV18" : "upstreamV18";
-  if (version === 17) return fork ? null : "upstreamV17";
-  if (version === 16) return fork ? null : "upstreamV16";
-  if (version === 15) return fork ? null : "upstreamV15";
-  if (version === 14) return fork ? null : "upstreamV14";
-  if (version === 13) return fork ? "forkV13" : "upstreamV13";
-  if (version === 12) return fork ? "forkV12" : "upstreamV12";
-  if (version === 11) return fork ? "forkV11" : "upstreamV11";
-  if (version === 10) return fork ? "forkV10" : "upstreamV10";
-  if (version === 9) return fork ? "forkV9" : "upstreamV9";
-  if (version === 8) return fork ? "forkV8" : "upstreamV8";
-  if (version === 7) return fork ? "forkV7" : "upstreamV7";
-  if (version === 6) return fork ? "forkV6" : "upstreamV6";
-  if (version === 5) return fork ? "forkV5" : "upstreamV5";
-  if (version === 4) return fork ? "forkV4" : "upstreamV4";
-  return null;
-}
-
-/** Shortest row each layout writes; the columns after it are absent. */
-const ROW_LENGTH: Record<EntryLayout, number> = {
-  current: 12,
-  forkV22: 12,
-  forkV21: 12,
-  forkV20: 12,
-  forkV19: 12,
-  forkV18: 12,
-  forkV13: 12,
-  forkV12: 12,
-  forkV11: 12,
-  forkV10: 12,
-  forkV9: 12,
-  forkV8: 12,
-  forkV7: 12,
-  forkV6: 12,
-  forkV5: 12,
-  forkV4: 10,
-  upstreamV22: 11,
-  upstreamV21: 11,
-  upstreamV20: 11,
-  upstreamV19: 11,
-  upstreamV18: 11,
-  upstreamV17: 11,
-  upstreamV16: 11,
-  upstreamV15: 11,
-  upstreamV14: 11,
-  upstreamV13: 11,
-  upstreamV12: 11,
-  upstreamV11: 11,
-  upstreamV10: 11,
-  upstreamV9: 11,
-  upstreamV8: 11,
-  upstreamV7: 11,
-  upstreamV6: 11,
-  upstreamV5: 11,
-  upstreamV4: 11,
-};
-
-/** Layouts whose speed column may hold ultrafast, not just the legacy `fast` flag. */
-const ULTRAFAST_LAYOUTS: ReadonlySet<EntryLayout> = new Set([
-  "current",
-  "forkV22",
-  "forkV21",
-  "forkV20",
-  "forkV19",
-  "forkV18",
-  "forkV13",
-  "forkV12",
-  "forkV11",
-  "forkV10",
-  "forkV9",
-  "forkV8",
-  "forkV7",
-  "forkV6",
-  "upstreamV22",
-  "upstreamV21",
-  "upstreamV20",
-  "upstreamV19",
-  "upstreamV18",
-  "upstreamV17",
-  "upstreamV16",
-  "upstreamV15",
-  "upstreamV14",
-  "upstreamV13",
-  "upstreamV12",
-  "upstreamV11",
-  "upstreamV10",
-  "upstreamV9",
-  "upstreamV8",
-  "upstreamV7",
-  "upstreamV6",
-  "upstreamV5",
-]);
-
-/** Layouts whose rows always carry `rateModel`; upstream's may append it. */
-const RATE_MODEL_LAYOUTS: ReadonlySet<EntryLayout> = new Set([
-  "current",
-  "forkV22",
-  "forkV21",
-  "forkV20",
-  "forkV19",
-  "forkV18",
-  "forkV13",
-  "forkV12",
-  "forkV11",
-  "forkV10",
-  "forkV9",
-  "forkV8",
-  "forkV7",
-  "forkV6",
-  "forkV5",
-]);
-
-/**
- * Rebuilds the cache, migrating older layouts. Migrated entries keep their records (the transcript
- * may be gone) but mark incompatible entries for reparsing.
- */
 export function decodeScanCache(
   document: unknown,
   formats: ReadonlyMap<UsageProviderKind, TranscriptUsageFormat<unknown>>,
 ): ScanCache {
   const cache: ScanCache = new Map();
-  const isValidState = makeStateValidator(formats);
+  const isValidState = makeStateValidators(formats);
   if (typeof document !== "object" || document === null) return cache;
 
   const root = document as Partial<SerializedCache>;
   const version = root.version;
   if (
     typeof version !== "number" ||
-    version < OLDEST_MIGRATED_VERSION ||
+    version < SPEED_COMPATIBLE_SINCE_VERSION ||
     version > USAGE_SCAN_CACHE_VERSION
   ) {
     return cache;
@@ -495,63 +292,15 @@ export function decodeScanCache(
   const decodeRecords = (
     rows: readonly unknown[],
     provider: UsageProviderKind,
-    layout: EntryLayout,
   ): UsageRecord[] | null => {
     const records: UsageRecord[] = [];
-    // Fork v7+ layouts append provisional and one-hour columns, v8+ a tier turn, and v20+ model
-    // calls; upstream v7+ put a nullable tier turn where the fork's provisional flag sits, v13+
-    // their one-hour count after it, and v18+ model calls where the fork's tier turn sits.
-    const forkModelCalls =
-      layout === "current" || layout === "forkV22" || layout === "forkV21" || layout === "forkV20";
-    const upstreamModelCalls =
-      layout === "upstreamV22" ||
-      layout === "upstreamV21" ||
-      layout === "upstreamV20" ||
-      layout === "upstreamV19" ||
-      layout === "upstreamV18";
-    const forkTurnColumn =
-      forkModelCalls ||
-      layout === "forkV19" ||
-      layout === "forkV18" ||
-      layout === "forkV13" ||
-      layout === "forkV12" ||
-      layout === "forkV11" ||
-      layout === "forkV10" ||
-      layout === "forkV9" ||
-      layout === "forkV8";
-    const forkColumns = forkTurnColumn || layout === "forkV7";
-    const upstreamOneHourColumn =
-      upstreamModelCalls ||
-      layout === "upstreamV17" ||
-      layout === "upstreamV16" ||
-      layout === "upstreamV15" ||
-      layout === "upstreamV14" ||
-      layout === "upstreamV13";
-    const upstreamTurnColumn =
-      upstreamOneHourColumn ||
-      layout === "upstreamV12" ||
-      layout === "upstreamV11" ||
-      layout === "upstreamV10" ||
-      layout === "upstreamV9" ||
-      layout === "upstreamV8" ||
-      layout === "upstreamV7";
-    const modelCallsColumn = forkModelCalls ? 15 : upstreamModelCalls ? 14 : undefined;
-    const minimumRowLength = ROW_LENGTH[layout];
-    const alwaysHasRateModel = RATE_MODEL_LAYOUTS.has(layout);
-    const isUpstreamLayout = layout.startsWith("upstream");
-    const recordsUltrafast = ULTRAFAST_LAYOUTS.has(layout);
     const isClaude = provider === "claude";
     const isPi = provider === "pi";
-    const isLegacyGrok =
-      provider === "grok" &&
-      !forkModelCalls &&
-      layout !== "forkV19" &&
-      layout !== "forkV18" &&
-      !upstreamModelCalls &&
-      layout !== "upstreamV17";
+    const isLegacyGrok = provider === "grok" && version < 17;
+    const supportsUnresolvedTier = version >= 7;
     for (let i = 0; i < rows.length; i++) {
       const row = rows[i];
-      if (!Array.isArray(row) || row.length < minimumRowLength) return null;
+      if (!Array.isArray(row) || row.length < 11) return null;
       const timestampMs = row[0];
       const modelIndex = row[1];
       const sessionIndex = row[2];
@@ -564,30 +313,24 @@ export function decodeScanCache(
       const reportedCostUsd = row[9];
       const speedIndex = row[10];
       const rateModelIndex = row[11];
-      const provisional = forkColumns ? row[12] : undefined;
-      const cacheCreation1hTokens = forkColumns || upstreamOneHourColumn ? row[13] : undefined;
-      const turnColumn = forkTurnColumn ? row[14] : upstreamTurnColumn ? row[12] : undefined;
-      const unresolvedServiceTierTurnId = turnColumn === null ? undefined : turnColumn;
-      const modelCalls = modelCallsColumn === undefined ? undefined : row[modelCallsColumn];
+      const unresolvedServiceTierTurnId = row[12];
+      const cacheCreation1h = row.length > 13 && row[13] !== undefined ? row[13] : 0;
+      const modelCalls = row.length > 14 && row[14] !== undefined ? row[14] : 1;
 
-      // Fork v4 predates fast mode. A legacy `fast` flag (0 or 1) is the
-      // speed index it maps to; only later tier-aware layouts record ultrafast.
-      const speed =
-        layout === "forkV4"
-          ? "standard"
-          : typeof speedIndex === "number" && (speedIndex <= 1 || recordsUltrafast)
-            ? SPEEDS[speedIndex]
-            : undefined;
-      const hasRateModel =
-        alwaysHasRateModel || (isUpstreamLayout && row.length > minimumRowLength);
-      const rateModel =
-        hasRateModel && typeof rateModelIndex === "number" ? models[rateModelIndex] : undefined;
-      if (hasRateModel && rateModelIndex != null && rateModel === undefined) return null;
+      const speed = typeof speedIndex === "number" ? SPEEDS[speedIndex] : undefined;
       const model = typeof modelIndex === "number" ? models[modelIndex] : undefined;
+      const rateModel = typeof rateModelIndex === "number" ? models[rateModelIndex] : undefined;
       if (
         typeof timestampMs !== "number" ||
         !Number.isFinite(timestampMs) ||
         model === undefined ||
+        (unresolvedServiceTierTurnId != null && typeof unresolvedServiceTierTurnId !== "string") ||
+        typeof cacheCreation1h !== "number" ||
+        !Number.isFinite(cacheCreation1h) ||
+        typeof modelCalls !== "number" ||
+        !Number.isFinite(modelCalls) ||
+        modelCalls < 0 ||
+        (rateModelIndex != null && rateModel === undefined) ||
         typeof uncached !== "number" ||
         !Number.isFinite(uncached) ||
         typeof cached !== "number" ||
@@ -598,12 +341,7 @@ export function decodeScanCache(
         !Number.isFinite(output) ||
         typeof reasoning !== "number" ||
         !Number.isFinite(reasoning) ||
-        speed === undefined ||
-        (provisional !== undefined && provisional !== 0 && provisional !== 1) ||
-        (cacheCreation1hTokens !== undefined && !isCount(cacheCreation1hTokens)) ||
-        (unresolvedServiceTierTurnId !== undefined &&
-          typeof unresolvedServiceTierTurnId !== "string") ||
-        (modelCalls !== undefined && !isCount(modelCalls))
+        speed === undefined
       ) {
         return null;
       }
@@ -613,7 +351,27 @@ export function decodeScanCache(
       if (isClaude && model === CLAUDE_SYNTHETIC_MODEL) continue;
       if (isPi && model.startsWith(`${PI_FAUX_PROVIDER}/`)) continue;
 
-      const record: { -readonly [K in keyof UsageRecord]: UsageRecord[K] } = {
+      const calls = Math.trunc(modelCalls);
+      const record: {
+        provider: UsageProviderKind;
+        timestampMs: number;
+        model: string;
+        rateModel?: string;
+        sessionId: string;
+        totals: {
+          uncachedInputTokens: number;
+          cachedInputTokens: number;
+          cacheCreationTokens: number;
+          outputTokens: number;
+          reasoningTokens: number;
+        };
+        cacheCreation1hTokens?: number;
+        reportedCostUsd: number | null;
+        speed: UsageSpeed;
+        modelCalls?: number;
+        unresolvedServiceTierTurnId?: string;
+        dedupeKey: string | null;
+      } = {
         provider,
         timestampMs,
         model,
@@ -638,12 +396,11 @@ export function decodeScanCache(
               : dedupeKey,
       };
       if (rateModel !== undefined) record.rateModel = rateModel;
-      if (cacheCreation1hTokens) record.cacheCreation1hTokens = cacheCreation1hTokens;
-      if (modelCalls !== undefined && modelCalls > 1) record.modelCalls = modelCalls;
-      if (unresolvedServiceTierTurnId !== undefined) {
+      if (cacheCreation1h > 0) record.cacheCreation1hTokens = cacheCreation1h;
+      if (calls > 1) record.modelCalls = calls;
+      if (supportsUnresolvedTier && unresolvedServiceTierTurnId != null) {
         record.unresolvedServiceTierTurnId = unresolvedServiceTierTurnId;
       }
-      if (provisional === 1) record.provisional = true;
       records.push(record);
     }
     return records;
@@ -652,30 +409,23 @@ export function decodeScanCache(
   for (const [path, raw] of Object.entries(root.files)) {
     if (typeof raw !== "object" || raw === null) continue;
     const entry = raw as Partial<SerializedFile>;
-    const layout = entryLayout(version, entry);
-    if (layout === null) continue;
     if (typeof entry.s !== "number" || typeof entry.m !== "number") continue;
-    if (!isProviderKind(entry.p)) continue;
+    if (entry.p === undefined) continue;
+    const format = formats.get(entry.p);
+    if (format === undefined) continue;
     if (!isRecordArray(entry.r) || !isRecordArray(entry.t)) continue;
-    const countsMalformed = !layout.startsWith("upstream");
-    if (countsMalformed && (!isCount(entry.x) || !isCount(entry.tx))) continue;
-    // Upstream's whole-file count is kept for deleted transcripts; a live one re-parses.
-    if (!countsMalformed && entry.mr !== undefined && !isCount(entry.mr)) continue;
-    // Fork counts are undated through v18; upstream v17+ may date its whole-file count.
-    const forkDated = countsMalformed && version >= 19;
-    const malformedRecords = decodeTimestamps(
-      forkDated ? entry.xd : countsMalformed ? undefined : entry.mt,
-    );
-    const tailMalformedRecords = decodeTimestamps(forkDated ? entry.txd : undefined);
-    if (malformedRecords === null || tailMalformedRecords === null) continue;
-    const upstreamDated = !countsMalformed && entry.mt !== undefined;
-    if (upstreamDated && malformedRecords.length !== entry.mr) continue;
-    const undatedMalformedRecords = countsMalformed
-      ? (entry.x ?? 0)
-      : upstreamDated
-        ? 0
-        : (entry.mr ?? 0);
-    const tailUndatedMalformedRecords = countsMalformed ? (entry.tx ?? 0) : 0;
+    const malformedCount = entry.mr === undefined ? 0 : entry.mr;
+    if (!Number.isSafeInteger(malformedCount) || malformedCount < 0) continue;
+    const malformedRecords = entry.mt ?? (malformedCount === 0 ? [] : undefined);
+    if (
+      malformedRecords !== undefined &&
+      (!Array.isArray(malformedRecords) ||
+        malformedRecords.length !== malformedCount ||
+        !malformedRecords.every(Number.isFinite))
+    )
+      continue;
+    // A count saved without dates cannot be limited to a window, so the file re-parses whole.
+    const undated = malformedRecords === undefined;
     // Position fields feed byte offsets and a Buffer allocation in the reader,
     // so anything outside their real ranges must reject the entry: a bogus
     // guard length would otherwise fail every parse of the file, silently
@@ -694,42 +444,37 @@ export function decodeScanCache(
     ) {
       continue;
     }
-    const requiresReparse =
-      entry.reparse === true ||
-      !countsMalformed ||
-      layout === "forkV4" ||
+    // Keep history for deleted rollouts, but re-parse incompatible reducer state: v13 1h cache
+    // writes, v14 Codex ledgers, v15 rewound Codex counters, v17 time-keyed Grok turns, v18 Grok
+    // modelCalls, v19 Claude thinking tokens, v21 Grok negative model costs, `grokTurnFallback`
+    // all-zero Grok model counts, `piCacheWrite1h` Pi one-hour cache writes.
+    const legacy =
+      (entry.p === "claude" && version < 19) ||
+      (entry.p === "grok" && (version < 21 || root.grokTurnFallback !== true)) ||
       (entry.p === "pi" && root.piCacheWrite1h !== true) ||
-      // Older Codex reducers lack request ledgers, rewind repair, and dated baselines.
-      (entry.p === "codex" && version < 18) ||
-      // Fork caches through v20 did not count advisor thinking tokens.
-      (entry.p === "claude" && version < 21) ||
-      // Older Grok reducers missed negative model costs and the all-zero turn fallback.
-      (entry.p === "grok" && (version < 22 || root.grokTurnFallback !== true)) ||
-      // v18 counts cannot be limited to a window where the reducer can date its diagnostics.
-      (layout === "forkV18" &&
-        formats.get(entry.p)?.readMalformedRecords !== undefined &&
-        undatedMalformedRecords + tailUndatedMalformedRecords > 0);
-    const migrated = layout !== "current" && requiresReparse;
-    // A corrupt state must not attribute appended usage to another model or replay copied history.
-    if (!migrated && !isValidState(entry.p, entry.cs)) continue;
-    const resumable = !requiresReparse;
+      (format.state !== undefined &&
+        (version < 6 ||
+          (entry.p === "codex" && (version < 14 || (version < 15 && malformedCount > 0)))));
+    // A corrupt state disqualifies the entry: resuming with it would attach
+    // appended usage to the wrong model or replay fork-copied history.
+    if (!legacy && !isValidState.get(entry.p)?.(entry.cs)) continue;
+    // Before v16 a Codex baseline can lack the time of its latest move, or carry an older one,
+    // and that time keeps a re-emitted older snapshot from billing twice. A grown file re-parses
+    // whole instead of resuming.
+    const resumable = !legacy && !undated && !(entry.p === "codex" && version < 16);
 
     const provider = entry.p;
-    const records = decodeRecords(entry.r, provider, layout);
-    const tailRecords = decodeRecords(entry.t, provider, layout);
+    const records = decodeRecords(entry.r, provider);
+    const tailRecords = decodeRecords(entry.t, provider);
     if (records === null || tailRecords === null) continue;
 
     cache.set(path, {
-      ...(requiresReparse ? { requiresReparse: true as const } : {}),
-      size: entry.s,
+      size: legacy || undated ? -1 : entry.s,
       mtimeMs: entry.m,
       provider,
       records,
-      malformedRecords,
-      undatedMalformedRecords,
       tailRecords,
-      tailMalformedRecords,
-      tailUndatedMalformedRecords,
+      malformedRecords: malformedRecords ?? [],
       position: resumable
         ? {
             ...(typeof entry.fi === "string" ? { fileId: entry.fi } : {}),
@@ -745,21 +490,18 @@ export function decodeScanCache(
   return cache;
 }
 
-/**
- * Whether a persisted reducer state is valid for its provider: `null`, or one
- * the provider's transcript format schema accepts. Providers without a
- * transcript format (scan readers such as OpenCode and Cursor) keep their
- * retained records but never carry state.
- */
-function makeStateValidator(
+function makeStateValidators(
   formats: ReadonlyMap<UsageProviderKind, TranscriptUsageFormat<unknown>>,
-): (provider: UsageProviderKind, value: unknown) => boolean {
-  const validators = new Map(
-    [...formats].flatMap(([provider, format]) =>
-      format.state === undefined ? [] : [[provider, Schema.is(format.state.schema)] as const],
-    ),
+): ReadonlyMap<UsageProviderKind, (value: unknown) => boolean> {
+  return new Map(
+    [...formats].map(([provider, format]) => {
+      const isState = format.state === undefined ? undefined : Schema.is(format.state.schema);
+      return [
+        provider,
+        (value: unknown) => value === null || (isState !== undefined && isState(value)),
+      ] as const;
+    }),
   );
-  return (provider, value) => value === null || (validators.get(provider)?.(value) ?? false);
 }
 
 /** Pass only newline-terminated records: an unterminated tail can still change, so the aggregator merges it per scan. */

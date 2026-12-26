@@ -159,12 +159,6 @@ export const CodexScanState = Schema.Struct({
   sawThreadSettings: Schema.mutableKey(Schema.Boolean),
   suppressingForkCopies: Schema.mutableKey(Schema.Boolean),
   forkCopyAnchorMs: Schema.mutableKey(Schema.Finite),
-  /**
-   * Well-formed `token_count` lines deliberately not counted. Without this they
-   * read as parse failures and falsely flag usage as incomplete. Increment at any
-   * new intentional skip, never on a path a corrupt line can reach.
-   */
-  deliberateSkips: Schema.mutableKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
 });
 export type CodexScanState = typeof CodexScanState.Type;
 
@@ -182,7 +176,6 @@ export function initialCodexScanState(): CodexScanState {
     sawThreadSettings: false,
     suppressingForkCopies: false,
     forkCopyAnchorMs: 0,
-    deliberateSkips: 0,
   };
 }
 
@@ -312,11 +305,7 @@ function parseCodexRecord(parsed: unknown, state: CodexScanState): readonly Usag
 
   // Codex may re-emit these counters after the model or timestamp becomes available.
   const timestampMs = parseTimestampMs(record["timestamp"]);
-  if (timestampMs === null) return [];
-  if (state.model.length === 0) {
-    state.deliberateSkips += 1;
-    return [];
-  }
+  if (timestampMs === null || state.model.length === 0) return [];
 
   const last = readCodexTokenUsage(infoRecord["last_token_usage"]);
   const rawCumulative = infoRecord["total_token_usage"];
@@ -324,7 +313,6 @@ function parseCodexRecord(parsed: unknown, state: CodexScanState): readonly Usag
   const cumulative = hasCumulative ? readCodexTokenUsage(rawCumulative) : null;
 
   if (isForkCopy(state, timestampMs)) {
-    state.deliberateSkips += 1;
     // Copied history is already billed in the parent, but establishes the child's baseline.
     const signature = last === null ? null : JSON.stringify(last);
     if (cumulative !== null) rebaseCodexUsage(state, cumulative, timestampMs);
@@ -339,8 +327,6 @@ function parseCodexRecord(parsed: unknown, state: CodexScanState): readonly Usag
   // Context snapshots can rewind on resume and omit compaction spending; identified requests are authoritative.
   if (state.requestLedgerActive) {
     if (cumulative !== null) rebaseCodexUsage(state, cumulative, timestampMs);
-    // Skipped on purpose; a corrupt snapshot stays malformed.
-    if (last !== null && (!hasCumulative || cumulative !== null)) state.deliberateSkips += 1;
     return [];
   }
 
@@ -358,7 +344,6 @@ function parseCodexRecord(parsed: unknown, state: CodexScanState): readonly Usag
   // post-compaction marker whose total is the new context size (its cumulative may reset to zero).
   if (last.input_tokens + last.output_tokens === 0) {
     state.lastUsageSignature = null;
-    state.deliberateSkips += 1;
     return [];
   }
 
@@ -367,7 +352,6 @@ function parseCodexRecord(parsed: unknown, state: CodexScanState): readonly Usag
     previous !== null &&
     CODEX_USAGE_FIELDS.every((key) => cumulative[key] === previous[key])
   ) {
-    state.deliberateSkips += 1;
     return [];
   }
 
@@ -385,7 +369,6 @@ function parseCodexRecord(parsed: unknown, state: CodexScanState): readonly Usag
     // Only the same event is a replay; a later request can restart with identical counters.
     if (restarted && sequenceStart === state.sequenceStartSignature) {
       state.lastCumulativeUsage = previous;
-      state.deliberateSkips += 1;
       // The retained baseline keeps its own age; one of unknown age must not take the replay's.
       if (latestCumulativeAtMs === undefined) delete state.latestCumulativeAtMs;
       return [];
@@ -428,10 +411,7 @@ function parseCodexRecord(parsed: unknown, state: CodexScanState): readonly Usag
     }
     if (restarted) state.sequenceStartSignature = sequenceStart;
   } else {
-    if (signature === state.lastUsageSignature) {
-      state.deliberateSkips += 1;
-      return [];
-    }
+    if (signature === state.lastUsageSignature) return [];
     // Advance expected totals for billed legacy requests so a cumulative re-emission is stale.
     const advanced = advanceCodexUsage(previous, last);
     if (advanced === null) {
@@ -543,12 +523,6 @@ export const codexUsageFormat: TranscriptUsageFormat<CodexScanState> = {
   readMalformedRecords: (state) => state.malformedRecordTimestamps ?? [],
   // A rollout that moved after it was read leaves a copy in both places.
   sharedSessionsAcrossFiles: true,
-  // Fork copies, duplicate or stale counters, zero-component context-size
-  // markers, and pre-model events are deliberate reducer skips, not malformed usage records.
-  malformed: {
-    carriesUsage: (text) => text.includes('"token_count"'),
-    deliberateSkips: (state) => state.deliberateSkips,
-  },
 };
 
 export const codexUsageReader: ProviderUsageReader<

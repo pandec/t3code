@@ -136,37 +136,6 @@ interface CachedDatabaseSnapshot {
   readonly coveredSinceMs: number;
   readonly missingTables: boolean;
   readonly records: readonly UsageRecord[];
-  /** Fork: by index, the message-id key a lineage-keyed record must also be deduped under. */
-  readonly messageKeys: readonly (string | null)[];
-}
-
-/** Fork: the scan's dedupe, shared by live rows and snapshot replays so both count a row alike. */
-function admitRecord(
-  record: UsageRecord,
-  messageKey: string | null,
-  sinceMs: number,
-  seen: Set<string>,
-): boolean {
-  if (record.timestampMs < sinceMs) return false;
-  if (messageKey !== null) {
-    if (seen.has(messageKey)) return false;
-    seen.add(messageKey);
-  }
-  if (record.dedupeKey !== null) {
-    if (seen.has(record.dedupeKey)) return false;
-    seen.add(record.dedupeKey);
-  }
-  return true;
-}
-
-function replaySnapshot(
-  snapshot: CachedDatabaseSnapshot,
-  sinceMs: number,
-  seen: Set<string>,
-): UsageRecord[] {
-  return snapshot.records.filter((record, index) =>
-    admitRecord(record, snapshot.messageKeys[index] ?? null, sinceMs, seen),
-  );
 }
 
 interface CachedRootScan {
@@ -218,7 +187,6 @@ type SerializedOpenCodeRecord = readonly [
   reasoningTokens: number,
   reportedCostUsd: number | null,
   dedupeKey: string | null,
-  messageKey?: string,
 ];
 
 interface SerializedOpenCodeSnapshot {
@@ -246,23 +214,19 @@ function encodeOpenCodeCache(snapshots: ReadonlyMap<string, CachedDatabaseSnapsh
       s: snapshot.fullStamp,
       c: snapshot.coveredSinceMs,
       ...(snapshot.missingTables ? { mt: true as const } : {}),
-      r: snapshot.records.map((record, index): SerializedOpenCodeRecord => {
-        const row = [
-          record.timestampMs,
-          intern(record.model),
-          record.rateModel === undefined ? null : intern(record.rateModel),
-          intern(record.sessionId),
-          record.totals.uncachedInputTokens,
-          record.totals.cachedInputTokens,
-          record.totals.cacheCreationTokens,
-          record.totals.outputTokens,
-          record.totals.reasoningTokens,
-          record.reportedCostUsd,
-          record.dedupeKey,
-        ] as const;
-        const messageKey = snapshot.messageKeys[index];
-        return messageKey ? [...row, messageKey] : row;
-      }),
+      r: snapshot.records.map((record) => [
+        record.timestampMs,
+        intern(record.model),
+        record.rateModel === undefined ? null : intern(record.rateModel),
+        intern(record.sessionId),
+        record.totals.uncachedInputTokens,
+        record.totals.cachedInputTokens,
+        record.totals.cacheCreationTokens,
+        record.totals.outputTokens,
+        record.totals.reasoningTokens,
+        record.reportedCostUsd,
+        record.dedupeKey,
+      ]),
     };
   }
   return JSON.stringify({ version: OPENCODE_CACHE_VERSION, strings, databases });
@@ -298,10 +262,9 @@ function decodeOpenCodeCache(document: unknown): Map<string, CachedDatabaseSnaps
       continue;
     }
     const records: UsageRecord[] = [];
-    const messageKeys: (string | null)[] = [];
     let valid = true;
     for (const row of entry.r) {
-      if (!Array.isArray(row) || (row.length !== 11 && row.length !== 12)) {
+      if (!Array.isArray(row) || row.length !== 11) {
         valid = false;
         break;
       }
@@ -317,7 +280,6 @@ function decodeOpenCodeCache(document: unknown): Map<string, CachedDatabaseSnaps
         reasoningTokens,
         reportedCostUsd,
         dedupeKey,
-        messageKey = null,
       ] = row as readonly unknown[];
       const model = stringAt(modelIndex);
       const rateModel = rateModelIndex === null ? undefined : stringAt(rateModelIndex);
@@ -333,8 +295,7 @@ function decodeOpenCodeCache(document: unknown): Map<string, CachedDatabaseSnaps
         !isFiniteNumber(outputTokens) ||
         !isFiniteNumber(reasoningTokens) ||
         (reportedCostUsd !== null && !isFiniteNumber(reportedCostUsd)) ||
-        (dedupeKey !== null && typeof dedupeKey !== "string") ||
-        (messageKey !== null && typeof messageKey !== "string")
+        (dedupeKey !== null && typeof dedupeKey !== "string")
       ) {
         valid = false;
         break;
@@ -356,7 +317,6 @@ function decodeOpenCodeCache(document: unknown): Map<string, CachedDatabaseSnaps
         speed: "standard",
         dedupeKey,
       });
-      messageKeys.push(messageKey);
     }
     if (!valid) continue;
     snapshots.set(dbPath, {
@@ -364,7 +324,6 @@ function decodeOpenCodeCache(document: unknown): Map<string, CachedDatabaseSnaps
       coveredSinceMs: entry.c,
       missingTables: entry.mt === true,
       records,
-      messageKeys,
     });
   }
   return snapshots;
@@ -489,12 +448,13 @@ export const readOpenCodeUsage = Effect.fn("readOpenCodeUsage")(function* (
   let databaseRows = 0;
   let databasePages = 0;
   let snapshotChanged = false;
-  const append = (
-    records: UsageRecord[],
-    record: UsageRecord | null,
-    messageKey: string | null = null,
-  ) => {
-    if (record !== null && admitRecord(record, messageKey, sinceMs, seen)) records.push(record);
+  const append = (records: UsageRecord[], record: UsageRecord | null) => {
+    if (record === null || record.timestampMs < sinceMs) return;
+    if (record.dedupeKey !== null) {
+      if (seen.has(record.dedupeKey)) return;
+      seen.add(record.dedupeKey);
+    }
+    records.push(record);
   };
 
   const databases = yield* fileSystem.readDirectory(root).pipe(
@@ -548,11 +508,10 @@ export const readOpenCodeUsage = Effect.fn("readOpenCodeUsage")(function* (
       cachedSnapshot.coveredSinceMs <= sinceMs
     ) {
       if (cachedSnapshot.missingTables) error = true;
-      file.records.push(...replaySnapshot(cachedSnapshot, sinceMs, seen));
+      for (const record of cachedSnapshot.records) append(file.records, record);
       continue;
     }
     const dbRecords: UsageRecord[] = [];
-    const dbMessageKeys: (string | null)[] = [];
     let missingTables = false;
     let sqlFailed = false;
     yield* Effect.gen(function* () {
@@ -574,8 +533,7 @@ export const readOpenCodeUsage = Effect.fn("readOpenCodeUsage")(function* (
           .pipe(Effect.map((rows) => new Set(rows.map((row) => row.name))));
       // A fork copies its parent's messages through the boundary under new ids, keeping
       // seq, creation time and data. Resolve each fork to its last copied seq so a copy
-      // names its original as (session, seq). Fork: a fork whose boundary is gone keeps its
-      // parent, so its copies keep the lineage keys saved history holds for the deleted originals.
+      // names its original as (session, seq). A fork whose boundary is gone keeps its usage.
       const forks = new Map<
         string,
         { readonly parent: string; readonly lastCopiedSeq: number; readonly created: number }
@@ -600,16 +558,16 @@ export const readOpenCodeUsage = Effect.fn("readOpenCodeUsage")(function* (
                   WHEN 'before' THEN copied.seq < boundary.seq
                 END) AS last_copied_seq
            FROM session_v2 AS fork
-           LEFT JOIN session_message AS boundary
+           JOIN session_message AS boundary
              ON boundary.session_id = fork.fork_session_id
             AND boundary.id = json_extract(fork.fork_boundary, '$.messageID')
            WHERE fork.fork_session_id IS NOT NULL AND json_valid(fork.fork_boundary)`,
         );
         for (const row of resolved) {
-          if (typeof row.created !== "number") continue;
+          if (typeof row.last_copied_seq !== "number" || typeof row.created !== "number") continue;
           forks.set(text(row.id), {
             parent: text(row.parent),
-            lastCopiedSeq: typeof row.last_copied_seq === "number" ? row.last_copied_seq : Infinity,
+            lastCopiedSeq: row.last_copied_seq,
             created: row.created,
           });
         }
@@ -636,7 +594,8 @@ export const readOpenCodeUsage = Effect.fn("readOpenCodeUsage")(function* (
         const columns = yield* columnsOf(table);
         const timestamp = columns.has("time_created") ? "time_created" : "NULL";
         const updated = columns.has("time_updated") ? "time_updated" : "NULL";
-        const lineage = table === "session_message" && columns.has("seq") ? "seq" : "NULL";
+        const lineage =
+          table === "session_message" && forks.size > 0 && columns.has("seq") ? "seq" : "NULL";
         // Without time_updated an in-place edit can keep the length, so any database write counts.
         const version = updated === "NULL" ? fullStamp : identity;
         // OpenCode 2 records a compaction request's spend on its compaction message.
@@ -727,20 +686,8 @@ export const readOpenCodeUsage = Effect.fn("readOpenCodeUsage")(function* (
             const copyOf = original(record.sessionId, row.seq, record.timestampMs);
             if (originals.has(copyOf)) continue;
             originals.add(copyOf);
-            // Fork: keyed by lineage, so retained history meets a copy once its original is gone;
-            // a row already counted under its message id (migrated from `message`) stays counted once.
-            const lineage = { ...record, dedupeKey: `opencode:${copyOf}` };
-            if (lineage.timestampMs >= sinceMs) {
-              dbRecords.push(lineage);
-              dbMessageKeys.push(record.dedupeKey);
-            }
-            append(file.records, lineage, record.dedupeKey);
-            continue;
           }
-          if (record !== null && record.timestampMs >= sinceMs) {
-            dbRecords.push(record);
-            dbMessageKeys.push(null);
-          }
+          if (record !== null && record.timestampMs >= sinceMs) dbRecords.push(record);
           append(file.records, record);
         }
         // Rows before this window were not listed; keep them for a wider window until retention.
@@ -774,7 +721,6 @@ export const readOpenCodeUsage = Effect.fn("readOpenCodeUsage")(function* (
         coveredSinceMs: sinceMs,
         missingTables,
         records: dbRecords,
-        messageKeys: dbMessageKeys,
       });
       snapshotChanged = true;
     }
@@ -984,7 +930,7 @@ export const openCodeUsageReader: ProviderUsageReader<OpenCodeSettings, OpenCode
               path: string;
               name: string;
               missingTables: boolean;
-              snapshot: CachedDatabaseSnapshot;
+              records: readonly UsageRecord[];
             }> = [];
             let allCoverWindow = true;
             for (const [dbPath, snapshot] of dbSnapshotCache) {
@@ -999,7 +945,7 @@ export const openCodeUsageReader: ProviderUsageReader<OpenCodeSettings, OpenCode
                 path: dbPath,
                 name,
                 missingTables: snapshot.missingTables,
-                snapshot,
+                records: snapshot.records.filter((record) => record.timestampMs >= windowStartMs),
               });
             }
             if (allCoverWindow && diskFiles.length > 0) {
@@ -1011,9 +957,14 @@ export const openCodeUsageReader: ProviderUsageReader<OpenCodeSettings, OpenCode
                     : a.name.localeCompare(b.name),
               );
               const seen = new Set<string>();
-              const dedupedFiles = diskFiles.map(({ path: filePath, snapshot }) => ({
+              const dedupedFiles = diskFiles.map(({ path: filePath, records }) => ({
                 path: filePath,
-                records: replaySnapshot(snapshot, windowStartMs, seen),
+                records: records.filter((record) => {
+                  if (record.dedupeKey === null) return true;
+                  if (seen.has(record.dedupeKey)) return false;
+                  seen.add(record.dedupeKey);
+                  return true;
+                }),
               }));
               const hasMissingTables = diskFiles.some((file) => file.missingTables);
               if (dedupedFiles.some((file) => file.records.length > 0)) {

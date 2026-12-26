@@ -84,155 +84,6 @@ describe("parseCodexLine", () => {
     expect(repeat).toBeNull();
   });
 
-  // The reader tells "read it, chose not to count it" from "could not read it"
-  // solely by this counter, and reports the latter as incomplete usage.
-  it("marks intentionally uncounted token_counts as deliberate skips", () => {
-    const state = initialCodexScanState();
-    parseCodexLine(turnContext, state);
-    parseCodexLine(tokenCount(100, 0, 10, 0), state);
-    expect(state.deliberateSkips).toBe(0);
-
-    parseCodexLine(tokenCount(100, 0, 10, 0), state);
-    expect(state.deliberateSkips).toBe(1);
-  });
-
-  // Zero-component counters report context size (window fills, post-compaction
-  // totals), so the reader must not count them as incomplete usage.
-  it("treats a zero-component context marker as a deliberate skip", () => {
-    const state = initialCodexScanState();
-    parseCodexLine(turnContext, state);
-    expect(parseCodexLine(tokenCount(0, 0, 0, 0), state)).toBeNull();
-    const marker = counted({ ...counters(0, 0), total_tokens: 26387 }, counters(0, 0));
-    expect(parseCodexLine(marker, state)).toBeNull();
-    expect(state.deliberateSkips).toBe(2);
-    expect(codexUsageFormat.readMalformedRecords?.(state).length).toBe(0);
-  });
-
-  it("does not count an unparseable line as a deliberate skip", () => {
-    const state = initialCodexScanState();
-    parseCodexLine(turnContext, state);
-    expect(parseCodexLine("{ not json", state)).toBeNull();
-    expect(state.deliberateSkips).toBe(0);
-  });
-
-  it("does not consume counters before the model and timestamp are valid", () => {
-    const state = initialCodexScanState();
-    expect(parseCodexLine(tokenCount(100, 0, 10, 0), state)).toBeNull();
-    parseCodexLine(turnContext, state);
-    expect(parseCodexLine(tokenCount(100, 0, 10, 0), state)).not.toBeNull();
-
-    const cumulativeState = initialCodexScanState();
-    const line = counted(counters(100, 20), counters(100, 20));
-    expect(parseCodexLine(line, cumulativeState)).toBeNull();
-    parseCodexLine(turnContext, cumulativeState);
-    expect(
-      parseCodexLine(line.replace("2026-08-01T05:17:49.919Z", "invalid"), cumulativeState),
-    ).toBeNull();
-    expect(parseCodexLine(line, cumulativeState)?.totals.outputTokens).toBe(20);
-    expect(codexUsageFormat.readMalformedRecords?.(cumulativeState).length).toBe(0);
-    // Pre-model events are deliberate skips; an invalid timestamp is not.
-    expect(state.deliberateSkips).toBe(1);
-    expect(cumulativeState.deliberateSkips).toBe(1);
-  });
-
-  it("ignores stale changed requests but counts equal requests when totals advance across contexts", () => {
-    const state = initialCodexScanState();
-    parseCodexLine(turnContext, state);
-    const request = counters(100, 20);
-    expect(parseCodexLine(counted(request, request), state)?.totals.outputTokens).toBe(20);
-    expect(parseCodexLine(counted(counters(20, 5), request), state)).toBeNull();
-    expect(
-      parseCodexLine(
-        counted({ ...counters(0, 0), total_tokens: 20330 }, request, {
-          model_context_window: 258400,
-        }),
-        state,
-      ),
-    ).toBeNull();
-    expect(parseCodexLine(counted(request, counters(200, 40)), state)?.totals.outputTokens).toBe(
-      20,
-    );
-
-    for (const [index, tier] of ["priority", "ultrafast"].entries()) {
-      parseCodexLine(
-        JSON.stringify({ type: "turn_context", payload: { model: "gpt-6-astra" } }),
-        state,
-      );
-      parseCodexLine(
-        JSON.stringify({
-          type: "event_msg",
-          payload: { type: "thread_settings_applied", thread_settings: { service_tier: tier } },
-        }),
-        state,
-      );
-      const record = parseCodexLine(
-        counted(request, counters(100 * (index + 3), 20 * (index + 3))),
-        state,
-      );
-      expect(record).toMatchObject({
-        model: "gpt-6-astra",
-        speed: tier === "priority" ? "fast" : "ultrafast",
-        totals: { uncachedInputTokens: 100, outputTokens: 20 },
-      });
-    }
-    expect(codexUsageFormat.readMalformedRecords?.(state).length).toBe(0);
-    // Both stale counters were read and declined, not malformed.
-    expect(state.deliberateSkips).toBe(2);
-  });
-
-  it.each([false, true])(
-    "does not rebill legacy requests or drop the next cumulative delta (initial cumulative=%s)",
-    (initialCumulative) => {
-      const state = initialCodexScanState();
-      parseCodexLine(turnContext, state);
-      const first = counters(100, 20);
-      expect(
-        parseCodexLine(counted(first, initialCumulative ? first : undefined), state)?.totals
-          .outputTokens,
-      ).toBe(20);
-      expect(parseCodexLine(counted(first), state)).toBeNull();
-      expect(parseCodexLine(counted(counters(20, 5)), state)?.totals.outputTokens).toBe(5);
-      expect(parseCodexLine(counted(counters(20, 5), counters(120, 25)), state)).toBeNull();
-      expect(
-        parseCodexLine(counted(counters(10, 2), counters(130, 27)), state)?.totals.outputTokens,
-      ).toBe(2);
-      expect(codexUsageFormat.readMalformedRecords?.(state).length).toBe(0);
-      // The duplicate legacy request and the stale cumulative re-emission.
-      expect(state.deliberateSkips).toBe(2);
-    },
-  );
-
-  it("checks every cumulative component and recovers using an inconsistent pair's valid baseline", () => {
-    const request = {
-      ...counters(100, 20),
-      cached_input_tokens: 30,
-      cache_write_input_tokens: 10,
-      reasoning_output_tokens: 5,
-    };
-    const fields = Object.keys(request) as (keyof typeof request)[];
-    for (const field of fields) {
-      const state = initialCodexScanState();
-      parseCodexLine(turnContext, state);
-      expect(parseCodexLine(counted(request, request), state)?.totals).toEqual({
-        uncachedInputTokens: 60,
-        cachedInputTokens: 30,
-        cacheCreationTokens: 10,
-        outputTokens: 20,
-        reasoningTokens: 5,
-      });
-      const total = { ...request };
-      for (const key of fields) total[key] *= 2;
-      total[field] += 1;
-      if (field === "input_tokens" || field === "output_tokens") total.total_tokens += 1;
-      expect(parseCodexLine(counted(request, total), state), field).toBeNull();
-      expect(codexUsageFormat.readMalformedRecords?.(state).length, field).toBe(1);
-      for (const key of fields) total[key] += request[key];
-      expect(parseCodexLine(counted(request, total), state)?.totals.outputTokens, field).toBe(20);
-      expect(codexUsageFormat.readMalformedRecords?.(state).length, field).toBe(1);
-      expect(state.deliberateSkips, field).toBe(0);
-    }
-  });
-
   it("bills only the latest request when a continuation has no initial counter baseline", () => {
     const state = initialCodexScanState();
     parseCodexLine(
@@ -285,33 +136,6 @@ describe("parseCodexLine", () => {
       )?.totals.outputTokens,
     ).toBe(2);
     expect(codexUsageFormat.readMalformedRecords?.(state).length).toBe(0);
-  });
-
-  it.each(["request", "cumulative"])("skips malformed %s counters and recovers", (malformed) => {
-    const state = initialCodexScanState();
-    parseCodexLine(turnContext, state);
-    const request = counters(100, 20);
-    parseCodexLine(counted(request, request), state);
-    expect(
-      parseCodexLine(
-        counted(
-          malformed === "request" ? { ...request, cached_input_tokens: -1 } : request,
-          malformed === "cumulative"
-            ? { ...counters(200, 40), output_tokens: "40" }
-            : counters(200, 40),
-        ),
-        state,
-      ),
-    ).toBeNull();
-    expect(codexUsageFormat.readMalformedRecords?.(state).length).toBe(1);
-    expect(
-      parseCodexLine(
-        counted(request, malformed === "request" ? counters(300, 60) : counters(200, 40)),
-        state,
-      )?.totals.outputTokens,
-    ).toBe(20);
-    expect(codexUsageFormat.readMalformedRecords?.(state).length).toBe(1);
-    expect(state.deliberateSkips).toBe(0);
   });
 
   it("bills each interrupted turn's request with the model, tier and time it was read under", () => {
@@ -423,10 +247,6 @@ describe("parseCodexLine", () => {
     expect(parseCodexLine(counted(counters(80, 10), counters(580, 110)), state)).toBeNull();
     // Rate-limit refreshes repeat the snapshot without another request.
     expect(parseCodexLine(counted(counters(80, 10), counters(580, 110)), state)).toBeNull();
-    // Snapshots the ledger supersedes are skipped on purpose; a corrupt one is not.
-    expect(state.deliberateSkips).toBe(2);
-    expect(parseCodexLine(counted(counters(80, 10), { input_tokens: -1 }), state)).toBeNull();
-    expect(state.deliberateSkips).toBe(2);
     expect(
       parseCodexLine(request("compaction", counters(90, 15)), state)?.totals.outputTokens,
     ).toBe(15);
@@ -464,25 +284,6 @@ describe("parseCodexLine", () => {
     expect(state.malformedRecords).toBe(0);
   });
 
-  it("does not bill a context-window estimate or lose the following real request", () => {
-    const state = initialCodexScanState();
-    parseCodexLine(turnContext, state);
-    parseCodexLine(counted(counters(100, 20), counters(100, 20)), state);
-    const estimate = { ...counters(0, 0), total_tokens: 1000 };
-    expect(
-      parseCodexLine(
-        counted({ ...estimate, total_tokens: 880 }, estimate, { model_context_window: 1000 }),
-        state,
-      ),
-    ).toBeNull();
-    expect(
-      parseCodexLine(counted(counters(10, 2), { ...counters(10, 2), total_tokens: 1012 }), state)
-        ?.totals.outputTokens,
-    ).toBe(2);
-    expect(codexUsageFormat.readMalformedRecords?.(state).length).toBe(0);
-    expect(state.deliberateSkips).toBe(1);
-  });
-
   it("bills the first request after a resume restarts the cumulative counters", () => {
     const state = initialCodexScanState();
     parseCodexLine(turnContext, state);
@@ -494,27 +295,6 @@ describe("parseCodexLine", () => {
       parseCodexLine(counted(counters(10, 2), counters(40, 7)), state)?.totals.outputTokens,
     ).toBe(2);
     expect(codexUsageFormat.readMalformedRecords?.(state).length).toBe(0);
-  });
-
-  it("ignores a replay of the current sequence's first request without rewinding the baseline", () => {
-    const state = initialCodexScanState();
-    parseCodexLine(turnContext, state);
-    const request = counters(100, 20);
-    const processed = [
-      counted(request, request),
-      counted(request, counters(200, 40)),
-      counted(request, request),
-      counted(request, counters(300, 60)),
-    ].map((line) => {
-      const record = parseCodexLine(line, state);
-      return record === null ? 0 : totalTokens(record.totals);
-    });
-
-    expect({
-      processed,
-      skipped: codexUsageFormat.readMalformedRecords?.(state).length,
-      deliberateSkips: state.deliberateSkips,
-    }).toEqual({ processed: [120, 120, 0, 120], skipped: 0, deliberateSkips: 1 });
   });
 
   // A forked/subagent rollout opens with the parent's history copied in and
@@ -584,10 +364,6 @@ describe("parseCodexLine", () => {
         state,
       );
       expect(next).not.toBeNull();
-
-      // Both dropped copies were read correctly, so the reader must not report
-      // this transcript's usage as incomplete.
-      expect(state.deliberateSkips).toBe(2);
       expect(codexUsageFormat.readMalformedRecords?.(state).length).toBe(0);
     });
 
