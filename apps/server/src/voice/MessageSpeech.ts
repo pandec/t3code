@@ -131,9 +131,7 @@ export const make = Effect.gen(function* () {
       SpeechAudioMimeType.literals,
       (mimeType) => {
         const speechPath = resolveSpeechPath(speechId, mimeType);
-        return speechPath === null
-          ? Effect.void
-          : fileSystem.remove(speechPath, { force: true }).pipe(Effect.ignore);
+        return speechPath === null ? Effect.void : fileSystem.remove(speechPath, { force: true });
       },
       { discard: true },
     );
@@ -385,7 +383,7 @@ export const make = Effect.gen(function* () {
       return yield* new MessageSpeechError({ reason: "message_unavailable" });
     }
     if (prior !== undefined && prior.speechId !== recording.speechId) {
-      yield* deleteSpeechFile(prior.speechId);
+      yield* deleteSpeechFile(prior.speechId).pipe(Effect.ignore);
     }
     yield* publishChange(threadId, messageId);
   });
@@ -400,9 +398,19 @@ export const make = Effect.gen(function* () {
     const speechIds = yield* sql<{ readonly speechId: string }>`
       SELECT speech_id AS "speechId" FROM fork_message_speech WHERE ${expired}
     `;
-    // Files first: a crash in between leaves rows that the next pass retries.
-    yield* Effect.forEach(speechIds, (row) => deleteSpeechFile(row.speechId), { discard: true });
-    yield* sql`DELETE FROM fork_message_speech WHERE ${expired}`;
+    // File first: a crash or a file that cannot be removed leaves its row for the next pass.
+    yield* Effect.forEach(
+      speechIds,
+      ({ speechId }) =>
+        deleteSpeechFile(speechId).pipe(
+          Effect.matchEffect({
+            onFailure: (error) =>
+              Effect.logWarning("message speech file could not be removed", { speechId, error }),
+            onSuccess: () => sql`DELETE FROM fork_message_speech WHERE speech_id = ${speechId}`,
+          }),
+        ),
+      { discard: true },
+    );
   }).pipe(Effect.mapError(storageError), Effect.withSpan("MessageSpeech.purge"));
 
   return MessageSpeech.of({ streamThread, purge, attachAgentRecording });
