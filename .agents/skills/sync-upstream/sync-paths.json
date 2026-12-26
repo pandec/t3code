@@ -51,8 +51,8 @@
     },
     {
       "name": "storage-cleanup",
-      "question": "Do canonical ownership, Stop-held queue, pending archive/move guards and the final removal reservation still wrap removal?",
-      "paths": ["apps/server/src/storageCleanup.ts"]
+      "question": "Does storageCleanup.ts still differ from upstream only by the SP Labs checks and inspectConfirmedRemoval, and do its inspection helpers still give the delete path what it needs?",
+      "paths": ["apps/server/src/storageCleanup.ts", "apps/server/src/workspace/TaskFolders.ts"]
     },
     {
       "name": "native-patches",

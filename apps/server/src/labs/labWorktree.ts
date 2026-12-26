@@ -29,3 +29,6 @@ export const mayBeSpLabWorktree = (
   fileSystem
     .exists(path.join(directory, SP_LAB_MARKER_FILE))
     .pipe(Effect.orElseSucceed(() => true));
+
+/** Why a removal kept a lab worktree. */
+export const LAB_WORKTREE_REASON = "worktree is an SP Labs lab (.sp-lab.json)";

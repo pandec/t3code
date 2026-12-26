@@ -171,7 +171,6 @@ it.effect(
         ["unsettled", { settledOverride: "active" }],
         ["pinned", { pinnedAt: old }],
         ["auto-settle-disabled", { autoSettleDisabledAt: old }],
-        ["active-marked", { activeMarkedAt: old }],
       ] satisfies ReadonlyArray<readonly [string, Partial<OrchestrationV2AppThread>]>) {
         yield* createRun(yield* createThread(name, overrides));
       }
@@ -180,10 +179,6 @@ it.effect(
       }
       const queued = yield* createThread("queued");
       yield* createRun(queued, "queued");
-      // Fork: a queued run left behind a finished one (a held queue) still blocks.
-      const heldQueue = yield* createThread("held-queue");
-      yield* createRun(heldQueue);
-      yield* createRun(heldQueue, "queued", 2);
       const blocked = yield* createThread("blocked");
       yield* store.apply({
         id: EventId.make("event:settlement:request"),
@@ -229,20 +224,6 @@ it.effect(
         snoozedAt: now,
       });
       yield* createRun(snoozed);
-      const reopenedSnooze = {
-        settledOverride: "active" as const,
-        snoozedUntil: DateTime.add(now, { days: 1 }),
-        snoozedAt: now,
-      };
-      const reopened = yield* createThread("reopened-snoozed", reopenedSnooze);
-      yield* createRun(reopened);
-      const marked = yield* createThread("marked-snoozed", {
-        ...reopenedSnooze,
-        activeMarkedAt: now,
-      });
-      yield* createRun(marked);
-      const queuedSnooze = yield* createThread("queued-snoozed", reopenedSnooze);
-      yield* createRun(queuedSnooze, "queued");
       const woke = yield* createThread("woke", {
         snoozedUntil: DateTime.add(now, { days: 1 }),
         snoozedAt: DateTime.subtract(old, { days: 1 }),
@@ -318,7 +299,6 @@ it.effect(
         }
       }
       const candidates = yield* store.getSettlementCandidates();
-      assert.isFalse(candidates.some(({ id }) => id === marked || id === queuedSnooze));
       const shell = yield* store.getShellSnapshot({ location: "active" });
       const eligible = candidates.filter((thread) =>
         ThreadSettlementService.isAutoSettlementCandidate(thread, DateTime.toEpochMillis(now)),
@@ -328,8 +308,8 @@ it.effect(
         new Set([
           idle,
           completed,
+          queued,
           snoozed,
-          reopened,
           woke,
           background,
           persistent,
@@ -647,33 +627,6 @@ it.effect("sql: pull request sweeps decode only threads written since the last r
   }).pipe(Effect.provide(layerSql)),
 );
 
-// Fork: settling runs the settle script, which must follow the turn-end checkpoint.
-it.effect("sql: a completed run still capturing its checkpoint is not a candidate", () =>
-  Effect.gen(function* () {
-    const store = yield* ProjectionStore.ProjectionStoreV2;
-    const sql = yield* SqlClient.SqlClient;
-    const threadId = yield* createThread("capturing");
-    const runId = yield* createRun(threadId);
-    const setCapture = (status: string) => sql`
-      INSERT INTO orchestration_v2_effect_outbox (
-        effect_id, command_id, thread_id, effect_type, payload_json, status,
-        available_at, created_at, updated_at
-      ) VALUES (
-        ${`effect:checkpoint.capture:${runId}`}, 'command:capture', ${threadId},
-        'checkpoint.capture', '{}', ${status}, ${DateTime.formatIso(old)},
-        ${DateTime.formatIso(old)}, ${DateTime.formatIso(old)}
-      )
-      ON CONFLICT(effect_id) DO UPDATE SET status = excluded.status
-    `;
-    const ids = () =>
-      store.getSettlementCandidates(threadId).pipe(Effect.map((rows) => rows.map((row) => row.id)));
-    yield* setCapture("running");
-    assert.deepEqual(yield* ids(), []);
-    yield* setCapture("failed");
-    assert.deepEqual(yield* ids(), [threadId]);
-  }).pipe(Effect.provide(layerSql)),
-);
-
 it.effect("sql: a subagent thread becomes a candidate once its parent is done", () =>
   Effect.gen(function* () {
     const store = yield* ProjectionStore.ProjectionStoreV2;
@@ -872,5 +825,32 @@ it.effect("sql: settlement candidate sweep walks active shell index without temp
       single.map((thread) => thread.id),
       [newer],
     );
+  }).pipe(Effect.provide(layerSql)),
+);
+
+// Fork: settling runs the settle script, which must follow the turn-end checkpoint.
+it.effect("sql: a completed run still capturing its checkpoint is not a candidate", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const sql = yield* SqlClient.SqlClient;
+    const threadId = yield* createThread("capturing");
+    const runId = yield* createRun(threadId);
+    const setCapture = (status: string) => sql`
+      INSERT INTO orchestration_v2_effect_outbox (
+        effect_id, command_id, thread_id, effect_type, payload_json, status,
+        available_at, created_at, updated_at
+      ) VALUES (
+        ${`effect:checkpoint.capture:${runId}`}, 'command:capture', ${threadId},
+        'checkpoint.capture', '{}', ${status}, ${DateTime.formatIso(old)},
+        ${DateTime.formatIso(old)}, ${DateTime.formatIso(old)}
+      )
+      ON CONFLICT(effect_id) DO UPDATE SET status = excluded.status
+    `;
+    const ids = () =>
+      store.getSettlementCandidates(threadId).pipe(Effect.map((rows) => rows.map((row) => row.id)));
+    yield* setCapture("running");
+    assert.deepEqual(yield* ids(), []);
+    yield* setCapture("failed");
+    assert.deepEqual(yield* ids(), [threadId]);
   }).pipe(Effect.provide(layerSql)),
 );

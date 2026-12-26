@@ -2,7 +2,7 @@
 
 ## Snoozes
 
-- Timed snoozes follow upstream's wake rules, and settling clears every snooze. Only a merged PR in a project with `sidebarAutoSettleOnMerge` settles a snoozed thread.
+- Timed snoozes follow upstream's wake rules, and settling clears every snooze. Automatic settling follows upstream: marks, held queues and snoozes give no extra protection. The fork adds one condition, that the last run's checkpoint capture has finished.
 - The fork owns "Until it's done", beside upstream's "Indefinitely"; it is not one of upstream's configurable presets. It ignores upstream's `awaited` flag, as do "agents" drains: commands and monitors never hold them. Archive-when-done and worktree switches follow `awaited` like upstream.
 - Upstream's pending-question snooze covers timed snoozes only: until-done rejects any pending request and always wakes for a question. Upstream's cardless `needsUserAction` waits count as questions there (`untilDoneAsksUser`).
 

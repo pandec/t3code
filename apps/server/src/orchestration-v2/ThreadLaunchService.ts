@@ -72,7 +72,7 @@ import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.t
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { readLiveProviderSessionCwds, storageCleanupWorktreeInUse } from "../storageCleanup.ts";
+import { readLiveProviderSessionCwds, worktreeInUse } from "../worktreeInUse.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import {
   canonicalWorkspacePath,
@@ -579,7 +579,7 @@ const make = Effect.gen(function* () {
       const sessionCwds = yield* readLiveProviderSessionCwds();
       for (const target of footprint)
         if (
-          yield* storageCleanupWorktreeInUse({
+          yield* worktreeInUse({
             worktreePath: target,
             candidateId: threadId,
             threads: shells,

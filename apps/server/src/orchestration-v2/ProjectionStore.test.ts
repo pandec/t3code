@@ -3323,7 +3323,7 @@ it.effect("lists as idle only the delegated children Stop has nothing to do for"
   }).pipe(Effect.provide(layerTest)),
 );
 
-it.effect("getSettlementCandidates retains until-done snoozes and excludes active marks", () =>
+it.effect("getSettlementCandidates retains until-done snoozes", () =>
   Effect.gen(function* () {
     const store = yield* ProjectionStore.ProjectionStoreV2;
     const now = yield* DateTime.now;
@@ -3337,15 +3337,6 @@ it.effect("getSettlementCandidates retains until-done snoozes and excludes activ
     yield* store.apply(threadCreatedEvent("event:settlement-snooze", thread));
     const [candidate] = yield* store.getSettlementCandidates(threadId);
     assert.equal(candidate?.snoozedUntilRunId, runId);
-    assert.isNull(candidate?.activeMarkedAt);
-    const markedId = ThreadId.make("thread:settlement-marked");
-    yield* store.apply(
-      threadCreatedEvent(
-        "event:settlement-marked",
-        makeThread(markedId, now, { activeMarkedAt: now }),
-      ),
-    );
-    assert.deepEqual(yield* store.getSettlementCandidates(markedId), []);
   }).pipe(Effect.provide(layerTest)),
 );
 
