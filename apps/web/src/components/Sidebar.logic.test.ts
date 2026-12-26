@@ -17,12 +17,9 @@ import {
   deleteSelectedThreadEntries,
   getFallbackThreadIdAfterDelete,
   pinOrderKeyBetween,
-  resolveSidebarProjectScope,
-  resolveSidebarProjectScopePhysicalKeys,
   resolveSidebarSweepKeys,
   resolveSidebarThreadStatus,
   resolveThreadStatusPill,
-  sidebarProjectScopeSignature,
   shouldRecedeSidebarThread,
   resolveSidebarDropTarget,
   sidebarMarkerId,
@@ -31,11 +28,6 @@ import {
   applySidebarThreadDrop,
   resolveSidebarReorderableThreadKeys,
   sortPinnedThreadsForSidebar,
-  isSidebarProjectScopeIsolated,
-  toggleSidebarProjectHidden,
-  toggleSidebarProjectIsolation,
-  toggleSidebarProjectScope,
-  toggleSidebarProjectSelection,
   shouldNavigateAfterThreadPark,
   type SidebarListItem,
   type SidebarListMarker,
@@ -66,191 +58,6 @@ import { makeThreadFixture, type ThreadFixtureOverrides } from "../test-fixtures
 import { resolveSidebarRouteReveal } from "./sidebar/routeReveal";
 
 const localEnvironmentId = EnvironmentId.make("environment-local");
-
-describe("Sidebar V2 project scope", () => {
-  it("starts an explicit selection from All and returns to All after the last project is removed", () => {
-    const selected = toggleSidebarProjectScope(null, "project-a");
-    expect(selected).toEqual(new Set(["project-a"]));
-    expect(toggleSidebarProjectScope(selected, "project-a")).toBeNull();
-  });
-
-  it("keeps selecting every current project distinct from All projects", () => {
-    const first = toggleSidebarProjectScope(null, "project-a");
-    const allCurrent = toggleSidebarProjectScope(first, "project-b");
-
-    expect(allCurrent).toEqual(new Set(["project-a", "project-b"]));
-    expect(allCurrent).not.toBeNull();
-  });
-
-  it("makes the latest show or hide action win", () => {
-    const hidden = toggleSidebarProjectHidden(
-      { scope: new Set(["project-a", "project-b"]), hidden: new Set() },
-      "project-a",
-    );
-    expect(hidden).toEqual({
-      scope: new Set(["project-b"]),
-      hidden: new Set(["project-a"]),
-    });
-
-    const shown = toggleSidebarProjectSelection(hidden, "project-a");
-    expect(shown).toEqual({
-      scope: new Set(["project-b", "project-a"]),
-      hidden: new Set(),
-    });
-  });
-
-  it("unhides a project without changing an unrelated explicit scope", () => {
-    expect(
-      toggleSidebarProjectHidden(
-        { scope: new Set(["project-a"]), hidden: new Set(["project-b"]) },
-        "project-b",
-      ),
-    ).toEqual({ scope: new Set(["project-a"]), hidden: new Set() });
-  });
-
-  it("isolates a project from the thread menu and returns to all when it is alone", () => {
-    const isolated = toggleSidebarProjectIsolation(
-      { scope: new Set(["project-a", "project-b"]), hidden: new Set(["project-c", "project-d"]) },
-      "project-c",
-    );
-    expect(isolated).toEqual({ scope: new Set(["project-c"]), hidden: new Set(["project-d"]) });
-    expect(isSidebarProjectScopeIsolated(isolated.scope, "project-c")).toBe(true);
-    expect(isSidebarProjectScopeIsolated(isolated.scope, "project-a")).toBe(false);
-    expect(isSidebarProjectScopeIsolated(new Set(["project-a", "project-c"]), "project-c")).toBe(
-      false,
-    );
-    expect(isSidebarProjectScopeIsolated(null, "project-c")).toBe(false);
-
-    expect(toggleSidebarProjectIsolation(isolated, "project-c")).toEqual({
-      scope: null,
-      hidden: new Set(["project-d"]),
-    });
-  });
-
-  it("drops unavailable scope entries before hiding the last visible selection", () => {
-    const resolvedScope = resolveSidebarProjectScope(
-      [{ projectKey: "project-a" }],
-      new Set(["project-a", "project-unavailable"]),
-    );
-
-    expect(
-      toggleSidebarProjectHidden({ scope: resolvedScope, hidden: new Set() }, "project-a"),
-    ).toEqual({ scope: null, hidden: new Set(["project-a"]) });
-  });
-
-  it("builds an order-independent scope signature", () => {
-    expect(sidebarProjectScopeSignature(new Set(["project-b", "project-a"]))).toBe(
-      sidebarProjectScopeSignature(new Set(["project-a", "project-b"])),
-    );
-    expect(sidebarProjectScopeSignature(null)).toBe("all");
-    expect(sidebarProjectScopeSignature(new Set(["all"]))).not.toBe(
-      sidebarProjectScopeSignature(null),
-    );
-  });
-
-  it("unions physical project members across selected logical projects and environments", () => {
-    const physicalKeys = resolveSidebarProjectScopePhysicalKeys(
-      [
-        {
-          projectKey: "project-a",
-          memberProjectRefs: [
-            { environmentId: "environment-local", projectId: "physical-a-local" },
-            { environmentId: "environment-remote", projectId: "physical-a-remote" },
-          ],
-        },
-        {
-          projectKey: "project-b",
-          memberProjectRefs: [
-            { environmentId: "environment-local", projectId: "physical-b-local" },
-          ],
-        },
-        {
-          projectKey: "project-c",
-          memberProjectRefs: [
-            { environmentId: "environment-local", projectId: "physical-c-local" },
-          ],
-        },
-      ],
-      new Set(["project-a", "project-b"]),
-    );
-
-    expect(physicalKeys).toEqual(
-      new Set([
-        "environment-local:physical-a-local",
-        "environment-remote:physical-a-remote",
-        "environment-local:physical-b-local",
-      ]),
-    );
-    expect(resolveSidebarProjectScopePhysicalKeys([], null)).toBeNull();
-  });
-
-  it("resolves the available part of a scope without mutating its stored intent", () => {
-    // A dropped environment takes its projects with it; the scope is intent,
-    // so the missing project must stay selected and re-narrow the list once
-    // its environment comes back.
-    const scope = new Set(["project-local", "project-remote"]);
-
-    expect(resolveSidebarProjectScope([{ projectKey: "project-local" }], scope)).toEqual(
-      new Set(["project-local"]),
-    );
-    expect(
-      resolveSidebarProjectScope(
-        [{ projectKey: "project-local" }, { projectKey: "project-remote" }],
-        scope,
-      ),
-    ).toEqual(scope);
-    expect(scope).toEqual(new Set(["project-local", "project-remote"]));
-  });
-
-  it("keeps an unavailable explicit scope distinct from All projects", () => {
-    expect(
-      resolveSidebarProjectScope([{ projectKey: "project-a" }], new Set(["project-b"])),
-    ).toEqual(new Set());
-    expect(
-      resolveSidebarProjectScopePhysicalKeys(
-        [
-          {
-            projectKey: "project-a",
-            memberProjectRefs: [
-              { environmentId: "environment-local", projectId: "physical-a-local" },
-            ],
-          },
-        ],
-        new Set(),
-      ),
-    ).toEqual(new Set());
-    expect(resolveSidebarProjectScope([], null)).toBeNull();
-  });
-
-  it("does not broaden an unavailable explicit scope to All projects", () => {
-    expect(
-      resolveSidebarProjectScopePhysicalKeys(
-        [
-          {
-            projectKey: "project-a",
-            memberProjectRefs: [
-              { environmentId: "environment-local", projectId: "physical-a-local" },
-            ],
-          },
-        ],
-        resolveSidebarProjectScope([{ projectKey: "project-a" }], new Set(["project-unavailable"])),
-      ),
-    ).toEqual(new Set());
-    expect(
-      resolveSidebarProjectScopePhysicalKeys(
-        [
-          {
-            projectKey: "project-a",
-            memberProjectRefs: [
-              { environmentId: "environment-local", projectId: "physical-a-local" },
-            ],
-          },
-        ],
-        null,
-      ),
-    ).toBeNull();
-  });
-});
 
 describe("deleteSelectedThreadEntries", () => {
   const entries = [{ threadKey: "one" }, { threadKey: "two" }, { threadKey: "three" }] as const;

@@ -1,4 +1,5 @@
 import { Debouncer } from "@tanstack/react-pacer";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { PullRequestMergeMethod } from "@t3tools/contracts/pullRequest";
 import * as Schema from "effect/Schema";
 import { create } from "zustand";
@@ -6,6 +7,7 @@ import { normalizeProjectPathForComparison } from "@t3tools/client-runtime/state
 
 export const PERSISTED_STATE_KEY = "t3code:ui-state:v1";
 const TAB_PROJECT_SCOPE_KEY = "t3code:sidebar-project-scope:v1";
+const isEnvironmentId = Schema.is(EnvironmentId);
 const LEGACY_PERSISTED_STATE_KEYS = [
   "t3code:renderer-state:v8",
   "t3code:renderer-state:v7",
@@ -27,23 +29,17 @@ export interface PersistedUiState {
   expandedProjectCwds?: string[];
   projectOrderCwds?: string[];
   defaultAdvertisedEndpointKey?: string | null;
-  sidebarEnvironmentFilterId?: string | null;
-  sidebarV2EnvironmentScopeIds?: readonly string[] | null;
-  sidebarProjectScopeKeys?: string[] | null;
-  sidebarHiddenProjectKeys?: string[];
+  sidebarProjectScopeKey?: string | null;
+  sidebarProjectScopeKeys?: string[];
+  sidebarExcludedEnvironmentIds?: string[];
   pullRequestMergeMethod?: string;
 }
 
 export interface UiProjectState {
   projectExpandedById: Record<string, boolean>;
   projectOrder: string[];
-  /** `null` shows every environment. Stale ids fall back to "all" at render. */
-  sidebarEnvironmentFilterId: string | null;
-  /** `null` means all environments. Stores raw intent, including stale ids. */
-  sidebarV2EnvironmentScopeIds: readonly string[] | null;
-  /** `null` means no explicit project allowlist. */
-  sidebarProjectScopeKeys: string[] | null;
-  sidebarHiddenProjectKeys: string[];
+  sidebarProjectScopeKeys: string[];
+  sidebarExcludedEnvironmentIds: EnvironmentId[];
 }
 
 export interface UiThreadState {
@@ -64,10 +60,8 @@ export interface UiState
 const initialState: UiState = {
   projectExpandedById: {},
   projectOrder: [],
-  sidebarEnvironmentFilterId: null,
-  sidebarV2EnvironmentScopeIds: null,
-  sidebarProjectScopeKeys: null,
-  sidebarHiddenProjectKeys: [],
+  sidebarProjectScopeKeys: [],
+  sidebarExcludedEnvironmentIds: [],
   threadLastVisitedAtById: {},
   defaultAdvertisedEndpointKey: null,
   pullRequestMergeMethod: "merge",
@@ -147,31 +141,18 @@ export function parsePersistedState(parsed: PersistedUiState): UiState {
     parsed.projectOrder === undefined
       ? sanitizeStringArray(parsed.projectOrderCwds).map(legacyProjectCwdPreferenceKey)
       : sanitizeStringArray(parsed.projectOrder);
-  const parsedEnvironmentScopeIds = sanitizeStringArray(parsed.sidebarV2EnvironmentScopeIds);
-  const sidebarV2EnvironmentScopeIds =
-    parsedEnvironmentScopeIds.length > 0 ? parsedEnvironmentScopeIds : null;
-  const parsedProjectScopeKeys = Array.isArray(parsed.sidebarProjectScopeKeys)
-    ? sanitizeStringArray(parsed.sidebarProjectScopeKeys)
-    : [];
-  const sidebarProjectScopeKeys = parsedProjectScopeKeys.length > 0 ? parsedProjectScopeKeys : null;
-  const scopedProjectKeySet = new Set(sidebarProjectScopeKeys ?? []);
-  const sidebarHiddenProjectKeys = sanitizeStringArray(parsed.sidebarHiddenProjectKeys).filter(
-    (projectKey) => !scopedProjectKeySet.has(projectKey),
-  );
 
   return {
     projectExpandedById,
     projectOrder,
-    sidebarEnvironmentFilterId:
-      typeof parsed.sidebarEnvironmentFilterId === "string" &&
-      parsed.sidebarEnvironmentFilterId.length > 0
-        ? parsed.sidebarEnvironmentFilterId
-        : null,
-    sidebarV2EnvironmentScopeIds,
-    sidebarProjectScopeKeys,
-    sidebarHiddenProjectKeys,
     threadLastVisitedAtById: sanitizeTimestampRecord(parsed.threadLastVisitedAtById),
     defaultAdvertisedEndpointKey: sanitizeOptionalKey(parsed.defaultAdvertisedEndpointKey),
+    sidebarExcludedEnvironmentIds: sanitizeStringArray(parsed.sidebarExcludedEnvironmentIds).filter(
+      isEnvironmentId,
+    ),
+    sidebarProjectScopeKeys: sanitizeStringArray(
+      parsed.sidebarProjectScopeKeys ?? [parsed.sidebarProjectScopeKey],
+    ),
     pullRequestMergeMethod: isPullRequestMergeMethod(parsed.pullRequestMergeMethod)
       ? parsed.pullRequestMergeMethod
       : initialState.pullRequestMergeMethod,
@@ -208,15 +189,9 @@ function readPersistedState(): UiState | null {
   }
 }
 
-function writeTabProjectScope({
-  sidebarProjectScopeKeys,
-  sidebarHiddenProjectKeys,
-}: UiProjectState): void {
+function writeTabProjectScope(projectKeys: readonly string[]): void {
   try {
-    window.sessionStorage.setItem(
-      TAB_PROJECT_SCOPE_KEY,
-      JSON.stringify({ sidebarProjectScopeKeys, sidebarHiddenProjectKeys }),
-    );
+    window.sessionStorage.setItem(TAB_PROJECT_SCOPE_KEY, JSON.stringify(projectKeys));
   } catch {}
 }
 
@@ -227,13 +202,10 @@ function readInitialState(): UiState {
   try {
     const raw = window.sessionStorage.getItem(TAB_PROJECT_SCOPE_KEY);
     if (raw !== null) {
-      const { sidebarProjectScopeKeys, sidebarHiddenProjectKeys } = parsePersistedState(
-        JSON.parse(raw),
-      );
-      return { ...shared, sidebarProjectScopeKeys, sidebarHiddenProjectKeys };
+      return { ...shared, sidebarProjectScopeKeys: sanitizeStringArray(JSON.parse(raw)) };
     }
   } catch {}
-  writeTabProjectScope(shared);
+  writeTabProjectScope(shared.sidebarProjectScopeKeys);
   return shared;
 }
 
@@ -247,12 +219,15 @@ export function persistState(state: UiState): boolean {
       JSON.stringify({
         projectExpandedById: state.projectExpandedById,
         projectOrder: state.projectOrder,
-        sidebarEnvironmentFilterId: state.sidebarEnvironmentFilterId,
-        sidebarV2EnvironmentScopeIds: state.sidebarV2EnvironmentScopeIds,
-        sidebarProjectScopeKeys: state.sidebarProjectScopeKeys,
-        sidebarHiddenProjectKeys: state.sidebarHiddenProjectKeys,
         threadLastVisitedAtById: state.threadLastVisitedAtById,
         defaultAdvertisedEndpointKey: state.defaultAdvertisedEndpointKey,
+        sidebarProjectScopeKeys: state.sidebarProjectScopeKeys,
+        sidebarExcludedEnvironmentIds: state.sidebarExcludedEnvironmentIds,
+        // Older clients read only this field.
+        sidebarProjectScopeKey:
+          state.sidebarProjectScopeKeys.length === 1
+            ? (state.sidebarProjectScopeKeys[0] ?? null)
+            : null,
         pullRequestMergeMethod: state.pullRequestMergeMethod,
       } satisfies PersistedUiState),
     );
@@ -322,6 +297,20 @@ function setDefaultAdvertisedEndpointKey(state: UiState, key: string | null): Ui
   return {
     ...state,
     defaultAdvertisedEndpointKey: nextKey,
+  };
+}
+
+function setSidebarProjectScopeKeys(state: UiState, projectKeys: readonly string[]): UiState {
+  const nextKeys = sanitizeStringArray(projectKeys);
+  if (
+    nextKeys.length === state.sidebarProjectScopeKeys.length &&
+    nextKeys.every((key, index) => key === state.sidebarProjectScopeKeys[index])
+  ) {
+    return state;
+  }
+  return {
+    ...state,
+    sidebarProjectScopeKeys: nextKeys,
   };
 }
 
@@ -398,22 +387,13 @@ export function reorderProjects(
   return { ...state, projectOrder: projectOrder.concat(ordered.slice(index)) };
 }
 
-export interface SidebarProjectFilterState {
-  scopeKeys: readonly string[] | null;
-  hiddenProjectKeys: readonly string[];
-}
-
 interface UiStateStore extends UiState {
   markThreadVisited: (threadId: string, visitedAt: string) => void;
   markThreadUnread: (threadId: string, latestTurnCompletedAt: string | null | undefined) => void;
   setDefaultAdvertisedEndpointKey: (key: string | null) => void;
+  setSidebarProjectScopeKeys: (projectKeys: readonly string[]) => void;
   setPullRequestMergeMethod: (method: PullRequestMergeMethod) => void;
   setProjectExpanded: (projectIds: string | readonly string[], expanded: boolean) => void;
-  setSidebarEnvironmentFilterId: (environmentId: string | null) => void;
-  setSidebarV2EnvironmentScopeIds: (ids: readonly string[] | null) => void;
-  updateSidebarProjectFilters: (
-    update: (current: SidebarProjectFilterState) => SidebarProjectFilterState,
-  ) => void;
   reorderProjects: (groups: readonly ProjectOrderGroup[], from: number, to: number) => void;
 }
 
@@ -466,48 +446,11 @@ export const useUiStateStore = create<UiStateStore>((set) => ({
     }),
   setDefaultAdvertisedEndpointKey: (key) =>
     set((state) => setDefaultAdvertisedEndpointKey(state, key)),
+  setSidebarProjectScopeKeys: (projectKeys) =>
+    set((state) => setSidebarProjectScopeKeys(state, projectKeys)),
   setPullRequestMergeMethod: (method) => set((state) => setPullRequestMergeMethod(state, method)),
   setProjectExpanded: (projectIds, expanded) =>
     set((state) => setProjectExpanded(state, projectIds, expanded)),
-  setSidebarEnvironmentFilterId: (environmentId) =>
-    set((state) =>
-      state.sidebarEnvironmentFilterId === environmentId
-        ? state
-        : { ...state, sidebarEnvironmentFilterId: environmentId },
-    ),
-  setSidebarV2EnvironmentScopeIds: (ids) =>
-    set((state) => {
-      const sanitizedIds = ids === null ? [] : sanitizeStringArray(ids);
-      const nextIds = sanitizedIds.length > 0 ? sanitizedIds : null;
-      return JSON.stringify(state.sidebarV2EnvironmentScopeIds) === JSON.stringify(nextIds)
-        ? state
-        : { ...state, sidebarV2EnvironmentScopeIds: nextIds };
-    }),
-  updateSidebarProjectFilters: (update) =>
-    set((state) => {
-      const next = update({
-        scopeKeys: state.sidebarProjectScopeKeys,
-        hiddenProjectKeys: state.sidebarHiddenProjectKeys,
-      });
-      const nextScopeKeys = next.scopeKeys === null ? null : sanitizeStringArray(next.scopeKeys);
-      const normalizedScopeKeys = nextScopeKeys?.length ? nextScopeKeys : null;
-      const scopedProjectKeySet = new Set(normalizedScopeKeys ?? []);
-      const normalizedHiddenProjectKeys = sanitizeStringArray(next.hiddenProjectKeys).filter(
-        (projectKey) => !scopedProjectKeySet.has(projectKey),
-      );
-      if (
-        JSON.stringify(state.sidebarProjectScopeKeys) === JSON.stringify(normalizedScopeKeys) &&
-        JSON.stringify(state.sidebarHiddenProjectKeys) ===
-          JSON.stringify(normalizedHiddenProjectKeys)
-      ) {
-        return state;
-      }
-      return {
-        ...state,
-        sidebarProjectScopeKeys: normalizedScopeKeys,
-        sidebarHiddenProjectKeys: normalizedHiddenProjectKeys,
-      };
-    }),
   reorderProjects: (groups, from, to) => set((state) => reorderProjects(state, groups, from, to)),
 }));
 
@@ -521,23 +464,12 @@ useUiStateStore.subscribe((state, previous) => {
   if (state.projectOrder !== previous.projectOrder) {
     pendingPreferences.projectOrder = state.projectOrder;
   }
-  if (state.sidebarEnvironmentFilterId !== previous.sidebarEnvironmentFilterId) {
-    pendingPreferences.sidebarEnvironmentFilterId = state.sidebarEnvironmentFilterId;
-  }
-  if (state.sidebarV2EnvironmentScopeIds !== previous.sidebarV2EnvironmentScopeIds) {
-    pendingPreferences.sidebarV2EnvironmentScopeIds = state.sidebarV2EnvironmentScopeIds;
-  }
-  if (state.sidebarHiddenProjectKeys !== previous.sidebarHiddenProjectKeys) {
-    pendingPreferences.sidebarHiddenProjectKeys = state.sidebarHiddenProjectKeys;
+  if (state.sidebarExcludedEnvironmentIds !== previous.sidebarExcludedEnvironmentIds) {
+    pendingPreferences.sidebarExcludedEnvironmentIds = state.sidebarExcludedEnvironmentIds;
   }
   if (state.sidebarProjectScopeKeys !== previous.sidebarProjectScopeKeys) {
     pendingPreferences.sidebarProjectScopeKeys = state.sidebarProjectScopeKeys;
-  }
-  if (
-    state.sidebarProjectScopeKeys !== previous.sidebarProjectScopeKeys ||
-    state.sidebarHiddenProjectKeys !== previous.sidebarHiddenProjectKeys
-  ) {
-    writeTabProjectScope(state);
+    writeTabProjectScope(state.sidebarProjectScopeKeys);
   }
   if (state.defaultAdvertisedEndpointKey !== previous.defaultAdvertisedEndpointKey) {
     pendingPreferences.defaultAdvertisedEndpointKey = state.defaultAdvertisedEndpointKey;

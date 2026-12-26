@@ -536,16 +536,6 @@ describe("default project selection", () => {
       environmentId: "last-used",
       projectId: "project",
     });
-    // Fork: a remembered project the sidebar filters hide yields to sidebar order.
-    expect(
-      resolveDefaultProjectRef(
-        projects,
-        [],
-        "last-used:project",
-        true,
-        (projectRef) => projectRef.environmentId !== "last-used",
-      ),
-    ).toEqual({ environmentId: "first", projectId: "project" });
     expect(
       resolveDefaultProjectRef(projects.slice(0, 1), [], "last-used:project", false),
     ).toBeNull();

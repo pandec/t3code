@@ -78,7 +78,6 @@ const clientSettings: ClientSettings = {
   threadDetailsUsageEnabled: false,
   threadDetailsItems: {},
   sidebarV2CompactCards: true,
-  sidebarV2NewThreadButtonInProjectRow: true,
   sidebarThreadGroupsButton: true,
   showPanelToggleButtons: false,
   chatWideTables: false,

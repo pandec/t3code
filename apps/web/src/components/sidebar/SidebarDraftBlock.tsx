@@ -324,11 +324,7 @@ export function useSidebarDrafts(
   scopedProjectKeys: ReadonlySet<string> | null,
   routeDraftId: string | null,
   terminalLabels: ReadonlyMap<string, string>,
-  // Fork: the sidebar's environment filter and hidden projects hide drafts too.
-  forkFilters?: {
-    readonly scopedEnvironmentIds: ReadonlySet<string> | null;
-    readonly hiddenProjectKeys: ReadonlySet<string>;
-  },
+  excludedEnvironmentIds?: ReadonlySet<string>,
 ): { draftIds: readonly DraftId[]; routeDraftComposer: ComposerThreadDraftState | null } {
   const [frozenRoute, setFrozenRoute] = useState<{
     routeDraftId: string | null;
@@ -344,16 +340,14 @@ export function useSidebarDrafts(
     useShallow((store) => {
       const listed: [string, DraftSessionState][] = [];
       for (const [draftKey, session] of Object.entries(store.draftThreadsByThreadKey)) {
-        if (session.promotedTo != null) continue;
-        const sessionProjectKey = `${session.environmentId}:${session.projectId}`;
-        if (scopedProjectKeys !== null && !scopedProjectKeys.has(sessionProjectKey)) continue;
+        if (session.promotedTo != null || excludedEnvironmentIds?.has(session.environmentId))
+          continue;
         if (
-          forkFilters?.scopedEnvironmentIds != null &&
-          !forkFilters.scopedEnvironmentIds.has(session.environmentId)
+          scopedProjectKeys !== null &&
+          !scopedProjectKeys.has(`${session.environmentId}:${session.projectId}`)
         ) {
           continue;
         }
-        if (forkFilters?.hiddenProjectKeys.has(sessionProjectKey)) continue;
         // Composer edits stay frozen while open; terminals and pending keys come and go live.
         const isListed =
           pendingOwners.has(draftKey) ||

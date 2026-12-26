@@ -233,8 +233,8 @@ function setup() {
   state.inApp = false;
   state.onlyWhenNeeded = false;
   state.settingsListeners.clear();
-  useUiStateStore.setState({ sidebarProjectScopeKeys: null });
-  stack.defer(() => useUiStateStore.setState({ sidebarProjectScopeKeys: null }));
+  useUiStateStore.setState({ sidebarProjectScopeKeys: [] });
+  stack.defer(() => useUiStateStore.setState({ sidebarProjectScopeKeys: [] }));
   registry.set(environmentIdsAtom, ["one", "two"]);
   registry.set(noRequestsAtom, new Map());
   state.shells.set("one", shell());
@@ -568,7 +568,7 @@ it("follows this tab's project filter without replaying suppressed alerts", asyn
   expect(titles()).toEqual([]);
   expect(state.sound).not.toHaveBeenCalled();
 
-  useUiStateStore.setState({ sidebarProjectScopeKeys: null });
+  useUiStateStore.setState({ sidebarProjectScopeKeys: [] });
   expect(titles()).toEqual([]);
 
   state.shells.set(
@@ -584,8 +584,7 @@ it("follows this tab's project filter without replaying suppressed alerts", asyn
   expect(state.badge).toHaveBeenLastCalledWith(0);
 });
 
-// Fork: an explicit project filter stays explicit while its project is unavailable, as in the sidebar.
-it("stays quiet like the sidebar when the filtered project has not loaded", async () => {
+it("notifies like the sidebar when the filtered project has not loaded", async () => {
   await using app = setup();
   useUiStateStore.setState({ sidebarProjectScopeKeys: ["offline:/repo/elsewhere"] });
   app.start();
@@ -595,8 +594,8 @@ it("stays quiet like the sidebar when the filtered project has not loaded", asyn
       latestTurn: { turnId: "turn", state: "completed", completedAt: "2026-09-13T07:00:01.000Z" },
     }),
   );
-  await getMessages();
-  expect(TestNotification.sent.map(({ title }) => title)).toEqual([]);
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
+  expect(TestNotification.sent.map(({ title }) => title)).toEqual(["Thread completed"]);
 });
 
 it("notifies when a side chat finishes", async () => {

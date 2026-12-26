@@ -4,7 +4,7 @@ import {
   scopeProjectRef,
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
-import type { ThreadId, EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
@@ -25,11 +25,7 @@ import { loadLabsInventory } from "../state/labs";
 import { hasPendingKeys } from "../components/chat/pendingKeys";
 import { countPreparingComposerImages } from "../components/chat/preparingComposerImages";
 import { newDraftId, newThreadId } from "../lib/utils";
-import {
-  orderItemsByPreferredIds,
-  resolveSidebarProjectScopePhysicalKeys,
-} from "../components/Sidebar.logic";
-import { buildSidebarProjectSnapshots } from "../sidebarProjectGrouping";
+import { orderItemsByPreferredIds } from "../components/Sidebar.logic";
 import {
   deriveLogicalProjectKeyFromSettings,
   getProjectOrderKey,
@@ -67,7 +63,6 @@ import { getLocalStorageItem, useLocalStorage } from "./useLocalStorage";
 import * as Schema from "effect/Schema";
 import { useAtomValue } from "@effect/atom-react";
 import { defaultProjectFallbackReadyAtom } from "../state/projects";
-import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
 import { useThreadRouteTarget } from "./useThreadRouteTarget";
 import { readUnloadedThreadCount } from "../state/olderSettledShelf";
 import { resolveProjectDefaultProviderModelSelection } from "../providerInstances";
@@ -609,73 +604,11 @@ export function createNewThreadHandler(router: AnyRouter) {
   };
 }
 
-interface SidebarProjectFilterInput {
-  readonly projects: ReadonlyArray<EnvironmentProject>;
-  readonly projectGroupingSettings: ProjectGroupingSettings;
-  readonly primaryEnvironmentId: EnvironmentId | null;
-  readonly scopeKeys: readonly string[] | null;
-  readonly hiddenProjectKeys: readonly string[];
-  readonly environmentScopeIds: readonly string[] | null;
-}
-
-/** Fork: whether a project passes the sidebar's project allowlist, hidden projects, and environment filter. */
-export function createSidebarProjectFilter(
-  input: SidebarProjectFilterInput,
-): (projectRef: ScopedProjectRef) => boolean {
-  // Filters store logical project keys; resolve them once, on first use, through the sidebar's grouping.
-  const resolvePhysicalKeys = () => {
-    const groups = buildSidebarProjectSnapshots({
-      projects: input.projects,
-      groupScratchProjects: true,
-      settings: input.projectGroupingSettings,
-      primaryEnvironmentId: input.primaryEnvironmentId,
-      resolveEnvironmentLabel: () => null,
-    });
-    return {
-      scoped: resolveSidebarProjectScopePhysicalKeys(
-        groups,
-        input.scopeKeys === null ? null : new Set(input.scopeKeys),
-      ),
-      hidden: resolveSidebarProjectScopePhysicalKeys(groups, new Set(input.hiddenProjectKeys)),
-    };
-  };
-  let physicalKeys: ReturnType<typeof resolvePhysicalKeys> | undefined;
-  return (projectRef) => {
-    if (
-      input.environmentScopeIds !== null &&
-      !input.environmentScopeIds.includes(projectRef.environmentId)
-    ) {
-      return false;
-    }
-    if (input.scopeKeys === null && input.hiddenProjectKeys.length === 0) return true;
-    physicalKeys ??= resolvePhysicalKeys();
-    const projectKey = scopedProjectKey(projectRef);
-    return (
-      (physicalKeys.scoped === null || physicalKeys.scoped.has(projectKey)) &&
-      physicalKeys.hidden?.has(projectKey) !== true
-    );
-  };
-}
-
-export function readSidebarProjectFilter(): (projectRef: ScopedProjectRef) => boolean {
-  const uiState = useUiStateStore.getState();
-  return createSidebarProjectFilter({
-    projects: readProjects(),
-    projectGroupingSettings: selectProjectGroupingSettings(getClientSettings()),
-    primaryEnvironmentId: appAtomRegistry.get(primaryEnvironmentIdAtom),
-    scopeKeys: uiState.sidebarProjectScopeKeys,
-    hiddenProjectKeys: uiState.sidebarHiddenProjectKeys,
-    environmentScopeIds: uiState.sidebarV2EnvironmentScopeIds,
-  });
-}
-
 export function resolveDefaultProjectRef(
   projects: ReadonlyArray<EnvironmentProject>,
   projectOrder: readonly string[],
   lastUsedProjectKey: string | null,
   fallbackReady = true,
-  // Fork: a remembered project outside the active sidebar filters yields to sidebar order.
-  isRememberedProjectVisible: (projectRef: ScopedProjectRef) => boolean = () => true,
   groupingSettings?: ProjectGroupingSettings,
 ): ScopedProjectRef | null {
   const lastUsed = projects.find(
@@ -683,10 +616,7 @@ export function resolveDefaultProjectRef(
       project.archivedAt == null &&
       scopedProjectKey(scopeProjectRef(project.environmentId, project.id)) === lastUsedProjectKey,
   );
-  if (lastUsed) {
-    const lastUsedRef = scopeProjectRef(lastUsed.environmentId, lastUsed.id);
-    if (isRememberedProjectVisible(lastUsedRef)) return lastUsedRef;
-  }
+  if (lastUsed) return scopeProjectRef(lastUsed.environmentId, lastUsed.id);
   if (!fallbackReady) return null;
   const liveProjects = projects.filter((project) => project.archivedAt == null);
   const [firstProject] = orderItemsByPreferredIds({
@@ -715,11 +645,6 @@ export function useHandleNewThread() {
   const defaultProjectFallbackReady = useAtomValue(
     defaultProjectFallbackReadyAtom(lastUsedProjectKey),
   );
-  const sidebarProjectScopeKeys = useUiStateStore((store) => store.sidebarProjectScopeKeys);
-  const sidebarHiddenProjectKeys = useUiStateStore((store) => store.sidebarHiddenProjectKeys);
-  const sidebarEnvironmentScopeIds = useUiStateStore((store) => store.sidebarV2EnvironmentScopeIds);
-  const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
-  const primaryEnvironmentId = useAtomValue(primaryEnvironmentIdAtom);
   const routeTarget = useThreadRouteTarget();
   const routeThreadRef = routeTarget?.kind === "server" ? routeTarget.threadRef : null;
   const routeDraftId = routeTarget?.kind === "draft" ? routeTarget.draftId : null;
@@ -734,20 +659,13 @@ export function useHandleNewThread() {
   );
   const projects = useProjects();
   const handleNewThread = useNewThreadHandler();
+  const groupingSettings = useClientSettings(selectProjectGroupingSettings);
   const defaultProjectRef = resolveDefaultProjectRef(
     projects,
     projectOrder,
     lastUsedProjectKey,
     defaultProjectFallbackReady,
-    createSidebarProjectFilter({
-      projects,
-      projectGroupingSettings,
-      primaryEnvironmentId,
-      scopeKeys: sidebarProjectScopeKeys,
-      hiddenProjectKeys: sidebarHiddenProjectKeys,
-      environmentScopeIds: sidebarEnvironmentScopeIds,
-    }),
-    projectGroupingSettings,
+    groupingSettings,
   );
 
   return {
