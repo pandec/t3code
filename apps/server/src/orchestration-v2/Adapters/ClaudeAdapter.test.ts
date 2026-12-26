@@ -1146,11 +1146,13 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
           command: "npx",
           args: ["-y", "@supabase/mcp-server-supabase"],
           env: { SUPABASE_ACCESS_TOKEN: "token" },
+          alwaysLoad: false,
         },
         gmail: {
           type: "http",
           url: "https://gmailmcp.googleapis.com/mcp/v1",
           headers: {},
+          alwaysLoad: false,
           oauth: { clientId: "client-id", clientSecret: "client-secret" },
         },
         ...T3_MCP_SERVERS,
@@ -1357,7 +1359,7 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
           showThinkingSummaries: true,
         });
         assert.deepInclude(merged.mcpServers ?? {}, {
-          docs: { type: "stdio", command: "npx", args: ["docs-mcp"], env: {} },
+          docs: { type: "stdio", command: "npx", args: ["docs-mcp"], env: {}, alwaysLoad: false },
         });
         assert.isUndefined(merged.extraArgs?.["settings"]);
 
