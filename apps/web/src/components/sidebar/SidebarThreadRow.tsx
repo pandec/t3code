@@ -67,8 +67,6 @@ import {
   Undo2Icon,
   UnplugIcon,
   XIcon,
-  Volume2Icon,
-  VolumeIcon,
   ArchiveIcon,
   GitForkIcon,
   ZapIcon,
@@ -184,7 +182,6 @@ import { useOwnerWindow } from "~/lib/ownerWindow";
 import { visibleClock } from "~/lib/visibleClock";
 import { useThreadHasUnsentDraft } from "../../composerDraftStore";
 import { type SplitPaneMarker, SplitPaneMarkerIcon } from "../thread-split/SplitPaneMarker";
-import { useThreadListeningState, toggleLoadedListeningTrack } from "../../state/listeningPlayback";
 import {
   canForkConversation,
   canForkImportedSessionDriver,
@@ -1180,11 +1177,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   });
   const terminalStatus = terminalStatusFromRunningIds(runningTerminalIds, messages);
   const terminalProcessCount = runningTerminalIds.length;
-  // Set while this thread's recording is playing or paused mid-way, so
-  // pausing from the list keeps a way back in. A finished recording clears
-  // it. The subscription re-renders the row only when the state flips, never
-  // on the player's progress tick.
-  const listeningState = useThreadListeningState(thread.environmentId, thread.id);
   // Both split panes are on screen, so both rows wear the open-thread
   // surface; isActive alone (the route thread) still drives navigation.
   const isOnScreen = props.isActive || props.splitPaneMarker !== null;
@@ -1404,11 +1396,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     event.preventDefault();
     event.stopPropagation();
     onSetActiveMark(threadRef, !props.isActiveMarked);
-  };
-  const handleToggleListeningClick = (event: ReactMouseEvent) => {
-    event.preventDefault();
-    event.stopPropagation();
-    toggleLoadedListeningTrack();
   };
   const handleSnoozePreset = (preset: Pick<SnoozePreset, "snoozedUntil" | "untilDone">) => {
     onSnooze(threadRef, preset);
@@ -1659,30 +1646,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const splitPaneIcon = props.splitPaneMarker ? (
     <SplitPaneMarkerIcon marker={props.splitPaneMarker} />
   ) : null;
-  // The speaker doubles as the transport control: when the loaded track's
-  // message row is not on screen, this is how the audio gets paused — and
-  // resumed, so pausing from the list is never a one-way door. It stays
-  // visible under row hover for exactly that reason.
-  const listeningIndicator =
-    listeningState !== null ? (
-      <SharedTooltipTrigger
-        render={
-          <button
-            type="button"
-            aria-label={listeningState === "playing" ? "Pause audio" : "Play audio"}
-            onClick={handleToggleListeningClick}
-            className="inline-flex cursor-pointer items-center rounded-sm text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-          />
-        }
-        label={listeningState === "playing" ? "Pause audio" : "Play audio"}
-      >
-        {listeningState === "playing" ? (
-          <Volume2Icon aria-hidden className="size-3.5 shrink-0" />
-        ) : (
-          <VolumeIcon aria-hidden className="size-3.5 shrink-0 opacity-60" />
-        )}
-      </SharedTooltipTrigger>
-    ) : null;
   // Fork: a scheduled (deferred) archive stays visible at a glance in both
   // row variants until it runs or is cancelled. Where the hover actions
   // include the archive toggle, the marker yields to it.
@@ -2258,7 +2221,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             ) : multiline ? (
               titleLineItems
             ) : null}
-            {listeningIndicator}
             {renderArchivePendingIndicator()}
             {pinIndicator}
             {hostPressureIcon}
@@ -2507,7 +2469,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               {hostPressureIcon}
               {renderLine("top", topTokens.slice(leadingTopTokens))}
             </div>
-            {listeningIndicator}
             {showPin ? (
               <PinIcon
                 aria-label="Pinned"

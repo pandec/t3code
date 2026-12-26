@@ -43,7 +43,6 @@ import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as McpSessionRegistryTestkit from "../mcp/McpSessionRegistry.testkit.ts";
 import * as PreviewAutomationBroker from "../mcp/PreviewAutomationBroker.ts";
-import * as MessageSpeechScript from "../messageArtifacts/MessageSpeechScript.ts";
 import * as MilestoneHub from "../milestones/MilestoneHub.ts";
 import {
   CLAUDE_PROVIDER,
@@ -302,7 +301,7 @@ const layerVcsStatusAndTasks = Layer.mergeAll(
 
 const layerRuntime = RuntimeLayer.layerProduction.pipe(
   Layer.provideMerge(AgentVoiceReply.layer),
-  Layer.provideMerge(MessageSpeech.layer.pipe(Layer.provide(MessageSpeechScript.layer))),
+  Layer.provideMerge(MessageSpeech.layer),
   Layer.provideMerge(layerRecordingSpeech),
   Layer.provideMerge(layerVcsStatusAndTasks),
 );

@@ -1,13 +1,4 @@
-import {
-  beginMessageArtifactRequest,
-  getMessageArtifactSessionSnapshot,
-  rememberMessageSpeech,
-  subscribeMessageArtifactSession,
-} from "@t3tools/client-runtime/state/messageArtifacts";
-import { readAloudRecordingVoice } from "@t3tools/client-runtime/read-aloud";
-import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
-import type { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { MessageSpeechSynthesisResult } from "@t3tools/contracts/voice";
 import {
   formatIdleListeningClock,
@@ -17,22 +8,11 @@ import {
   LISTENING_SPEED_MIN,
   LISTENING_SPEED_PRESETS,
   listeningSpeedSpokenLabel,
-  type ListeningTrackRef,
 } from "@t3tools/shared/listeningPlayback";
-import { RegistryContext } from "@effect/atom-react";
-import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { HeadphonesIcon, MinusIcon, PauseIcon, PlayIcon, PlusIcon } from "lucide-react";
-import {
-  type CSSProperties,
-  type KeyboardEvent,
-  useContext,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { type CSSProperties, type KeyboardEvent, use, useRef, useState } from "react";
 
 import { useAssetUrlState, watchAssetUrl } from "../../assets/assetUrls";
-import { getClientSettings } from "../../hooks/useSettings";
 import {
   listeningPlayback,
   playListeningTrack,
@@ -40,158 +20,20 @@ import {
   useListeningPlaybackProgress,
   useListeningPlaybackSnapshot,
 } from "../../state/listeningPlayback";
-import { useEnvironmentQuery } from "../../state/query";
-import { useEnvironmentScope } from "../../state/session";
-import { useAtomCommand } from "../../state/use-atom-command";
-import {
-  messageSpeechFailureDescription,
-  messageSpeechFailureReasonFromError,
-  messageSpeechThread,
-  synthesizeMessageSpeech,
-} from "../../state/voice";
+import { readThreadShell } from "../../state/entities";
+import { useVoiceReply } from "../../state/voice";
+import type { ChatMessage } from "../../types";
 import { Button } from "../ui/button";
 import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "../ui/menu";
 import { Spinner } from "../ui/spinner";
-import { toastManager } from "../ui/toast";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { TimelineRowCtx } from "./timelineRowContext";
 
-export interface AssistantMessageSpeechState {
-  readonly visible: boolean;
-  readonly speech: MessageSpeechSynthesisResult | null;
-  readonly expanded: boolean;
-  /** This client is waiting, or the server is preparing it for any client. */
-  readonly preparing: boolean;
-  readonly toggle: () => void;
-  /** Null when this connection cannot create recordings. */
-  readonly regenerate: (() => void) | null;
-}
-
-/**
- * The listening version of a finished assistant message. Recordings and
- * pending jobs come from the thread's server-owned listening state, so every
- * connected client shows the same thing; this client's own request only adds
- * its result and failure notice.
- */
-export function useAssistantMessageSpeech(input: {
-  readonly environmentId: EnvironmentId;
-  readonly threadId: ThreadId | null;
-  readonly messageId: MessageId;
-  readonly text: string;
-  readonly streaming: boolean;
-  /** The environment can synthesize speech now. */
-  readonly available: boolean;
-  /** The environment streams its listening state. */
-  readonly persistentJobs: boolean;
-}): AssistantMessageSpeechState {
-  const { environmentId, messageId, text, threadId } = input;
-  const synthesize = useAtomCommand(synthesizeMessageSpeech, { reportFailure: false });
-  // Creating a recording operates the environment; playing an existing one does not.
-  const canCreate =
-    useEnvironmentScope(environmentId, AuthOrchestrationOperateScope) && input.available;
-  const threadSpeechQuery =
-    input.persistentJobs && threadId !== null
-      ? messageSpeechThread({ environmentId, input: { threadId } })
-      : null;
-  const threadSpeech = useEnvironmentQuery(threadSpeechQuery).data;
-  const registry = useContext(RegistryContext);
-  const readSession = () => getMessageArtifactSessionSnapshot(environmentId, messageId, text);
-  const session = useSyncExternalStore(
-    (listener) => subscribeMessageArtifactSession(environmentId, messageId, listener),
-    readSession,
-    readSession,
-  );
-  const speech = threadSpeech?.recordings.get(messageId) ?? session.speech;
-  const serverPending = threadSpeech?.pending.has(messageId) ?? false;
-  const [requesting, setRequesting] = useState(false);
-  // null = untouched: a message that already has a recording shows its
-  // player, so reopening a thread shows which messages have one.
-  const [expandedState, setExpandedState] = useState<boolean | null>(null);
-  const preparing = requesting || serverPending;
-
-  const request = () => {
-    if (requesting) return;
-    setRequesting(true);
-    const endRequest = beginMessageArtifactRequest(environmentId, messageId);
-    const voice = readAloudRecordingVoice(getClientSettings().readAloud);
-    void synthesize({ environmentId, input: { messageId, ...(voice ? { voice } : {}) } })
-      .then((result) => {
-        if (result._tag === "Success") {
-          rememberMessageSpeech(environmentId, text, result.value);
-          setExpandedState(true);
-          return;
-        }
-        const reason = messageSpeechFailureReasonFromError(squashAtomCommandFailure(result));
-        // A dropped connection says nothing about the server's job, which the
-        // thread's listening state still shows.
-        const live =
-          threadSpeechQuery === null
-            ? null
-            : AsyncResult.getOrElse(registry.get(threadSpeechQuery), () => null);
-        if (reason === undefined && live?.pending.has(messageId)) return;
-        toastManager.add({
-          type: "error",
-          title: "Listening version unavailable",
-          description: messageSpeechFailureDescription(reason),
-        });
-      })
-      .finally(() => {
-        setRequesting(false);
-        endRequest();
-      });
-  };
-
-  const toggle = () => {
-    if (speech !== null) {
-      setExpandedState(!(expandedState ?? true));
-      return;
-    }
-    if (!preparing && canCreate) request();
-  };
-
-  return {
-    visible: (speech !== null || canCreate) && !input.streaming && text.trim().length > 0,
-    speech,
-    expanded: speech !== null && (expandedState ?? true),
-    preparing,
-    toggle,
-    regenerate: canCreate ? request : null,
-  };
-}
-
-export function AssistantMessageSpeechButton({ state }: { state: AssistantMessageSpeechState }) {
-  if (!state.visible) return null;
-  const noun = state.speech?.origin === "agent" ? "voice reply" : "listening version";
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            aria-label={state.speech === null ? "Create listening version" : `Toggle ${noun}`}
-            aria-expanded={state.speech === null ? undefined : state.expanded}
-            aria-busy={state.preparing}
-            disabled={state.preparing && state.speech === null}
-            onClick={state.toggle}
-          />
-        }
-      >
-        {state.preparing && state.speech === null ? (
-          <Spinner size="sm" aria-hidden />
-        ) : (
-          <HeadphonesIcon className="size-3.5" />
-        )}
-      </TooltipTrigger>
-      <TooltipPopup>
-        {state.preparing && state.speech === null
-          ? "Preparing listening version"
-          : state.speech === null
-            ? "Listen to this response"
-            : state.expanded
-              ? `Hide ${noun}`
-              : `Show ${noun}`}
-      </TooltipPopup>
-    </Tooltip>
+/** The player of the message's agent voice reply, or nothing. */
+export function AssistantVoiceReply({ message }: { message: ChatMessage }) {
+  const { threadRef } = use(TimelineRowCtx);
+  const speech = useVoiceReply(threadRef, message.id);
+  return speech === null || !threadRef ? null : (
+    <VoiceReplyPlayer threadRef={threadRef} message={message} speech={speech} />
   );
 }
 
@@ -199,59 +41,39 @@ export function AssistantMessageSpeechButton({ state }: { state: AssistantMessag
  * A view over the app-scoped player: the recording keeps playing when this
  * row unmounts or the thread changes, and remounting binds back to it.
  */
-export function AssistantSpeechPlayer({
-  environmentId,
-  threadId,
-  getThreadTitle,
-  messageId,
+function VoiceReplyPlayer({
+  threadRef,
+  message,
   speech,
-  messageText,
-  onRetry,
 }: {
-  environmentId: EnvironmentId;
-  /** Null when the route key failed to parse. Playback is disabled then:
-      app-scoped audio without a thread identity would play with no
-      indicator (and no control) anywhere in the thread lists. */
-  threadId: string | null;
-  getThreadTitle: () => string;
-  messageId: string;
+  threadRef: ScopedThreadRef;
+  message: ChatMessage;
   speech: MessageSpeechSynthesisResult;
-  /** The written reply; a transcript identical to it (a voice-only reply) is not repeated. */
-  messageText: string;
-  /** null hides the regenerate action; the agent's own recording cannot be remade. */
-  onRetry: (() => void) | null;
 }) {
+  const { environmentId, threadId } = threadRef;
+  const { speechId } = speech;
   const { blocked, speed, track } = useListeningPlaybackSnapshot();
   const audioUrlState = useAssetUrlState(environmentId, {
     _tag: "attachment",
-    attachmentId: speech.speechId,
+    attachmentId: speechId,
   });
-  const isActiveTrack = track !== null && track.speechId === speech.speechId;
+  const isActiveTrack = track !== null && track.speechId === speechId;
   const isPlaying = isActiveTrack && track.playing;
   const audioUrl = audioUrlState._tag === "Success" ? audioUrlState.url : null;
-  const playbackUnavailable = threadId === null;
-  const isVoiceReply = speech.origin === "agent";
-  const noun = isVoiceReply ? "voice reply" : "listening version";
-  const showTranscript = speech.transcript.trim() !== messageText.trim();
-  const trackRef: ListeningTrackRef = {
-    environmentId,
-    threadId: threadId ?? "",
-    messageId,
-    speechId: speech.speechId,
-  };
+  // A voice-only reply already shows its transcript as the message text.
+  const showTranscript = speech.transcript.trim() !== message.text.trim();
 
-  const speechId = speech.speechId;
   const handleTogglePlayback = () => {
     if (isPlaying) {
       listeningPlayback.pauseActive();
       return;
     }
-    if (audioUrl === null || playbackUnavailable) return;
+    if (audioUrl === null) return;
     playListeningTrack({
-      track: trackRef,
-      metadata: { title: getThreadTitle() },
+      track: { environmentId, threadId, messageId: message.id, speechId },
+      metadata: { title: readThreadShell(threadRef)?.title ?? "Voice reply" },
       url: audioUrl,
-      // Kept by the controller so sidebar resume can re-resolve a fresh
+      // Kept by the controller so the OS play key can re-resolve a fresh
       // signed URL long after this row unmounted.
       watchUrl: (onResolved) =>
         watchAssetUrl(environmentId, { _tag: "attachment", attachmentId: speechId }, onResolved),
@@ -262,21 +84,10 @@ export function AssistantSpeechPlayer({
     <div className="mt-2 rounded-xl border border-border/70 bg-secondary/35 p-3">
       <div className="mb-2 flex items-center gap-2 text-xs font-medium text-foreground">
         <HeadphonesIcon className="size-3.5 text-muted-foreground" />
-        <span>{isVoiceReply ? "Voice reply" : "Listening version"}</span>
+        <span>Voice reply</span>
       </div>
       {audioUrlState._tag === "Failure" ? (
-        <div className="space-y-2 text-xs text-muted-foreground">
-          <p>
-            {onRetry === null
-              ? "The audio file is unavailable."
-              : "The audio file is unavailable. Regenerate it to listen again."}
-          </p>
-          {onRetry !== null ? (
-            <Button variant="outline" size="xs" onClick={onRetry}>
-              Regenerate
-            </Button>
-          ) : null}
-        </div>
+        <p className="text-xs text-muted-foreground">The audio file is unavailable.</p>
       ) : audioUrlState._tag === "Loading" ? (
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           <Spinner size="sm" aria-hidden />
@@ -288,15 +99,13 @@ export function AssistantSpeechPlayer({
             <button
               type="button"
               aria-label={
-                playbackUnavailable
-                  ? "Playback unavailable"
-                  : blocked
-                    ? `Play ${noun} unavailable while recording`
-                    : isPlaying
-                      ? `Pause ${noun}`
-                      : `Play ${noun}`
+                blocked
+                  ? "Play voice reply unavailable while recording"
+                  : isPlaying
+                    ? "Pause voice reply"
+                    : "Play voice reply"
               }
-              disabled={blocked || playbackUnavailable}
+              disabled={blocked}
               onClick={handleTogglePlayback}
               className="flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-foreground text-background outline-none transition-opacity hover:opacity-85 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-default disabled:opacity-50"
             >
@@ -331,10 +140,6 @@ export function AssistantSpeechPlayer({
           </div>
           {blocked ? (
             <p className="mt-1 text-xs text-muted-foreground">Finish recording to listen.</p>
-          ) : playbackUnavailable ? (
-            <p className="mt-1 text-xs text-muted-foreground">
-              Playback is unavailable in this view.
-            </p>
           ) : null}
           <ListeningSpeedControl speed={speed} />
         </>
@@ -342,7 +147,7 @@ export function AssistantSpeechPlayer({
       {showTranscript ? (
         <details className="mt-2 text-xs text-muted-foreground">
           <summary className="cursor-pointer select-none hover:text-foreground">
-            {isVoiceReply ? "View transcript" : "View listening transcript"}
+            View transcript
           </summary>
           <p className="mt-2 whitespace-pre-wrap leading-relaxed text-foreground/85">
             {speech.transcript}

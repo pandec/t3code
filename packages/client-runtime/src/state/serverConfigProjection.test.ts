@@ -79,7 +79,6 @@ describe("applyServerConfigProjection settingsUpdated", () => {
     const current = Option.some({
       config: {
         settings,
-        textToSpeech: { available: true, persistentJobs: true },
         observability: {},
       } as unknown as ServerConfig,
       latestEvent: {} as ServerConfigStreamEvent,
@@ -87,15 +86,9 @@ describe("applyServerConfigProjection settingsUpdated", () => {
     });
     const next = applyServerConfigProjection(current, {
       type: "settingsUpdated",
-      payload: { settings: decode(), textToSpeech: { available: true, persistentJobs: true } },
+      payload: { settings: decode() },
     } as ServerConfigStreamEvent);
     expect(Option.getOrThrow(next).config).toBe(Option.getOrThrow(current).config);
-    const changed = applyServerConfigProjection(next, {
-      type: "settingsUpdated",
-      payload: { settings: decode(), textToSpeech: { available: false, persistentJobs: true } },
-    } as ServerConfigStreamEvent);
-    expect(Option.getOrThrow(changed).config.textToSpeech?.available).toBe(false);
-    expect(Option.getOrThrow(changed).config.settings).toBe(settings);
   });
 });
 

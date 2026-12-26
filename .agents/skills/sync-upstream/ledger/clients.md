@@ -35,11 +35,9 @@ No watchpoint covers this area; the sync owner applies it while resolving confli
 
 ## Voice
 
-- Fork message listening owns the `messageSpeech` HttpApi group, so upstream owns `voice`.
-- Fork speech scripts and summaries go through `TextGeneration`'s `generate(...)` router.
-- Voice input pauses listening while recording (`setListeningRecordingActive` in web `voiceInputSession.ts` and RN `VoiceInputProvider.tsx`). Scope dictation shortcuts and Escape to the owner window and focused split pane (`targetRef`). Keep the recording keyed to the original draft across edits and focus changes.
-- Upstream's Read aloud and fork Message listening coexist on assistant rows but share one speech setup: listening and voice replies synthesize through `CloudSpeech`/`LocalSpeechSynthesis` (`voice/RecordingSpeech.ts`) with the keys in `cloudSpeechCredentials`. Clients send their `readAloud` choice with each listening request (`readAloudRecordingVoice`); the server keeps the last one in `voice.speech` for voice replies.
-- Fork OpenRouter style instructions ride upstream's speech path: `instructions` on `ReadAloudSettings` and `SpeechSynthesisRequest`, applied in `CloudSpeech`'s OpenRouter request (`openRouterStyle`). Recordings also pass `CloudSpeech.stream` a longer `stallTimeout` than Read aloud's 30 seconds. `LocalSpeechSynthesis.installChanges` (published by `download`, `link`, `remove`) refreshes listening availability in `ws.ts`. Keep them when upstream edits that request or the Read aloud settings UI (web `ReadAloudSettingsSection`, mobile `ReadAloudSection`).
+- Message listening and message summaries are removed; `messageSpeech` code now serves agent voice replies only. `RecordingSpeech` synthesizes them through `CloudSpeech`/`LocalSpeechSynthesis` with the keys in `cloudSpeechCredentials`, in the voice stored in `voice.speech` (set in Settings → Extras). Clients subscribe only where the `voiceReplies` capability is on.
+- Voice input pauses voice replies while recording (`setListeningRecordingActive` in web `voiceInputSession.ts` and RN `VoiceInputProvider.tsx`), and Read aloud and voice replies pause each other. Scope dictation shortcuts and Escape to the owner window and focused split pane (`targetRef`). Keep the recording keyed to the original draft across edits and focus changes.
+- Fork OpenRouter style instructions ride upstream's speech path: `instructions` on `ReadAloudSettings` and `SpeechSynthesisRequest`, applied in `CloudSpeech`'s OpenRouter request (`openRouterStyle`). Recordings also pass `CloudSpeech.stream` a longer `stallTimeout` than Read aloud's 30 seconds. Keep them when upstream edits that request or the Read aloud settings UI (web `ReadAloudSettingsSection`, mobile `ReadAloudSection`).
 
 ## Settings secrets
 

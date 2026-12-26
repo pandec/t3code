@@ -237,16 +237,6 @@ function selectOpenCodeRuntimeTextGeneration(
         v1: v1.generateThreadTitle(input),
         v2: v2.generateThreadTitle(input),
       }),
-    generateSpeechScript: (input) =>
-      byOpenCodeRuntime(resolve, {
-        v1: v1.generateSpeechScript(input),
-        v2: v2.generateSpeechScript(input),
-      }),
-    generateMessageSummary: (input) =>
-      byOpenCodeRuntime(resolve, {
-        v1: v1.generateMessageSummary(input),
-        v2: v2.generateMessageSummary(input),
-      }),
     generateReviewGuide: (input) =>
       byOpenCodeRuntime(resolve, {
         v1: v1.generateReviewGuide(input),

@@ -8,15 +8,10 @@ import {
 } from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { OrchestrationV2ConversationMessage } from "@t3tools/contracts/orchestrationV2";
-import { fromRunner } from "@t3tools/provider-core/server/textGenerationOperations";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
 import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
-
-export const testTextGeneration = fromRunner("MessageArtifactsTest", ({ operation }) =>
-  Effect.die(new Error(`Unexpected text generation operation: ${operation}`)),
-);
 
 /** Projects a thread with one message through the v2 store, as the orchestrator would. */
 export const seedMessage = Effect.fn("seedMessage")(function* (input: {
@@ -46,7 +41,7 @@ export const seedMessage = Effect.fn("seedMessage")(function* (input: {
       creationSource: "web",
       id: threadId,
       projectId: ProjectId.make(`project:${input.suffix}`),
-      title: "Message artifacts",
+      title: "Voice",
       providerInstanceId,
       modelSelection: input.threadModelSelection,
       runtimeMode: "full-access",

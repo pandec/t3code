@@ -6,6 +6,9 @@ import * as Exit from "effect/Exit";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { forkMigrationManifest, runForkMigrations } from "./ForkMigrations.ts";
+import ForkMigration0005 from "./ForkMigrations/005_ForkMessageArtifacts.ts";
+import ForkMigration0006 from "./ForkMigrations/006_ForkMessageSpeech.ts";
+import ForkMigration0008 from "./ForkMigrations/008_DropForkMessageListening.ts";
 import { migrationManifest, runMigrations } from "./Migrations.ts";
 
 describe("fork migrations", () => {
@@ -87,6 +90,37 @@ describe("fork migrations", () => {
       const sql = yield* SqlClient.SqlClient;
       assert.deepStrictEqual(yield* runForkMigrations(), forkMigrationManifest);
       assert.deepStrictEqual(yield* sql`SELECT * FROM fork_thread_custom_groups`, []);
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
+
+  it.effect("migration 8 drops listening's caches and leaves every recording to the purge", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* ForkMigration0005;
+      yield* ForkMigration0006;
+      yield* sql`
+        INSERT INTO fork_message_speech_scripts VALUES ('m1', 't1', 'Script', 'h', 'r', 'now')
+      `;
+      for (const [id, origin] of [
+        ["m1", "user"],
+        ["m2", "agent"],
+      ]) {
+        yield* sql`
+          INSERT INTO fork_message_speech VALUES (
+            ${id}, 't1', ${`speech-${id}`}, 'Text', 'audio/wav', 1, NULL, 'h', NULL, 'v', 'm',
+            ${origin}, 'now'
+          )
+        `;
+      }
+      yield* ForkMigration0008;
+      assert.deepStrictEqual(
+        yield* sql`SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'fork_message%'`,
+        [{ name: "fork_message_speech" }],
+      );
+      assert.deepStrictEqual(
+        yield* sql`SELECT origin FROM fork_message_speech ORDER BY message_id`,
+        [{ origin: "user" }, { origin: "agent" }],
+      );
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 });

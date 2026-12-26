@@ -288,12 +288,8 @@ import { closeNonPrivateNetworkConnections, loopbackUrlHostForAddress } from "./
 import * as OrchestrationHttp from "./orchestration-v2/http.ts";
 import * as ProjectHttp from "./project/http.ts";
 import * as RecordingSpeech from "./voice/RecordingSpeech.ts";
-import { voiceHttpApiLayer } from "./voice/http.ts";
-import * as MessageSummary from "./messageArtifacts/MessageSummary.ts";
-import * as MessageSpeechScript from "./messageArtifacts/MessageSpeechScript.ts";
 import * as MessageSpeech from "./voice/MessageSpeech.ts";
 import * as AgentVoiceReply from "./voice/AgentVoiceReply.ts";
-import { messageArtifactsHttpApiLayer } from "./messageArtifacts/http.ts";
 import * as NetService from "@t3tools/shared/Net";
 import * as RelayClient from "@t3tools/shared/relayClient";
 import { manageTailscaleServe } from "@t3tools/tailscale";
@@ -768,14 +764,13 @@ const layerThreadPullRequestWorker = Layer.effectDiscard(
   ThreadPullRequestService.make.pipe(Effect.flatMap((service) => service.start())),
 ).pipe(Layer.provide(layerPullRequestService));
 
-// Deleting a thread leaves its listening/voice-reply audio and fork artifact
-// rows to this purge: once at startup (catching up after a crash), then after
+// Deleting a thread leaves its voice replies, audio included, to this purge: once at startup (catching up after a crash), then after
 // every deletion.
 const layerMessageSpeechPurge = Layer.effectDiscard(
   Effect.gen(function* () {
     const messageSpeech = yield* MessageSpeech.MessageSpeech;
     const orchestrator = yield* OrchestratorV2;
-    const purge = messageSpeech.purgeDeletedThreads.pipe(
+    const purge = messageSpeech.purge.pipe(
       Effect.catch((error) =>
         Effect.logWarning("message speech purge failed", { reason: error.reason }),
       ),
@@ -945,10 +940,8 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     // Shared by the voice_reply MCP handler (stages recordings), run
     // finalization (attaches them) and MCP session setup (voice-tool gating).
     Layer.provideMerge(AgentVoiceReply.layer.pipe(Layer.provide(ProjectionStoreV2.layer))),
-    // One listening job registry for the HTTP request path and the WebSocket
-    // state stream, so every client sees the same pending jobs.
-    Layer.provideMerge(MessageSpeech.layer.pipe(Layer.provide(MessageSpeechScript.layer))),
-    // Listening and voice replies synthesize through the Read aloud providers. The speech
+    Layer.provideMerge(MessageSpeech.layer),
+    // Voice replies synthesize through the Read aloud providers. The speech
     // layers are the routes' instances, by layer memoization.
     Layer.provideMerge(
       RecordingSpeech.layer.pipe(
@@ -1104,8 +1097,6 @@ const layerMakeRoutes = Layer.mergeAll(
       Layer.provide(PeerClientPairingHttp.layer.pipe(Layer.provide(PeerClientPairing.layerIssuer))),
       Layer.provide(CloudHttp.layer),
       Layer.provide(OrchestrationHttp.layer),
-      Layer.provide(voiceHttpApiLayer),
-      Layer.provide(messageArtifactsHttpApiLayer.pipe(Layer.provide(MessageSummary.layer))),
       Layer.provide(PullRequestHttp.layer),
       Layer.provide(PreviewHttp.layer.pipe(Layer.provide(ThreadBrowser.layer))),
       Layer.provide(ProjectHttp.layer),

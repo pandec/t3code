@@ -60,9 +60,6 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AgentVoiceReply from "../voice/AgentVoiceReply.ts";
 import * as MessageSpeech from "../voice/MessageSpeech.ts";
-import * as MessageSpeechScript from "../messageArtifacts/MessageSpeechScript.ts";
-import { testTextGeneration } from "../messageArtifacts/testFixtures.ts";
-import { TextGeneration } from "../textGeneration/TextGeneration.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
@@ -2725,14 +2722,13 @@ function runVoiceAccessScenario(input: {
       cloudSpeechCredentials: input.voiceAvailable ? { openrouter: "test-key" } : {},
     });
     const agentVoiceReplyLayer = AgentVoiceReply.layer.pipe(
-      Layer.provide(MessageSpeech.layer.pipe(Layer.provide(MessageSpeechScript.layer))),
+      Layer.provide(MessageSpeech.layer),
       Layer.provide(layerRecordingSpeech),
       Layer.provide(
         Layer.mergeAll(
           serverSettingsLayer,
           layerTestStores,
           layerTestDatabase,
-          Layer.succeed(TextGeneration, testTextGeneration),
           ServerSecretStore.layer,
           SecretResolver.layer({ drivers: [], secretProviders: Effect.succeed({}) }),
           FetchHttpClient.layer,

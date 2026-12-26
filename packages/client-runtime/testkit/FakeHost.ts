@@ -428,7 +428,6 @@ export const makeDefaultServerConfig = (
   issues: [],
   providers: [],
   availableEditors: [],
-  textToSpeech: { available: false },
   observability: {
     logsDirectoryPath: "/tmp/logs",
     localTracingEnabled: false,

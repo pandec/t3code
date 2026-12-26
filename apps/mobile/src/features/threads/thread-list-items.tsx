@@ -122,8 +122,6 @@ import { cn } from "../../lib/cn";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { copyThreadReference } from "../../lib/copyThreadReference";
 import { useUniwindTheme } from "../../lib/useUniwindTheme";
-import { useThreadListeningState } from "../../state/listeningPlayback";
-import { toggleLoadedListeningTrack } from "../../state/listeningPlayer";
 import { useAccentTintSettings } from "../../state/use-mobile-preferences";
 import { flattenThemeColor, themeColorWithAlpha } from "../../lib/mobileTheme";
 import { useControlTheme } from "../../components/ui/useControlTheme";
@@ -1868,22 +1866,6 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   // One archive behavior on every surface: a busy thread archives when done
   // and a pending archive can be cancelled from the same item.
   const archiveToggle = resolveArchiveToggleAction(thread);
-  // Set while this thread's recording is playing or paused mid-way, so
-  // pausing from the list keeps a way back in. A finished recording clears
-  // it. Re-renders only when the state flips, never on the progress tick.
-  const listeningState = useThreadListeningState(thread.environmentId, thread.id);
-  const toggleListeningAudio = useCallback(() => toggleLoadedListeningTrack(), []);
-  const listeningActionLabel = listeningState === "playing" ? "Pause audio" : "Play audio";
-  // The row Pressable's accessibilityLabel collapses its subtree, so the
-  // nested speaker Pressable is invisible to VoiceOver/TalkBack; a custom
-  // accessibility action on the row exposes the same toggle.
-  const listeningAccessibilityActions = useMemo(
-    () =>
-      listeningState === null
-        ? undefined
-        : [{ name: "toggleListening", label: listeningActionLabel }],
-    [listeningActionLabel, listeningState],
-  );
   const rowAccessibilityLabel =
     hostPressure === null
       ? baseAccessibilityLabel
@@ -1918,33 +1900,6 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     ],
     [gt, hostPressure, issueBadgeLabel, pendingSync, prBadgeLabel, props.preview, showsWoke],
   );
-
-  const onListeningAccessibilityAction = useCallback(
-    (event: { readonly nativeEvent: { readonly actionName: string } }) => {
-      if (event.nativeEvent.actionName === "toggleListening") toggleLoadedListeningTrack();
-    },
-    [],
-  );
-  // The speaker doubles as the transport control: with the loaded track's
-  // message row off screen, tapping here pauses — and resumes, so pausing
-  // from the list is never a one-way door.
-  const listeningIndicator =
-    listeningState !== null ? (
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={listeningActionLabel}
-        hitSlop={16}
-        onPress={toggleListeningAudio}
-      >
-        <SymbolView
-          name={listeningState === "playing" ? "speaker.wave.2.fill" : "speaker.fill"}
-          size={12}
-          style={listeningState === "paused" ? { opacity: 0.55 } : undefined}
-          tintColor={selected ? selectedForegroundColor : pinTintColor}
-          type="monochrome"
-        />
-      </Pressable>
-    ) : null;
 
   const handleDelete = useCallback(() => onDeleteThread(thread), [onDeleteThread, thread]);
   const handleRename = useCallback(() => onRenameThread(thread), [onRenameThread, thread]);
@@ -2763,12 +2718,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   const showsError =
     (rawStatus === "failed" || rawStatus === "limited") && Boolean(thread.runtime?.lastError);
   const hasTopTrailing = Boolean(
-    props.hasQueuedMessages ||
-    pinnedRow ||
-    hostPressure ||
-    listeningIndicator ||
-    archivePending ||
-    activeMarkedRow,
+    props.hasQueuedMessages || pinnedRow || hostPressure || archivePending || activeMarkedRow,
   );
   const statusNode = pendingSync ? (
     <Text className={cn("text-xs", rowItemContent.tone.time)}>{pendingLabel}</Text>
@@ -2866,7 +2816,6 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       topTrailing={
         hasTopTrailing ? (
           <>
-            {listeningIndicator}
             {archivePendingIcon}
             {props.hasQueuedMessages ? <QueuedMessageIcon selected={selected} /> : null}
             {activeMarkedRow ? (
@@ -3036,7 +2985,6 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   const rowAccessibility = (swipe?: ThreadSwipeAccessibility) => ({
     accessibilityActions: [
       ...(variant === "card" || props.outline ? rowAccessibilityActions : slimAccessibilityActions),
-      ...(listeningAccessibilityActions ?? []),
       ...(swipe?.accessibilityActions ?? []),
     ],
     onAccessibilityAction: (event: AccessibilityActionEvent) => {
@@ -3046,7 +2994,6 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       if (event.nativeEvent.actionName === "hostPressure" && hostPressure) {
         showThreadHostPressureNote(hostPressure);
       }
-      onListeningAccessibilityAction(event);
       swipe?.onAccessibilityAction(event);
     },
   });
@@ -3200,7 +3147,6 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
               />
             ) : null}
           </View>
-          {listeningIndicator}
           {slimPinIndicator}
           {activeMarkedRow ? (
             <SymbolView

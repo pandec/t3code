@@ -276,7 +276,6 @@ import * as ProviderUsageRefresh from "./provider/ProviderUsageRefresh.ts";
 import * as ProviderInstanceRegistry from "./provider/ProviderInstanceRegistry.ts";
 import { configureOpenRouterCredits, readOpenRouterCredits } from "./provider/openRouterCredits.ts";
 import { MessageSpeech } from "./voice/MessageSpeech.ts";
-import { RecordingSpeech } from "./voice/RecordingSpeech.ts";
 import {
   configureLinear,
   createLinearComment,
@@ -575,10 +574,6 @@ const withLateConfigDiscovery = <E, R>(
               ],
             ];
           }
-          // A live snapshot (a speech key stored or removed) is the newer
-          // base; the late editor resend must fold onto it, not roll it back.
-          case "snapshot":
-            return [event.config, [event]];
           case "remoteOpenTargetsResolved": {
             const next = { ...current, remoteOpenTargets: event.targets };
             return [
@@ -621,11 +616,10 @@ const withLateConfigDiscovery = <E, R>(
           case "providerStatuses":
             return [{ ...current, providers: event.payload.providers }, [event]];
           case "settingsUpdatedWithLabel": {
-            const { settings, textToSpeech, ...telemetryStatus } = event.event.payload;
+            const { settings, ...telemetryStatus } = event.event.payload;
             const updated = {
               ...current,
               settings,
-              ...(textToSpeech === undefined ? {} : { textToSpeech }),
               observability: { ...current.observability, ...telemetryStatus },
             };
             if (event.label === current.environment.label) return [updated, [event.event]];
@@ -2369,7 +2363,6 @@ export const layerServerConfigWsRpc = (options: {
   ServerConfigWsRpcGroup.toLayer(
     Effect.gen(function* () {
       const { currentSession, settingsClient, directFileAttachments } = options;
-      const recordingSpeech = yield* RecordingSpeech;
       const checkpointStore = yield* CheckpointStore.CheckpointStore;
       const connectionScope = yield* Effect.scope;
       const keybindings = yield* Keybindings.Keybindings;
@@ -2541,10 +2534,6 @@ export const layerServerConfigWsRpc = (options: {
             ...telemetryObservability(yield* analytics.status),
           },
           settings,
-          textToSpeech: {
-            available: yield* recordingSpeech.available(settings),
-            persistentJobs: true,
-          },
           ...(serverSettings.managedPolicy === undefined
             ? {}
             : { managedPolicy: serverSettings.managedPolicy }),
@@ -2913,38 +2902,16 @@ export const layerServerConfigWsRpc = (options: {
                 ),
                 telemetryUpdates,
               ).pipe(
-                Stream.mapEffect(({ settings, extra }) =>
-                  recordingSpeech.available(settings).pipe(
-                    Effect.map((available) => ({
-                      version: 1 as const,
-                      type: "settingsUpdated" as const,
-                      payload: {
-                        settings: ServerSettings.redactServerSettingsForClient(
-                          settings,
-                          settingsClient,
-                        ),
-                        textToSpeech: { available, persistentJobs: true },
-                        ...extra,
-                      },
-                    })),
-                  ),
-                ),
-              );
-
-              // A local speech model installed or removed can flip `textToSpeech.available`
-              // without a settings change, so it needs a fresh snapshot.
-              const speechAvailabilityUpdates = recordingSpeech.availabilityChanges.pipe(
-                Stream.mapEffect(() =>
-                  loadServerConfig({
-                    usageLimitsCommand,
-                    workspaceSnapshotsOnDemand,
-                    deferOpenDiscovery: false,
-                  }),
-                ),
-                Stream.map((snapshot) => ({
+                Stream.map(({ settings, extra }) => ({
                   version: 1 as const,
-                  type: "snapshot" as const,
-                  config: snapshot,
+                  type: "settingsUpdated" as const,
+                  payload: {
+                    settings: ServerSettings.redactServerSettingsForClient(
+                      settings,
+                      settingsClient,
+                    ),
+                    ...extra,
+                  },
                 })),
               );
 
@@ -2953,7 +2920,7 @@ export const layerServerConfigWsRpc = (options: {
                 Stream.merge(
                   providerStatuses,
                   Stream.merge(
-                    Stream.merge(settingsUpdates, speechAvailabilityUpdates),
+                    settingsUpdates,
                     Stream.merge(
                       environmentThemeUpdates,
                       Stream.merge(usageLimitSourceUpdates, hostPressureUpdates),
@@ -3578,7 +3545,6 @@ type WsRpcServices =
   | McpAppRequests.McpAppRequests
   | McpProviderSessions.McpProviderSessions
   | MessageSpeech
-  | RecordingSpeech
   | NpmRelease.NpmRelease
   | OrchestrationEventStore.OrchestrationEventStore
   | Orchestrator.OrchestratorV2

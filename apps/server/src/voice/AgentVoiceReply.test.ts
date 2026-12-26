@@ -26,15 +26,13 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../config.ts";
-import * as MessageSpeechScript from "../messageArtifacts/MessageSpeechScript.ts";
-import { seedMessage, testTextGeneration } from "../messageArtifacts/testFixtures.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { TextGeneration } from "../textGeneration/TextGeneration.ts";
 import * as AgentVoiceReply from "./AgentVoiceReply.ts";
 import * as MessageSpeech from "./MessageSpeech.ts";
 import { RecordingSpeech } from "./RecordingSpeech.ts";
+import { seedMessage } from "./testFixtures.ts";
 
 const model = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" };
 
@@ -187,12 +185,7 @@ const addAssistantReply = (seeded: Seeded, ordinal: number, text: string) =>
 const makeServices = Effect.fn("makeServices")(function* (
   onSynthesize: Effect.Effect<void> = Effect.void,
 ) {
-  const scripts = yield* MessageSpeechScript.make.pipe(
-    Effect.provideService(TextGeneration, testTextGeneration),
-  );
   const recordingSpeech = RecordingSpeech.of({
-    available: () => Effect.succeed(true),
-    availabilityChanges: Stream.empty,
     replyVoice: Effect.succeed({
       provider: "openrouter",
       model: "router",
@@ -200,16 +193,12 @@ const makeServices = Effect.fn("makeServices")(function* (
       language: "auto",
     }),
     usable: () => Effect.succeed(true),
-    remember: () => Effect.void,
     synthesize: (_voice, text) =>
       onSynthesize.pipe(
         Effect.as({ bytes: new TextEncoder().encode(text), mimeType: "audio/mpeg" as const }),
       ),
   });
-  const speech = yield* MessageSpeech.make.pipe(
-    Effect.provideService(MessageSpeechScript.MessageSpeechScript, scripts),
-    Effect.provideService(RecordingSpeech, recordingSpeech),
-  );
+  const speech = yield* MessageSpeech.make;
   const voice = yield* AgentVoiceReply.make.pipe(
     Effect.provideService(MessageSpeech.MessageSpeech, speech),
     Effect.provideService(RecordingSpeech, recordingSpeech),
@@ -294,7 +283,6 @@ it.layer(TestLayer)("agent voice replies", (it) => {
       const recordings = yield* currentRecordings(speech, seeded.threadId);
       assert.lengthOf(recordings, 1);
       assert.equal(recordings[0]?.messageId, finalMessageId);
-      assert.equal(recordings[0]?.origin, "agent");
       assert.equal(recordings[0]?.transcript, "Hello there.\n\nSecond part.");
       assert.deepEqual(yield* threadSpeechFiles("voice-final"), [`${recordings[0]?.speechId}.mp3`]);
     }),
@@ -322,7 +310,6 @@ it.layer(TestLayer)("agent voice replies", (it) => {
       assert.equal(reply?.runId, seeded.run.id);
       const recordings = yield* currentRecordings(speech, seeded.threadId);
       assert.equal(recordings[0]?.messageId, reply?.id);
-      assert.equal(recordings[0]?.origin, "agent");
     }),
   );
 
@@ -382,7 +369,7 @@ it.layer(TestLayer)("agent voice replies", (it) => {
         occurredAt: now,
         payload: { ...thread, deletedAt: now, updatedAt: now },
       });
-      yield* speech.purgeDeletedThreads;
+      yield* speech.purge;
       yield* finalization.committed;
 
       const rows = yield* sql<{ readonly count: number }>`

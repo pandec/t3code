@@ -167,7 +167,7 @@ export const readAloudController = createReadAloudController(
   { primeAudio },
 );
 
-// Fork: message listening and Read aloud never play at once.
+// Fork: voice replies and Read aloud never play at once.
 onListeningPlay(() => readAloudController.pause());
 readAloudController.subscribe(() => {
   const { status } = readAloudController.getSnapshot();

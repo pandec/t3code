@@ -42,7 +42,6 @@ import { UsageLimitSourceId } from "./usageLimitSourceId.ts";
 
 const decodeServerProvider = Schema.decodeUnknownSync(ServerProvider);
 const decodeServerProviders = Schema.decodeUnknownSync(ServerProviders);
-const decodeTextToSpeech = Schema.decodeUnknownSync(ServerConfig.fields.textToSpeech);
 const decodeUsageLimitSourceSnapshots = Schema.decodeSync(UsageLimitSourceSnapshots);
 const serverConfigStreamEventJson = Schema.toCodecJson(ServerConfigStreamEvent);
 const decodeServerConfigStreamEvent = Schema.decodeUnknownSync(serverConfigStreamEventJson);
@@ -65,19 +64,6 @@ const baseProviderSnapshot = {
   checkedAt: "2026-04-10T00:00:00.000Z",
   models: [],
 };
-
-describe("ServerConfig text-to-speech capability", () => {
-  it("accepts old capability payloads without persistent jobs", () => {
-    expect(decodeTextToSpeech({ available: true })).toEqual({ available: true });
-  });
-
-  it("accepts persistent job support", () => {
-    expect(decodeTextToSpeech({ available: true, persistentJobs: true })).toEqual({
-      available: true,
-      persistentJobs: true,
-    });
-  });
-});
 
 describe("provider status deltas", () => {
   it("send a provider's lists only when they change and rebuild the full list", () => {
@@ -880,7 +866,6 @@ describe("sparse ServerSettings wire encoding", () => {
       issues: [],
       providers: [],
       availableEditors: [],
-      textToSpeech: { available: false },
       observability: {
         logsDirectoryPath: "/tmp/logs",
         localTracingEnabled: false,
@@ -915,7 +900,6 @@ describe("sparse ServerSettings wire encoding", () => {
     issues: [] as const,
     providers: [] as const,
     availableEditors: [] as const,
-    textToSpeech: { available: false },
     observability: {
       logsDirectoryPath: "/tmp/logs",
       localTracingEnabled: false,

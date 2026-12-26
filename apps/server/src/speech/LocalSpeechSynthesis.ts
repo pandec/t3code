@@ -25,7 +25,6 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
@@ -1320,8 +1319,6 @@ export class LocalSpeechSynthesis extends Context.Service<
     readonly align: (
       request: Parameters<LocalAlignmentModel["align"]>[0],
     ) => Effect.Effect<Awaited<ReturnType<LocalAlignmentModel["align"]>>, SpeechSynthesisError>;
-    /** Fork: emits after a download, link or removal ends, so listening availability refreshes. */
-    readonly installChanges: Stream.Stream<void>;
   }
 >()("t3/speech/LocalSpeechSynthesis") {}
 
@@ -1645,9 +1642,6 @@ const make = Effect.gen(function* () {
     return transfer.fiber!;
   }, Effect.uninterruptible);
 
-  // Fork: download, link and remove announce when they end, for listening availability.
-  const installs = yield* PubSub.unbounded<void>();
-  const announceInstall = Effect.ensuring(PubSub.publish(installs, undefined));
   const download = Effect.fn("LocalSpeechSynthesis.download")(function* (modelId: string) {
     const exit = yield* Fiber.await(yield* reserve(modelId));
     if (Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause)) {
@@ -1655,7 +1649,7 @@ const make = Effect.gen(function* () {
       return yield* isInstallFailed(cause) ? cause : new LocalSynthesisInstallFailed({ cause });
     }
     return yield* catalog;
-  }, announceInstall);
+  });
 
   const cancel = Effect.fn("LocalSpeechSynthesis.cancel")(function* (modelId: string) {
     const fiber = transfer?.modelId === modelId ? transfer.fiber : undefined;
@@ -1799,7 +1793,7 @@ const make = Effect.gen(function* () {
     if ((yield* runtimeReady) && missing.length === 0) return yield* catalog;
     // The model file is in place; an install fetches only the runtime and voices it lacks.
     return yield* download(model.id);
-  }, announceInstall);
+  });
 
   // The runtime stays while an installed voice or the word timing model runs on it.
   const removeUnusedRuntime = Effect.gen(function* () {
@@ -1854,7 +1848,7 @@ const make = Effect.gen(function* () {
       ),
     );
     return yield* catalog;
-  }, announceInstall);
+  });
 
   const findDefinition = (modelId: string) =>
     LOCAL_SYNTHESIS_MODELS.find((model) => model.id === (modelId || LOCAL_SYNTHESIS_MODELS[0]!.id));
@@ -2037,7 +2031,6 @@ const make = Effect.gen(function* () {
     cancel,
     link,
     remove,
-    installChanges: Stream.fromPubSub(installs),
     prepare,
     stream,
     wordTiming,

@@ -82,28 +82,6 @@ export interface ThreadTitleGenerationResult {
   declined?: boolean | undefined;
 }
 
-export interface SpeechScriptGenerationInput {
-  cwd: string;
-  message: string;
-  maxScriptChars?: number;
-  modelSelection: ModelSelection;
-}
-
-export interface SpeechScriptGenerationResult {
-  script: string;
-}
-
-export interface MessageSummaryGenerationInput {
-  cwd: string;
-  message: string;
-  maxSummaryChars?: number;
-  modelSelection: ModelSelection;
-}
-
-export interface MessageSummaryGenerationResult {
-  summary: string;
-}
-
 export interface ReviewGuideStackLayer {
   readonly number: number;
   readonly title: string | null;
@@ -143,10 +121,6 @@ export interface TranscriptionPostProcessingResult {
   transcription: string;
 }
 
-/**
- * Transcription post-processing, commit, change request, branch, title, review-guide,
- * speech-script, and message-summary generation backed by one provider instance.
- */
 export interface ProviderTextGeneration {
   readonly generateTranscriptionPostProcessing: (
     input: TranscriptionPostProcessingInput,
@@ -168,15 +142,6 @@ export interface ProviderTextGeneration {
     input: ThreadTitleGenerationInput,
   ) => Effect.Effect<ThreadTitleGenerationResult, TextGenerationError>;
 
-  /** Fork: rewrite an assistant message as a listening script. */
-  readonly generateSpeechScript: (
-    input: SpeechScriptGenerationInput,
-  ) => Effect.Effect<SpeechScriptGenerationResult, TextGenerationError>;
-
-  /** Fork: summarize an assistant message for later reference. */
-  readonly generateMessageSummary: (
-    input: MessageSummaryGenerationInput,
-  ) => Effect.Effect<MessageSummaryGenerationResult, TextGenerationError>;
   readonly generateReviewGuide: (
     input: ReviewGuideGenerationInput,
   ) => Effect.Effect<ReviewGuideGenerationResult, TextGenerationError>;

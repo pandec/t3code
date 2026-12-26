@@ -1,13 +1,3 @@
-import * as Dialog from "../../components/ui/Dialog";
-import {
-  beginMessageArtifactRequest,
-  getMessageArtifactSessionSnapshot,
-  rememberMessageSpeech,
-  subscribeMessageArtifactSession,
-} from "@t3tools/client-runtime/state/messageArtifacts";
-import { readAloudRecordingVoice } from "@t3tools/client-runtime/read-aloud";
-import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   type MessageSpeechSynthesisResult,
@@ -21,169 +11,37 @@ import {
   LISTENING_SPEED_MIN,
   LISTENING_SPEED_PRESETS,
   listeningSpeedSpokenLabel,
-  type ListeningTrackRef,
 } from "@t3tools/shared/listeningPlayback";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { ActivityIndicator, type ColorValue, Pressable, Text, View } from "react-native";
+import { useMemo, useState } from "react";
+import { ActivityIndicator, Pressable, Text, View } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { Menu } from "../../components/ui/Menu";
 import { cn } from "../../lib/cn";
+import { useUniwindTheme } from "../../lib/useUniwindTheme";
 import { useAssetUrlState, watchAssetUrl } from "../../state/assets";
+import { readThreadShell } from "../../state/entities";
 import {
   listeningPlayback,
   useListeningPlaybackProgress,
   useListeningPlaybackSnapshot,
 } from "../../state/listeningPlayback";
 import { requestListeningTrack, usePendingListeningSpeechId } from "../../state/listeningPlayer";
-import { useEnvironmentQuery } from "../../state/query";
-import { useEnvironmentScope } from "../../state/session";
-import { useAtomCommand } from "../../state/use-atom-command";
-import {
-  messageSpeechFailureDescription,
-  messageSpeechFailureReasonFromError,
-  messageSpeechThread,
-  synthesizeMessageSpeech,
-} from "../../state/voice";
-import { useReadAloudSettings } from "../read-aloud/useReadAloudSettings";
+import { useVoiceReply } from "../../state/voice";
 import { listeningPlayerChrome } from "./listeningPlayerChrome";
 
-export interface AssistantMessageSpeechState {
-  readonly visible: boolean;
-  readonly speech: MessageSpeechSynthesisResult | null;
-  readonly expanded: boolean;
-  /** This client is waiting, or the server is preparing it for any client. */
-  readonly preparing: boolean;
-  readonly toggle: () => void;
-  /** Null when this connection cannot create recordings. */
-  readonly regenerate: (() => void) | null;
-}
-
-/**
- * The listening version of a finished assistant message. Recordings and
- * pending jobs come from the thread's server-owned listening state, so every
- * connected client shows the same thing; this client's own request only adds
- * its result and failure notice.
- */
-export function useAssistantMessageSpeech(input: {
+interface VoiceReplyProps {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly messageId: MessageId;
-  readonly text: string;
-  /** The environment can synthesize speech now. */
-  readonly available: boolean;
-  /** The environment streams its listening state. */
-  readonly persistentJobs: boolean;
-}): AssistantMessageSpeechState {
-  const { environmentId, messageId, text, threadId } = input;
-  const synthesize = useAtomCommand(synthesizeMessageSpeech, { reportFailure: false });
-  const readAloud = useReadAloudSettings();
-  // Creating a recording operates the environment; playing an existing one does not.
-  const canCreate =
-    useEnvironmentScope(environmentId, AuthOrchestrationOperateScope) && input.available;
-  const threadSpeech = useEnvironmentQuery(
-    input.persistentJobs ? messageSpeechThread({ environmentId, input: { threadId } }) : null,
-  ).data;
-  const readSession = useCallback(
-    () => getMessageArtifactSessionSnapshot(environmentId, messageId, text),
-    [environmentId, messageId, text],
-  );
-  const session = useSyncExternalStore(
-    useCallback(
-      (listener) => subscribeMessageArtifactSession(environmentId, messageId, listener),
-      [environmentId, messageId],
-    ),
-    readSession,
-    readSession,
-  );
-  const speech = threadSpeech?.recordings.get(messageId) ?? session.speech;
-  const serverPending = threadSpeech?.pending.has(messageId) ?? false;
-  const serverPendingRef = useRef(serverPending);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- latest value for the in-flight request's async completion
-  useEffect(() => {
-    serverPendingRef.current = serverPending;
-  }, [serverPending]);
-  const [requesting, setRequesting] = useState(false);
-  // null = untouched: a message that already has a recording shows its
-  // player, so reopening a thread shows which messages have one.
-  const [expandedState, setExpandedState] = useState<boolean | null>(null);
-  const preparing = requesting || serverPending;
-
-  const request = useCallback(() => {
-    if (requesting) return;
-    setRequesting(true);
-    const endRequest = beginMessageArtifactRequest(environmentId, messageId);
-    const voice = readAloudRecordingVoice(readAloud);
-    void synthesize({ environmentId, input: { messageId, ...(voice ? { voice } : {}) } })
-      .then((result) => {
-        if (result._tag === "Success") {
-          rememberMessageSpeech(environmentId, text, result.value);
-          setExpandedState(true);
-          return;
-        }
-        const reason = messageSpeechFailureReasonFromError(squashAtomCommandFailure(result));
-        // A dropped connection says nothing about the server's job, which the
-        // thread's listening state still shows.
-        if (reason === undefined && serverPendingRef.current) return;
-        Dialog.alert("Listening version unavailable", messageSpeechFailureDescription(reason));
-      })
-      .finally(() => {
-        setRequesting(false);
-        endRequest();
-      });
-  }, [environmentId, messageId, readAloud, requesting, synthesize, text]);
-
-  const toggle = useCallback(() => {
-    if (speech !== null) {
-      setExpandedState(!(expandedState ?? true));
-      return;
-    }
-    if (!preparing && canCreate) request();
-  }, [canCreate, expandedState, preparing, request, speech]);
-
-  return {
-    visible: (speech !== null || canCreate) && text.trim().length > 0,
-    speech,
-    expanded: speech !== null && (expandedState ?? true),
-    preparing,
-    toggle,
-    regenerate: canCreate ? request : null,
-  };
+  /** The written reply; a transcript identical to it (a voice-only reply) is not repeated. */
+  readonly messageText: string;
 }
 
-export function AssistantMessageSpeechButton(props: {
-  readonly state: AssistantMessageSpeechState;
-  readonly iconSubtleColor: ColorValue;
-}) {
-  const { state } = props;
-  if (!state.visible) return null;
-  const busy = state.preparing && state.speech === null;
-  const noun = state.speech?.origin === "agent" ? "voice reply" : "listening version";
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={state.speech === null ? "Create listening version" : `Toggle ${noun}`}
-      accessibilityState={{
-        expanded: state.speech === null ? undefined : state.expanded,
-        busy,
-      }}
-      className="size-7 items-center justify-center rounded-lg active:bg-subtle-strong"
-      disabled={busy}
-      hitSlop={8}
-      onPress={state.toggle}
-    >
-      {busy ? (
-        <ActivityIndicator size="small" color={props.iconSubtleColor} />
-      ) : (
-        <SymbolView
-          name="headphones"
-          size={14}
-          tintColor={props.iconSubtleColor}
-          type="monochrome"
-        />
-      )}
-    </Pressable>
-  );
+/** The player of the message's agent voice reply, or nothing. */
+export function AssistantVoiceReply(props: VoiceReplyProps) {
+  const speech = useVoiceReply(props, props.messageId);
+  return speech === null ? null : <VoiceReplyPlayer {...props} speech={speech} />;
 }
 
 /**
@@ -192,38 +50,26 @@ export function AssistantMessageSpeechButton(props: {
  * to it. The audio is fetched only when play is pressed, since a thread can
  * hold many recordings and the app may be on a remote or cellular link.
  */
-export function AssistantSpeechPlayer(props: {
-  readonly environmentId: EnvironmentId;
-  readonly threadId: ThreadId;
-  readonly threadTitle: string;
-  readonly messageId: MessageId;
-  readonly speech: MessageSpeechSynthesisResult;
-  /** The written reply; a transcript identical to it (a voice-only reply) is not repeated. */
-  readonly messageText: string;
-  readonly iconSubtleColor: ColorValue;
-  /** The theme's `--color-foreground`, which the scrubber and speed pill derive from. */
-  readonly foregroundColor: string;
-  /** Glyph color on the `bg-foreground` play button; from the background family
-      so it stays legible on every theme. */
-  readonly onForegroundColor: ColorValue;
-  /** null hides the regenerate action; the agent's own recording cannot be remade. */
-  readonly onRetry: (() => void) | null;
-}) {
+function VoiceReplyPlayer(
+  props: VoiceReplyProps & { readonly speech: MessageSpeechSynthesisResult },
+) {
+  const { environmentId, threadId, messageId, speech } = props;
   const { blocked, speed, track } = useListeningPlaybackSnapshot();
   const [transcriptExpanded, setTranscriptExpanded] = useState(false);
-  const { trackColor, outlineColor } = listeningPlayerChrome(props.foregroundColor);
-  const isVoiceReply = props.speech.origin === "agent";
-  const noun = isVoiceReply ? "voice reply" : "listening version";
-  const showTranscript = props.speech.transcript.trim() !== props.messageText.trim();
-  const speechId = props.speech.speechId;
-  const speechMimeType = props.speech.mimeType;
-  const environmentId = props.environmentId;
-  const audioUrlState = useAssetUrlState(environmentId, {
-    _tag: "attachment",
+  const theme = useUniwindTheme();
+  const iconSubtleColor = theme["--color-icon-subtle"];
+  // From the background family, so the glyph stays legible on the `bg-foreground` play button.
+  const onForegroundColor = theme["--color-sheet"];
+  const { trackColor, outlineColor } = listeningPlayerChrome(String(theme["--color-foreground"]));
+  const showTranscript = speech.transcript.trim() !== props.messageText.trim();
+  const { speechId } = speech;
+  const asset = {
+    _tag: "attachment" as const,
     attachmentId: speechId,
-    fileName: `${speechId}${speechAudioFileExtension(speechMimeType)}`,
-    mimeType: speechMimeType,
-  });
+    fileName: `${speechId}${speechAudioFileExtension(speech.mimeType)}`,
+    mimeType: speech.mimeType,
+  };
+  const audioUrlState = useAssetUrlState(environmentId, asset);
   const audioUrl = audioUrlState._tag === "Success" ? audioUrlState.url : null;
   const isActiveTrack = track !== null && track.speechId === speechId;
   const isPlaying = isActiveTrack && track.playing;
@@ -231,78 +77,31 @@ export function AssistantSpeechPlayer(props: {
   // row only mirrors it for the loading spinner.
   const pendingSpeechId = usePendingListeningSpeechId();
 
-  const trackRef = useMemo<ListeningTrackRef>(
-    () => ({
-      environmentId,
-      threadId: props.threadId,
-      messageId: props.messageId,
-      speechId,
-    }),
-    [environmentId, props.threadId, props.messageId, speechId],
-  );
-  const threadTitle = props.threadTitle;
-  const onTogglePlayback = useCallback(() => {
+  const onTogglePlayback = () => {
     if (isPlaying) {
       listeningPlayback.pauseActive();
       return;
     }
     if (blocked) return;
     requestListeningTrack({
-      track: trackRef,
-      metadata: { title: threadTitle },
+      track: { environmentId, threadId, messageId, speechId },
+      metadata: { title: readThreadShell({ environmentId, threadId })?.title ?? "Voice reply" },
       url: audioUrl,
-      watchUrl: (onResolved) =>
-        watchAssetUrl(
-          environmentId,
-          {
-            _tag: "attachment",
-            attachmentId: speechId,
-            fileName: `${speechId}${speechAudioFileExtension(speechMimeType)}`,
-            mimeType: speechMimeType,
-          },
-          onResolved,
-        ),
+      watchUrl: (onResolved) => watchAssetUrl(environmentId, asset, onResolved),
     });
-  }, [
-    audioUrl,
-    blocked,
-    environmentId,
-    isPlaying,
-    speechId,
-    speechMimeType,
-    threadTitle,
-    trackRef,
-  ]);
+  };
 
   return (
     <View className="mt-2 gap-2 rounded-2xl border border-border bg-subtle p-3">
       <View className="flex-row items-center gap-2">
-        <SymbolView
-          name="headphones"
-          size={14}
-          tintColor={props.iconSubtleColor}
-          type="monochrome"
-        />
-        <Text className="font-t3-bold text-xs text-foreground">
-          {isVoiceReply ? "Voice reply" : "Listening version"}
-        </Text>
+        <SymbolView name="headphones" size={14} tintColor={iconSubtleColor} type="monochrome" />
+        <Text className="font-t3-bold text-xs text-foreground">Voice reply</Text>
       </View>
       {audioUrlState._tag === "Failure" ? (
-        <View className="gap-2 py-1">
-          <Text className="text-xs text-foreground-muted">
-            {props.onRetry === null
-              ? "The audio file is unavailable."
-              : "The audio file is unavailable. Regenerate it to listen again."}
-          </Text>
-          {props.onRetry !== null ? (
-            <Pressable accessibilityRole="button" className="min-h-8" onPress={props.onRetry}>
-              <Text className="font-t3-medium text-xs text-foreground">Regenerate</Text>
-            </Pressable>
-          ) : null}
-        </View>
+        <Text className="py-1 text-xs text-foreground-muted">The audio file is unavailable.</Text>
       ) : audioUrl === null && pendingSpeechId === speechId ? (
         <View className="flex-row items-center gap-2 py-1">
-          <ActivityIndicator size="small" color={props.iconSubtleColor} />
+          <ActivityIndicator size="small" color={iconSubtleColor} />
           <Text className="text-xs text-foreground-muted">Loading audio…</Text>
         </View>
       ) : (
@@ -312,10 +111,10 @@ export function AssistantSpeechPlayer(props: {
               accessibilityRole="button"
               accessibilityLabel={
                 blocked
-                  ? `Play ${noun} unavailable while recording`
+                  ? "Play voice reply unavailable while recording"
                   : isPlaying
-                    ? `Pause ${noun}`
-                    : `Play ${noun}`
+                    ? "Pause voice reply"
+                    : "Play voice reply"
               }
               accessibilityState={{ disabled: blocked }}
               className={cn(
@@ -328,7 +127,7 @@ export function AssistantSpeechPlayer(props: {
               <SymbolView
                 name={isPlaying ? "pause.fill" : "play"}
                 size={15}
-                tintColor={props.onForegroundColor}
+                tintColor={onForegroundColor}
                 type="monochrome"
               />
             </Pressable>
@@ -343,7 +142,7 @@ export function AssistantSpeechPlayer(props: {
                   style={{ backgroundColor: trackColor }}
                 />
                 <Text className="font-t3-medium text-[11px] tabular-nums text-foreground-muted">
-                  {formatIdleListeningClock(props.speech.durationMs)}
+                  {formatIdleListeningClock(speech.durationMs)}
                 </Text>
               </View>
             )}
@@ -361,19 +160,17 @@ export function AssistantSpeechPlayer(props: {
           className="min-h-8 flex-row items-center gap-1"
           onPress={() => setTranscriptExpanded((current) => !current)}
         >
-          <Text className="font-t3-medium text-xs text-foreground-muted">
-            {isVoiceReply ? "View transcript" : "View listening transcript"}
-          </Text>
+          <Text className="font-t3-medium text-xs text-foreground-muted">View transcript</Text>
           <SymbolView
             name={transcriptExpanded ? "chevron.up" : "chevron.down"}
             size={13}
-            tintColor={props.iconSubtleColor}
+            tintColor={iconSubtleColor}
             type="monochrome"
           />
         </Pressable>
       ) : null}
       {showTranscript && transcriptExpanded ? (
-        <Text className="text-sm leading-5 text-foreground-muted">{props.speech.transcript}</Text>
+        <Text className="text-sm leading-5 text-foreground-muted">{speech.transcript}</Text>
       ) : null}
     </View>
   );

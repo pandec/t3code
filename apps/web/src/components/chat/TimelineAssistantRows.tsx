@@ -15,7 +15,7 @@ import {
   agentWorkingDirectories,
 } from "@t3tools/client-runtime/workspace-basename-lookup";
 import { T, useGT, useMessages } from "gt-react";
-import { type ReactNode, use, useState } from "react";
+import { use, useState } from "react";
 import { type ChatMessage } from "../../types";
 import ChatMarkdown from "../ChatMarkdown";
 import { GitForkIcon, LayoutGridIcon, ReplyIcon } from "lucide-react";
@@ -29,16 +29,7 @@ import { McpAppFrame } from "./McpAppFrame";
 import { readResponseSubagents, useAssistantMessageText } from "../../state/entities";
 import { MessageCopyButton } from "./MessageCopyButton";
 import { MessagePinButton } from "./MessagePinButton";
-import {
-  AssistantMessageSummaryButton,
-  AssistantMessageSummaryPanel,
-  useAssistantMessageSummary,
-} from "./AssistantMessageSummary";
-import {
-  AssistantMessageSpeechButton,
-  AssistantSpeechPlayer,
-  useAssistantMessageSpeech,
-} from "./AssistantMessageSpeech";
+import { AssistantVoiceReply } from "./AssistantMessageSpeech";
 import { AssistantCitationSource } from "./AssistantCitationSource";
 import { resolveAssistantMessageCopyState } from "./MessagesTimeline.logic";
 import { cn } from "~/lib/utils";
@@ -137,7 +128,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
           </div>
         ) : null}
         {row.showAssistantMeta ? (
-          <AssistantMessageMetaWithArtifacts
+          <AssistantMessageMeta
             className="mt-1.5"
             projectedItem={row.projectedItem}
             message={row.message}
@@ -146,6 +137,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
             copyStreaming={row.assistantCopyStreaming}
           />
         ) : null}
+        {row.showAssistantMeta ? <AssistantVoiceReply message={row.message} /> : null}
       </div>
     </>
   );
@@ -264,7 +256,7 @@ export function AssistantMetaTimelineRow({
 }) {
   return (
     <div className="px-1">
-      <AssistantMessageMetaWithArtifacts
+      <AssistantMessageMeta
         className="mt-0.5"
         projectedItem={row.projectedItem}
         message={row.message}
@@ -273,6 +265,7 @@ export function AssistantMetaTimelineRow({
         copyStreaming={row.assistantCopyStreaming}
         alwaysVisible
       />
+      <AssistantVoiceReply message={row.message} />
     </div>
   );
 }
@@ -285,7 +278,6 @@ function AssistantMessageMeta({
   showCopyButton,
   copyStreaming,
   alwaysVisible = false,
-  children,
 }: {
   className?: string;
   projectedItem?: Extract<TimelineRow, { kind: "message" }>["projectedItem"];
@@ -295,7 +287,6 @@ function AssistantMessageMeta({
   showCopyButton: boolean;
   copyStreaming: boolean;
   alwaysVisible?: boolean;
-  children?: ReactNode;
 }) {
   const ctx = use(TimelineRowCtx);
   const m = useMessages();
@@ -332,7 +323,6 @@ function AssistantMessageMeta({
           windowsDrivePaths={ctx.windowsDrivePaths}
         />
       )}
-      {children}
       {pinnable ? <MessagePinButton messageId={message.id} /> : null}
       {!message.streaming && (
         <SharedTooltipTrigger
@@ -343,65 +333,6 @@ function AssistantMessageMeta({
         </SharedTooltipTrigger>
       )}
     </div>
-  );
-}
-
-/** `AssistantMessageMeta` with the message's summary and listening controls and panels. */
-function AssistantMessageMetaWithArtifacts(props: Parameters<typeof AssistantMessageMeta>[0]) {
-  const ctx = use(TimelineRowCtx);
-  const { message } = props;
-  const summary = useAssistantMessageSummary({
-    environmentId: ctx.activeThreadEnvironmentId,
-    threadId: ctx.threadRef?.threadId ?? null,
-    messageId: message.id,
-    text: message.text,
-    streaming: message.streaming,
-    available: ctx.messageSummariesAvailable,
-    persistentJobs: ctx.textToSpeechPersistentJobs,
-  });
-  const speech = useAssistantMessageSpeech({
-    environmentId: ctx.activeThreadEnvironmentId,
-    threadId: ctx.threadRef?.threadId ?? null,
-    messageId: message.id,
-    text: message.text,
-    streaming: message.streaming,
-    available: ctx.textToSpeechAvailable,
-    persistentJobs: ctx.textToSpeechPersistentJobs,
-  });
-
-  return (
-    <>
-      <AssistantMessageMeta
-        {...props}
-        alwaysVisible={
-          props.alwaysVisible || summary.expanded || speech.expanded || speech.preparing
-        }
-      >
-        <AssistantMessageSummaryButton state={summary} />
-        <AssistantMessageSpeechButton state={speech} />
-      </AssistantMessageMeta>
-      {summary.expanded && summary.summary !== null ? (
-        <AssistantMessageSummaryPanel>
-          <ChatMarkdown
-            text={summary.summary.summary}
-            cwd={ctx.markdownCwd}
-            threadRef={ctx.threadRef ?? undefined}
-            skills={ctx.skills}
-          />
-        </AssistantMessageSummaryPanel>
-      ) : null}
-      {speech.expanded && speech.speech !== null ? (
-        <AssistantSpeechPlayer
-          environmentId={ctx.activeThreadEnvironmentId}
-          threadId={ctx.threadRef?.threadId ?? null}
-          getThreadTitle={ctx.getThreadTitle}
-          messageId={message.id}
-          speech={speech.speech}
-          messageText={message.text}
-          onRetry={speech.speech.origin === "agent" ? null : speech.regenerate}
-        />
-      ) : null}
-    </>
   );
 }
 

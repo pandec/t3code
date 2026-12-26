@@ -23,7 +23,6 @@ import {
 const makeHarness = Effect.fn("makeHarness")(function* (input: {
   readonly settings: ServerSettings;
   readonly legacyKey?: string;
-  readonly localInstalled?: boolean;
 }) {
   const settings = yield* Ref.make(input.settings);
   const secrets = yield* Ref.make(
@@ -82,18 +81,7 @@ const makeHarness = Effect.fn("makeHarness")(function* (input: {
         ),
     }),
     Layer.mock(LocalSpeechSynthesis.LocalSpeechSynthesis)({
-      installChanges: Stream.empty,
-      catalog: Effect.succeed({
-        ...EMPTY_SPEECH_SYNTHESIS_CATALOG,
-        models: [
-          {
-            id: "local-voice",
-            name: "Local voice",
-            voices: [],
-            install: { state: input.localInstalled ? "installed" : "downloadable", size: 1 },
-          },
-        ],
-      }),
+      catalog: Effect.succeed(EMPTY_SPEECH_SYNTHESIS_CATALOG),
     }),
   );
   const service = yield* make.pipe(Effect.provide(layer));
@@ -169,18 +157,6 @@ it.effect("drops the fork's key when Settings → Voice already holds the same o
 
     assert.deepEqual(yield* Ref.get(harness.keys), []);
     assert.equal((yield* Ref.get(harness.secrets)).size, 0);
-  }),
-);
-
-it.effect("offers listening with an installed local model and no hosted keys", () =>
-  Effect.gen(function* () {
-    const without = yield* makeHarness({ settings: DEFAULT_SERVER_SETTINGS });
-    assert.isFalse(yield* without.service.available(DEFAULT_SERVER_SETTINGS));
-    const installed = yield* makeHarness({
-      settings: DEFAULT_SERVER_SETTINGS,
-      localInstalled: true,
-    });
-    assert.isTrue(yield* installed.service.available(DEFAULT_SERVER_SETTINGS));
   }),
 );
 

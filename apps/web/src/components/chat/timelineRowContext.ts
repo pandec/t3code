@@ -73,14 +73,6 @@ export interface TimelineRowSharedState {
   skills: ReadonlyArray<ProviderMentionSkill>;
   runs: ReadonlyArray<HandoffTimelineRun>;
   activeThreadEnvironmentId: EnvironmentId;
-  /** The environment serves on-demand message summaries. */
-  messageSummariesAvailable: boolean;
-  /** The environment can synthesize listening versions now. */
-  textToSpeechAvailable: boolean;
-  /** The environment streams its server-owned listening state. */
-  textToSpeechPersistentJobs: boolean;
-  /** Read at play time for the OS media controls, so title edits never re-render rows. */
-  getThreadTitle: () => string;
   onRevertToTurnCount: (targetTurnCount: number, messageId: MessageId) => void;
   onUseArtifactTemplate: (template: CodexArtifactTemplate) => void;
   onSendAppMessage: ((text: string) => Promise<void>) | undefined;

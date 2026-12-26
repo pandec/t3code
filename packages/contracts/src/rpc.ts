@@ -1321,7 +1321,7 @@ const WsOpenRouterCreditsConfigureRpc = Rpc.make(WS_METHODS.openRouterCreditsCon
   error: EnvironmentAuthorizationError,
 });
 
-/** A thread's listening recordings and pending requests: current state first, then every change. */
+/** Fork: a thread's agent voice replies: current state first, then every change. */
 const WsVoiceSubscribeMessageSpeechRpc = Rpc.make(WS_METHODS.voiceSubscribeMessageSpeech, {
   payload: MessageSpeechThreadInput,
   success: MessageSpeechThreadUpdate,

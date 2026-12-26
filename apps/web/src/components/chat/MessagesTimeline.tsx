@@ -380,10 +380,6 @@ interface MessagesTimelineProps {
   onFileOpen?: (attachment: ChatFileAttachment) => void;
   onFileDownload?: (attachment: ChatFileAttachment) => void;
   activeThreadEnvironmentId: EnvironmentId;
-  messageSummariesAvailable?: boolean;
-  textToSpeechAvailable?: boolean;
-  textToSpeechPersistentJobs?: boolean;
-  threadTitle?: string;
   markdownCwd: string | undefined;
   resolvedTheme: "light" | "dark";
   timestampFormat: TimestampFormat;
@@ -509,10 +505,6 @@ const ConversationTimeline = memo(function ConversationTimeline({
   onFileOpen = NOOP_OPEN_ATTACHMENT,
   onFileDownload = NOOP_OPEN_ATTACHMENT,
   activeThreadEnvironmentId,
-  messageSummariesAvailable = false,
-  textToSpeechAvailable = false,
-  textToSpeechPersistentJobs = false,
-  threadTitle = "",
   markdownCwd,
   resolvedTheme,
   timestampFormat,
@@ -613,7 +605,6 @@ const ConversationTimeline = memo(function ConversationTimeline({
   }
   const citationThreadRef = parseScopedThreadKey(routeThreadKey);
   // Read at play time for the OS media controls, so title edits never re-render rows.
-  const getThreadTitle = useStableCallback(() => threadTitle);
   const openPullRequest = useOpenPrLink(citationThreadRef ?? undefined);
   const [userMinimapStripMap] = useState(() => new Map<string, HTMLSpanElement>());
   const [assistantMinimapStripMap] = useState(() => new Map<string, HTMLSpanElement>());
@@ -1553,10 +1544,6 @@ const ConversationTimeline = memo(function ConversationTimeline({
     skills,
     runs,
     activeThreadEnvironmentId,
-    messageSummariesAvailable,
-    textToSpeechAvailable,
-    textToSpeechPersistentJobs,
-    getThreadTitle,
     onRevertToTurnCount,
     onRunShellCommand,
     findActive,
