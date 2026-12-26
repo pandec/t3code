@@ -624,6 +624,7 @@ it.effect("keeps the newer MCP catalog across sessions and excludes echoed crede
       assert.deepInclude(prepared.servers.files, {
         type: "http",
         url: `http://127.0.0.1:43123/mcp/up/${id}`,
+        alwaysLoad: false,
       });
       const [route] = routes.values();
       assert.isDefined(route);
