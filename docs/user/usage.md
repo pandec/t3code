@@ -14,7 +14,6 @@ Usage aggregates history across Codex, Claude Code, Grok Build, OpenCode, Antigr
 - **Retention**: Servers keep scanned usage history for **92 days** by default (preserving Claude history after Claude's 30-day cleanup). Change `usageHistoryRetentionDays` in `<t3-home>/userdata/settings.json` (e.g. `365` or `"unlimited"`; views show up to 90 days).
 - **Legacy Grok Build ACP**: Usage history stays visible for instances previously granted usage access.
 - **Custom data directories**: Honors `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, `GROK_HOME`, `COPILOT_HOME`, `PI_CODING_AGENT_DIR` / `PI_CODING_AGENT_SESSION_DIR`, `OPENCODE_DATA_DIR`, `ANTIGRAVITY_DATA_DIR`, and `XDG_DATA_HOME` (Muse), on the server or in an account's environment variables. Use absolute or `~/` paths. Set `T3CODE_HOST_ID` to pin a container's host identity.
-- **Attribution**: **By subscription** credits activity to the subscription it consumes, including gateway routing across providers (Claude Code routed to an OpenAI model counts toward Codex, and Codex routed to an Anthropic model toward Claude Code). **By app** credits the app that produced each session.
 - **Exclusions**: Codex and Claude Code 2.0.63+ text-generation runs (titles, commits, PR text, review guides) are not included. When Claude Code doesn't save a gateway request's final usage (for example through CLIProxyAPI), Usage counts its prompt estimate as cache reads, with no output tokens.
 
 ## Read usage from the CLI
@@ -44,8 +43,6 @@ t3 usage cost --since 2026-09-01 --until 2026-09-26
   }
 }
 ```
-
-`provider` is the app that recorded the usage, even when **By subscription** credits it to another subscription: Claude Code routed through a gateway to `gpt-5.6-sol` matches `{ "provider": "claude", "model": "gpt-5.6-sol" }`, not `"codex"`. Omit `provider` to match the model from every app.
 
 ## Subscription limits
 

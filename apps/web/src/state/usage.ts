@@ -14,13 +14,7 @@ import {
   resolveUsageAccess,
   unansweredUsageAccessRequests,
 } from "@t3tools/client-runtime/state/usage-access";
-import {
-  attributeGatewayBucket,
-  mergeUsage,
-  type EnvironmentUsage,
-  type MergedUsage,
-  type UsageAttribution,
-} from "@t3tools/shared/usageMerge";
+import { mergeUsage, type EnvironmentUsage, type MergedUsage } from "@t3tools/shared/usageMerge";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { msg, mSource, useLocale, useMessages } from "gt-react";
@@ -133,7 +127,7 @@ export interface UsageView {
   readonly isPending: boolean;
   /**
    * The usage to draw: this window's once a selected environment answers,
-   * until then the last window answered for the same selection and grouping.
+   * until then the last window answered for the same selection.
    * Null while nothing has answered and something still could.
    */
   readonly shown: {
@@ -160,12 +154,10 @@ export interface UsageView {
 /**
  * `keepBucket` narrows the merge (e.g. to one model) with source ownership still applied,
  * so the result matches that slice of the full merge; session counts are not narrowed.
- * `attribution` must match the full merge's so a slice credits gateway buckets alike.
  */
 function mergeAnsweredUsage(
   environments: readonly EnvironmentUsageStatus[],
   keepBucket?: (bucket: UsageBucket) => boolean,
-  attribution: UsageAttribution = "pool",
 ): MergedUsage {
   const answered: EnvironmentUsage[] = environments.flatMap((environment) => {
     const state = environmentUsageState(environment);
@@ -182,29 +174,17 @@ function mergeAnsweredUsage(
       },
     ];
   });
-  return mergeUsage(answered, USAGE_CONTRACT_VERSION, { attribution });
+  return mergeUsage(answered, USAGE_CONTRACT_VERSION);
 }
 
-/**
- * Pool attribution can credit a model's buckets to a provider other than the scanning
- * harness, so narrow by model name first: if every merged row for it lands on the row's
- * provider, that is the row. Otherwise the scanned provider decides.
- */
+/** One model's slice of the merged usage. */
 export function mergeModelUsage(
   environments: readonly EnvironmentUsageStatus[],
   model: { readonly provider: UsageBucket["provider"]; readonly model: string },
-  attribution: UsageAttribution = "pool",
 ): MergedUsage {
-  const byName = mergeAnsweredUsage(
-    environments,
-    (bucket) => bucket.model === model.model,
-    attribution,
-  );
-  if (byName.models.every((row) => row.provider === model.provider)) return byName;
   return mergeAnsweredUsage(
     environments,
     (bucket) => bucket.provider === model.provider && bucket.model === model.model,
-    attribution,
   );
 }
 
@@ -221,32 +201,17 @@ function sameSet<T>(a: ReadonlySet<T> | null, b: ReadonlySet<T> | null): boolean
 
 /**
  * Filters the summary the merge reads so totals, shares, and session counts cover only visible
- * providers. Under `"pool"` a bucket drops only when its credited pool is hidden and every source
- * stays (hidden apps' sessions zeroed), since sources decide ownership; removing a bucket never
- * changes another's, so this matches filtering after ownership and attribution.
+ * providers.
  */
 function withoutProviders(
   environments: readonly EnvironmentUsageStatus[],
   hiddenProviders: ReadonlySet<UsageProviderKind>,
-  attribution: UsageAttribution,
 ): readonly EnvironmentUsageStatus[] {
   if (hiddenProviders.size === 0) return environments;
   const visible = (summary: UsageSummary): UsageSummary => ({
     ...summary,
-    buckets: summary.buckets.filter(
-      (bucket) =>
-        !hiddenProviders.has(
-          attribution === "pool" ? attributeGatewayBucket(bucket).provider : bucket.provider,
-        ),
-    ),
-    sources:
-      attribution === "pool"
-        ? summary.sources.map((source) =>
-            hiddenProviders.has(source.fingerprint.provider)
-              ? { ...source, distinctSessions: 0 }
-              : source,
-          )
-        : summary.sources.filter((source) => !hiddenProviders.has(source.fingerprint.provider)),
+    buckets: summary.buckets.filter((bucket) => !hiddenProviders.has(bucket.provider)),
+    sources: summary.sources.filter((source) => !hiddenProviders.has(source.fingerprint.provider)),
   });
   return environments.map((environment) => {
     const state = environmentUsageState(environment);
@@ -269,15 +234,13 @@ function withoutProviders(
 }
 
 export interface UsageOptions {
-  /** Gateway grouping; must match any further merge of the same view. */
-  readonly attribution?: UsageAttribution;
   readonly hiddenProviders?: ReadonlySet<UsageProviderKind>;
 }
 
 export function useUsage(
   input: UsageSummaryInput,
   selectedEnvironmentIds: ReadonlySet<EnvironmentId> | null = null,
-  { attribution = "pool", hiddenProviders = NO_HIDDEN_PROVIDERS }: UsageOptions = {},
+  { hiddenProviders = NO_HIDDEN_PROVIDERS }: UsageOptions = {},
 ): UsageView {
   const windowKey = JSON.stringify({
     sinceDay: input.sinceDay,
@@ -301,21 +264,16 @@ export function useUsage(
         : environments.filter((environment) =>
             selectedEnvironmentIds.has(environment.environmentId),
           );
-    const visibleEnvironments = withoutProviders(
-      selectedEnvironments,
-      hiddenProviders,
-      attribution,
-    );
+    const visibleEnvironments = withoutProviders(selectedEnvironments, hiddenProviders);
     return {
       marked,
       locale,
       environments,
       selectedEnvironmentIds,
       hiddenProviders,
-      attribution,
       selectedEnvironments,
       visibleEnvironments,
-      merged: mergeAnsweredUsage(visibleEnvironments, undefined, attribution),
+      merged: mergeAnsweredUsage(visibleEnvironments),
     };
   };
   // Identity-based render sync needs a derivation retained by inputs across renders.
@@ -325,8 +283,7 @@ export function useUsage(
     derived.marked !== marked ||
     derived.locale !== locale ||
     !sameSet(derived.selectedEnvironmentIds, selectedEnvironmentIds) ||
-    !sameSet(derived.hiddenProviders, hiddenProviders) ||
-    derived.attribution !== attribution
+    !sameSet(derived.hiddenProviders, hiddenProviders)
   ) {
     current = derive();
     setDerived(current);
@@ -357,7 +314,6 @@ export function useUsage(
     | (NonNullable<UsageView["shown"]> & {
         readonly selection: typeof selectedEnvironmentIds;
         readonly hidden: typeof hiddenProviders;
-        readonly attribution: UsageAttribution;
       })
     | null
   >(null);
@@ -366,8 +322,7 @@ export function useUsage(
     (lastAnswered?.merged !== merged ||
       lastAnswered.window !== input ||
       !sameSet(lastAnswered.selection, selectedEnvironmentIds) ||
-      !sameSet(lastAnswered.hidden, hiddenProviders) ||
-      lastAnswered.attribution !== attribution)
+      !sameSet(lastAnswered.hidden, hiddenProviders))
   ) {
     setLastAnswered({
       window: input,
@@ -375,16 +330,13 @@ export function useUsage(
       environments: visibleEnvironments,
       selection: selectedEnvironmentIds,
       hidden: hiddenProviders,
-      attribution,
     });
   }
-  // Kept usage only stands in for the same environments, provider filter and
-  // grouping.
+  // Kept usage only stands in for the same environments and provider filter.
   const kept =
     lastAnswered !== null &&
     sameSet(lastAnswered.selection, selectedEnvironmentIds) &&
-    sameSet(lastAnswered.hidden, hiddenProviders) &&
-    lastAnswered.attribution === attribution
+    sameSet(lastAnswered.hidden, hiddenProviders)
       ? lastAnswered
       : null;
   const fresh = { window: input, merged, environments: visibleEnvironments };

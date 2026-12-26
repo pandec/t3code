@@ -10,7 +10,6 @@ import {
   type UsageProviderKind,
   type UsageSummaryInput,
 } from "@t3tools/contracts/usage";
-import * as Schema from "effect/Schema";
 import { CircleAlertIcon, ChevronDownIcon, InfoIcon, SlidersHorizontalIcon } from "lucide-react";
 import { T, useGT, useLocale, useMessages, Var, plural, part } from "gt-react";
 import { Fragment, useEffect, useEffectEvent, useRef, useState } from "react";
@@ -30,11 +29,9 @@ import {
   type DailyTotals,
   type HourlyTotals,
   type PartialUsageSource,
-  type UsageAttribution,
   type MergedUsage,
 } from "@t3tools/shared/usageMerge";
 
-import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { cn } from "../../lib/utils";
 import {
   handleHighlightedPinKeyDown,
@@ -133,14 +130,6 @@ function isUsageWindowDays(value: number): value is UsagePagePreferences["window
   return WINDOW_OPTIONS.some((option) => option.days === value);
 }
 
-/** Provider rows can follow either the billed subscription or the recording app. */
-const ATTRIBUTION_STORAGE_KEY = "t3code:usage:attribution";
-const ATTRIBUTION_SCHEMA = Schema.Literals(["pool", "source"]);
-const ATTRIBUTION_OPTIONS = [
-  { value: "pool", label: "By subscription" },
-  { value: "source", label: "By app" },
-] as const;
-
 const providerLabel = (provider: UsageProviderKind) => PROVIDER_PRESENTATION[provider].label;
 
 function usageLoading(
@@ -228,11 +217,6 @@ export function UsagePage() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [limitsNow, setLimitsNow] = useState(() => Date.now());
   const refreshingRef = useRef(false);
-  const [attribution, setAttribution] = useLocalStorage<UsageAttribution, UsageAttribution>(
-    ATTRIBUTION_STORAGE_KEY,
-    "pool",
-    ATTRIBUTION_SCHEMA,
-  );
   const modalActionsRef = useRef<DialogPrimitive.Root.Actions | null>(null);
   const [priceDialog, setPriceDialog] = useState<{ readonly model?: string } | null>(null);
   const [selectedEnvironmentIds, setSelectedEnvironmentIds] =
@@ -248,7 +232,7 @@ export function UsagePage() {
     shown,
     isPartial,
     refresh,
-  } = useUsage(window, selectedEnvironmentIds, { attribution, hiddenProviders });
+  } = useUsage(window, selectedEnvironmentIds, { hiddenProviders });
   const merged = shown?.merged ?? answeredUsage;
   const shownWindow = shown?.window ?? window;
   const shownHourly = shownWindow.resolution === "hour";
@@ -471,23 +455,6 @@ export function UsagePage() {
           </ToggleGroup>
         )}
         <ToggleGroup
-          aria-label="Usage attribution"
-          variant="segmented"
-          value={[attribution]}
-          disabled={showingLimits}
-          className={showingLimits ? "invisible" : undefined}
-          onValueChange={(next) => {
-            const value = next[0];
-            if (value === "pool" || value === "source") setAttribution(value);
-          }}
-        >
-          {ATTRIBUTION_OPTIONS.map((option) => (
-            <Toggle key={option.value} value={option.value}>
-              {option.label}
-            </Toggle>
-          ))}
-        </ToggleGroup>
-        <ToggleGroup
           aria-label={gt`Usage metric`}
           variant="segmented"
           value={[metric]}
@@ -537,31 +504,6 @@ export function UsagePage() {
             </SelectPopup>
           </Select>
         )}
-        <Select
-          value={attribution}
-          disabled={showingLimits}
-          onValueChange={(value) => {
-            if (value === "pool" || value === "source") setAttribution(value);
-          }}
-        >
-          <SelectTrigger
-            aria-label="Usage attribution"
-            size="compact"
-            variant="ghost"
-            className={cn("w-auto min-w-0", showingLimits && "invisible")}
-          >
-            <SelectValue>
-              {ATTRIBUTION_OPTIONS.find((option) => option.value === attribution)?.label}
-            </SelectValue>
-          </SelectTrigger>
-          <SelectPopup align="end" alignItemWithTrigger={false}>
-            {ATTRIBUTION_OPTIONS.map((option) => (
-              <SelectItem key={option.value} value={option.value}>
-                {option.label}
-              </SelectItem>
-            ))}
-          </SelectPopup>
-        </Select>
         <Select
           value={metric}
           onValueChange={(value) => {
@@ -647,7 +589,6 @@ export function UsagePage() {
                 hours={hours}
                 showingKept={showingKept}
                 metric={metric === "tokens" ? "tokens" : "cost"}
-                attribution={attribution}
                 selectedEnvironments={selectedEnvironments}
                 hiddenProviders={hiddenProviders}
                 refreshingUsage={refreshingUsage}
@@ -662,7 +603,6 @@ export function UsagePage() {
         <UsageModelDialogHost
           models={merged.models}
           environments={shown?.environments ?? visibleEnvironments}
-          attribution={attribution}
           metric={metric === "tokens" ? "tokens" : "cost"}
           chartWindow={{
             days,
@@ -697,7 +637,6 @@ function UsageOverview({
   hours,
   showingKept,
   metric,
-  attribution,
   selectedEnvironments,
   hiddenProviders,
   refreshingUsage,
@@ -711,7 +650,6 @@ function UsageOverview({
   readonly hours: readonly string[];
   readonly showingKept: boolean;
   readonly metric: "tokens" | "cost";
-  readonly attribution: UsageAttribution;
   readonly selectedEnvironments: readonly EnvironmentUsageStatus[];
   readonly hiddenProviders: ReadonlySet<UsageProviderKind>;
   readonly refreshingUsage: boolean;
@@ -831,16 +769,11 @@ function UsageOverview({
             const totals = merged.providers.find((entry) => entry.provider === provider);
             const share = metric === "cost" ? (totals?.costShare ?? 0) : (totals?.tokenShare ?? 0);
             const providerSessions = totals?.sessions ?? 0;
-            // Under pool attribution a provider row is a subscription, which
-            // has no session count of its own.
             const formatted = formatCount(providerSessions, locale);
-            const sessionLabel =
-              attribution === "source"
-                ? gt`${plural(
-                    { count: providerSessions },
-                    { one: part`${{ formatted }} session`, other: part`${{ formatted }} sessions` },
-                  )}`
-                : null;
+            const sessionLabel = gt`${plural(
+              { count: providerSessions },
+              { one: part`${{ formatted }} session`, other: part`${{ formatted }} sessions` },
+            )}`;
             const providerLoading = loadingProviders.has(provider);
             const awaitingData = providerLoading && !providersWithData.has(provider);
             return (
@@ -857,17 +790,15 @@ function UsageOverview({
                     <ProviderMark provider={provider} className="size-4" />
                     <span className="flex min-w-0 items-baseline gap-1.5">
                       <span className="truncate">{PROVIDER_PRESENTATION[provider].label}</span>
-                      {sessionLabel !== null ? (
-                        <span
-                          className={cn(
-                            "shrink-0 whitespace-nowrap text-2xs text-muted-foreground tabular-nums",
-                            figureClass(providerLoading),
-                            awaitingData && "invisible",
-                          )}
-                        >
-                          {sessionLabel}
-                        </span>
-                      ) : null}
+                      <span
+                        className={cn(
+                          "shrink-0 whitespace-nowrap text-2xs text-muted-foreground tabular-nums",
+                          figureClass(providerLoading),
+                          awaitingData && "invisible",
+                        )}
+                      >
+                        {sessionLabel}
+                      </span>
                     </span>
                   </dt>
                   <dd

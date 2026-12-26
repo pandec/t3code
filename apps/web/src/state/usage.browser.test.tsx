@@ -1,6 +1,5 @@
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { UsageDay, USAGE_CONTRACT_VERSION, type UsageProviderKind } from "@t3tools/contracts/usage";
-import type { UsageAttribution } from "@t3tools/shared/usageMerge";
 import { useLayoutEffect } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -86,18 +85,16 @@ function environment(
 interface ProbeProps {
   selected: ReadonlySet<EnvironmentId> | null;
   hidden?: ReadonlySet<UsageProviderKind>;
-  attribution?: UsageAttribution;
   window?: typeof input;
 }
 
 function Probe({
   selected,
   hidden = new Set<UsageProviderKind>(),
-  attribution = "pool",
   window = input,
   onUsage,
 }: ProbeProps & { onUsage: (usage: UsageView) => void }) {
-  const usage = useUsage(window, selected, { hiddenProviders: hidden, attribution });
+  const usage = useUsage(window, selected, { hiddenProviders: hidden });
   useLayoutEffect(() => {
     onUsage(usage);
   }, [onUsage, usage]);
@@ -124,14 +121,13 @@ async function setup() {
 }
 
 describe("usage provider filter", () => {
-  it("filters the classified summary and gateway-credited pools", async () => {
+  it("filters the classified summary by the app that recorded it", async () => {
     await using screen = await setup();
     // Fork: the atom sets `state`, which the merge reads before `summary`.
     const reported = (status: EnvironmentUsageStatus): EnvironmentUsageStatus => ({
       ...status,
       state: { kind: "reported", summary: status.summary! },
     });
-    const gateway = environment("c", 5, "c", "claude");
     testState.environments = [
       reported(environment("a", 10)),
       {
@@ -140,27 +136,12 @@ describe("usage provider filter", () => {
         state: { kind: "failed" },
         error: "This environment could not report usage.",
       },
-      reported({
-        ...gateway,
-        summary: {
-          ...gateway.summary!,
-          buckets: gateway.summary!.buckets.map((bucket) => ({ ...bucket, model: "gpt-5" })),
-        },
-      }),
+      reported(environment("gpt-5", 5, "c", "claude")),
     ];
-    // Under pool attribution the Claude transcript's GPT usage spends Codex.
     await screen.show({ selected: null, hidden: new Set(["codex"]) });
-    expect(screen.latest.merged.costUsd).toBe(0);
-    expect(screen.latest.visibleEnvironments.flatMap((env) => env.summary?.buckets ?? [])).toEqual(
-      [],
-    );
+    expect(screen.latest.merged.providers.map((entry) => entry.provider)).toEqual(["claude"]);
 
-    // Hiding the scanning app keeps what it spent from a visible subscription.
     await screen.show({ selected: null, hidden: new Set(["claude"]) });
-    expect(screen.latest.merged.costUsd).toBe(15);
-    expect(screen.latest.merged.providers.map((entry) => entry.provider)).toEqual(["codex"]);
-
-    await screen.show({ selected: null, hidden: new Set(["claude"]), attribution: "source" });
     expect(screen.latest.merged.costUsd).toBe(10);
     expect(screen.latest.isPartial).toBe(false);
     expect(screen.latest.visibleEnvironments.find((env) => env.label === "failed")).toMatchObject({
