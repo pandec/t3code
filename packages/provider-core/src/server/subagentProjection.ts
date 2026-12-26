@@ -312,9 +312,23 @@ export function delegatedTaskReportRuns(
   return end === -1 ? earlier : earlier.slice(0, end);
 }
 
+/** Joins a report to the reply of the later run that a command's exit started. */
+export const LATER_UPDATE_SEPARATOR = "\n\nLater update:\n\n";
+
+/** Such a run can hold the report, or only acknowledge the exit of a server the report left running. */
+const startedByCommandExit = (
+  projection: Pick<OrchestrationV2ThreadProjection, "messages">,
+  run: OrchestrationV2Run,
+) =>
+  projection.messages.some(
+    (message) =>
+      message.id === run.userMessageId && message.notification?.source.kind === "command",
+  );
+
 /**
- * `runs` scopes where a run that completed without saying anything finds its report, see
- * `delegatedTaskReportRuns`. The projection must hold the assistant records of every run given.
+ * `runs` scopes where a run that completed without saying anything, or that a command's exit
+ * started, finds its report, see `delegatedTaskReportRuns`. The projection must hold the user and
+ * assistant records of every run given.
  */
 export function subagentResultForRun(
   projection: Pick<OrchestrationV2ThreadProjection, "messages" | "turnItems" | "providerTurns"> & {
@@ -323,21 +337,26 @@ export function subagentResultForRun(
   run: OrchestrationV2Run,
 ) {
   const result = resultOfRun(projection, run);
+  const hasText = result.messageId !== null || result.turnItemId !== null;
   if (
     run.status !== "completed" ||
-    result.messageId !== null ||
-    result.turnItemId !== null ||
+    (hasText && !startedByCommandExit(projection, run)) ||
     subagentStopNotice(projection, run) !== undefined
   )
     return result;
+  let latest = hasText ? result : undefined;
+  const texts = hasText ? [result.text] : [];
   for (const earlier of delegatedTaskReportRuns(
     { runs: projection.runs ?? [], messages: projection.messages },
     run,
   )) {
     const report = resultOfRun(projection, earlier);
-    if (report.messageId !== null || report.turnItemId !== null) return report;
+    if (report.messageId === null && report.turnItemId === null) continue;
+    latest ??= report;
+    texts.unshift(report.text);
+    if (!startedByCommandExit(projection, earlier)) break;
   }
-  return result;
+  return latest === undefined ? result : { ...latest, text: texts.join(LATER_UPDATE_SEPARATOR) };
 }
 
 function resultOfRun(

@@ -594,6 +594,58 @@ const layerIsolatedMcpEnvironment = (options: {
 };
 
 it.layer(layerMcpSupportBase)("OrchestratorMcpService", (it) => {
+  it("does not count a page with only the last reply as a read of a combined report", () => {
+    const parentThreadId = ThreadId.make("thread:mcp-combined-parent");
+    const childThreadId = ThreadId.make("thread:mcp-combined-child");
+    const runId = RunId.make("run:mcp-combined-exit");
+    const messageId = MessageId.make("message:mcp-combined-reply");
+    const text = "Exit 143 was expected.";
+    const includes = (result: string) =>
+      OrchestratorMcpService.pageIncludesTerminalTaskResult({
+        parentThreadId,
+        items: [
+          {
+            sourceThreadId: childThreadId,
+            itemId: "item:mcp-combined-reply",
+            type: "assistant_message",
+            messageId,
+            text,
+            textTruncated: false,
+          } as never,
+        ],
+        task: makeSubagent({
+          id: NodeId.make("node:mcp-combined-task"),
+          threadId: parentThreadId,
+          childThreadId,
+          model: "gpt-5.6-terra",
+          status: "completed",
+          result,
+        }),
+        target: makeThreadProjection(childThreadId, {
+          runs: [makeRun({ id: runId, threadId: childThreadId, ordinal: 1, status: "completed" })],
+          contextTransfers: [
+            makeContextTransfer({
+              id: ContextTransferId.make("transfer:mcp-combined"),
+              sourceThreadId: childThreadId,
+              targetThreadId: parentThreadId,
+              sourcePoint: { threadId: childThreadId, runId },
+            }),
+          ],
+          messages: [
+            makeMessage({
+              id: messageId,
+              threadId: childThreadId,
+              runId,
+              role: "assistant",
+              text,
+            }),
+          ],
+        }),
+      });
+    assert.isTrue(includes(text));
+    assert.isFalse(includes(`PR opened.\n\nLater update:\n\n${text}`));
+  });
+
   it.effect("retries terminal acknowledgement with a fresh command id", () =>
     Effect.gen(function* () {
       const parentThreadId = ThreadId.make("thread:mcp-ack-parent");

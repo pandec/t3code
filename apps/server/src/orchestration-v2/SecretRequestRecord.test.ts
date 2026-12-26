@@ -419,6 +419,18 @@ it.effect(
         creationSource: "server",
         scheduledTaskId: ScheduledTaskId.make("task:scheduled-secret"),
       });
+      // An answer to another question reaches the agent as a user steer.
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("answer-while-secret"),
+        threadId: seeded.threadId,
+        messageId: MessageId.make("async-answer:other-question"),
+        text: "use the staging site",
+        attachments: [],
+        dispatchMode: { type: "steer_active", targetRunId: seeded.runId },
+        createdBy: "user",
+        creationSource: "web",
+      });
       assert.equal((yield* seeded.readCard(promotedCard))?.secretStatus, "pending");
 
       const queuedRun = (yield* orchestrator.getThreadProjection(seeded.threadId)).runs.find(

@@ -266,6 +266,14 @@ function curatedCauseMessages(cause: unknown): {
             category: categoryMessage(),
           };
         }
+        case "ProviderAdapterEventStreamError":
+          if ((cause as Record<string, unknown>).settingsChanged === true) {
+            return {
+              known: "Stopped because provider settings changed. Retry the turn to continue.",
+              category: categoryMessage(),
+            };
+          }
+          break;
         case "ContextHandoffDeliveryUncertainError":
           return {
             known:

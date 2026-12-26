@@ -250,6 +250,16 @@ it("does not expose defect text nested inside a known error category", () => {
   assert.isBelow(failure.message.length, MAX_PROVIDER_FAILURE_MESSAGE_LENGTH);
 });
 
+it("names a provider settings edit as the reason a run stopped", () => {
+  const failure = makeProviderFailure({
+    cause: { _tag: "ProviderAdapterEventStreamError", settingsChanged: true },
+  });
+  assert.equal(
+    failure.message,
+    "Stopped because provider settings changed. Retry the turn to continue.",
+  );
+});
+
 it("truncates long provider failure messages at whole grapheme clusters", () => {
   const limit = MAX_PROVIDER_FAILURE_MESSAGE_LENGTH - 1;
   for (const cluster of ["\u{1F1E9}\u{1F1EA}", "\u{1F469}\u200D\u{1F4BB}", "e\u0301"]) {

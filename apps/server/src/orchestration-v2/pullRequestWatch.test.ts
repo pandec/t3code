@@ -1034,6 +1034,32 @@ describe("evaluatePullRequestWatch", () => {
     assert.include(text, `: "${quoted}" `);
   });
 
+  it.each([
+    [["skipped", "skipped"], "All 2 required checks were skipped.", "#1: checks skipped"],
+    [
+      ["success", "skipped", "neutral"],
+      "All 3 required checks finished: 1 passed, 1 skipped, 1 neutral.",
+      "#1: checks passed",
+    ],
+    [
+      ["skipped", "neutral"],
+      "All 2 required checks finished: 0 passed, 1 skipped, 1 neutral.",
+      "#1: checks finished",
+    ],
+    [["success"], "All 1 required check passed.", "#1: checks passed"],
+  ] as const)("counts %j checks by status", (statuses, line, summary) => {
+    const checks = statuses.map((status, i) => ({ ...check(`c${i}`, status), required: true }));
+    const { text, notification } = pullRequestWatchMessage({
+      number: 1,
+      url: "https://github.com/o/r/pull/1",
+      baseBranch: "main",
+      headSha: null,
+      report: evaluatePullRequestWatch(watch(), detail({ checks }), noRemarks),
+    });
+    assert.include(text, `- ${line}`);
+    assert.equal(notification.summary, summary);
+  });
+
   it("reports a conflict once, until the branch is clean again", () => {
     const conflicting = detail({ mergeability: "conflicting" });
     const first = evaluatePullRequestWatch(watch(), conflicting, noRemarks);

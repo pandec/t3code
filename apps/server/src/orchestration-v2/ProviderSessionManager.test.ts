@@ -1432,10 +1432,19 @@ it.effect("ProviderSessionManagerV2 releases sessions when their provider instan
       yield* eventSink.write({
         events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
       });
-      yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
+      const runtime = yield* manager.open({
+        threadId,
+        providerSessionId,
+        modelSelection,
+        runtimePolicy,
+      });
+      const subscription = yield* runtime.subscribeEvents!();
       assert.isTrue(yield* manager.isLive(providerSessionId));
 
       yield* Deferred.succeed(retired, undefined);
+
+      const failure = yield* subscription.events.pipe(Stream.runDrain, Effect.flip);
+      assert.include(failure, { raisedByT3: true, settingsChanged: true });
 
       assert.equal(yield* Queue.take(eventStreamsEnded), providerSessionId);
       assert.isFalse(yield* manager.isLive(providerSessionId));

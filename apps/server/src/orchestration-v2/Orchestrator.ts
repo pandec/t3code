@@ -1340,7 +1340,7 @@ function legacyPullRequestLink(
 const DELEGATED_RESULT_INLINE_BYTES = 16_000;
 const QUEUED_TURN_STEER_WINDOW_MS = 5 * 60_000;
 
-function delegatedCompletionWakeDetail(
+export function delegatedCompletionWakeDetail(
   taskIds: ReadonlyArray<string>,
   tasks: ReadonlyArray<OrchestrationV2Subagent>,
 ): string {
@@ -1355,15 +1355,19 @@ function delegatedCompletionWakeDetail(
         task === undefined
           ? `Delegated task ${taskId} reached a terminal state`
           : `Delegated task ${title ? `"${title}" ` : ""}[${task.status}]${thread} (…${taskId.slice(-4)})`;
+      const resumable =
+        task?.status === "failed"
+          ? `\n\nThis run failed. The child thread can still resume. Before you replace it, call task_cancel with taskId ${taskId}.`
+          : "";
       if (task?.result != null) {
-        const detail = `${label}:\n${task.result}`;
+        const detail = `${label}:\n${task.result}${resumable}`;
         const bytes = Buffer.byteLength(detail);
         if (bytes <= remainingBytes) {
           remainingBytes -= bytes;
           return detail;
         }
       }
-      return `${label}. Use task_status with taskId ${taskId} to read the result.`;
+      return `${label}. Use task_status with taskId ${taskId} to read the result.${resumable}`;
     })
     .join("\n\n");
 }
@@ -8730,11 +8734,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           },
         });
       }
-      // User steers unblock a waiting `request_secret` call; background wakes and scheduled runs leave the card open.
+      // User steers unblock a waiting `request_secret` call; background wakes, scheduled runs and
+      // answers to another question leave the card open.
       if (
         steerCarriesSelection &&
         input.createdBy === "user" &&
-        input.scheduledTaskId === undefined
+        input.scheduledTaskId === undefined &&
+        !input.messageId.startsWith("async-answer:")
       ) {
         yield* dismissPendingSecretRequests({
           command: input.command,
@@ -19206,7 +19212,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         childThreadId,
         ["messages", "turnItems", "providerTurns", "attempts"],
         {
-          messageRoles: ["assistant"],
+          messageRoles: ["user", "assistant"],
           messageRunIds: resultRunIds,
           turnItemRunIds: resultRunIds,
           turnItemTypes: [...SUBAGENT_RESULT_TURN_ITEM_TYPES, "run_interrupt_request"],
