@@ -265,6 +265,7 @@ export const prepareClaudeStdio = Effect.fn("ClaudeAdapter.prepareStdio")(
         timeout: toolMs,
         url: `${mcpGatewayUrlPrefix(session.endpoint)}${id}`,
         headers: { Authorization: session.authorizationHeader },
+        alwaysLoad: false,
       };
     }
     for (const [id, route] of owned) routes.set(id, route);

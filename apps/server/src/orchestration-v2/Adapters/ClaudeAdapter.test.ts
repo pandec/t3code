@@ -624,6 +624,7 @@ it.effect("keeps the newer MCP catalog across sessions and excludes echoed crede
       assert.deepInclude(prepared.servers.files, {
         type: "http",
         url: `http://127.0.0.1:43123/mcp/up/${id}`,
+        alwaysLoad: false,
       });
       const [route] = routes.values();
       assert.isDefined(route);
@@ -1146,11 +1147,13 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
           command: "npx",
           args: ["-y", "@supabase/mcp-server-supabase"],
           env: { SUPABASE_ACCESS_TOKEN: "token" },
+          alwaysLoad: false,
         },
         gmail: {
           type: "http",
           url: "https://gmailmcp.googleapis.com/mcp/v1",
           headers: {},
+          alwaysLoad: false,
           oauth: { clientId: "client-id", clientSecret: "client-secret" },
         },
         ...T3_MCP_SERVERS,
@@ -1357,7 +1360,7 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
           showThinkingSummaries: true,
         });
         assert.deepInclude(merged.mcpServers ?? {}, {
-          docs: { type: "stdio", command: "npx", args: ["docs-mcp"], env: {} },
+          docs: { type: "stdio", command: "npx", args: ["docs-mcp"], env: {}, alwaysLoad: false },
         });
         assert.isUndefined(merged.extraArgs?.["settings"]);
 

@@ -80,6 +80,7 @@ This is a personal fork of [pingdotgg/t3code](https://github.com/pingdotgg/t3cod
 - **Custom model display labels.** Give custom models a name in provider settings. Existing `slug=Label` entries still load with the label shown in the picker and the bare slug sent to the provider.
 - **Custom model icons** — each custom model on a provider instance can carry one of the built-in glyphs (Codex, Claude, OpenCode, Cursor, Grok, Antigravity, plus Z.ai for GLM models), picked per model in the instance's Models settings. The icon replaces the driver's glyph in the model picker, composer, and thread lists (the composer and thread lists on mobile), and on web and desktop also on subagents that run that model (timeline subagent groups and rows, their hover cards, and Lineage), so a gateway-served model reads as its real model family at a glance. Overrides belong to the instance, so they never leak between instances of the same driver.
 - **Worktree-following Claude sessions** — when Claude enters, changes, or leaves a worktree mid-session, the thread's branch and checkout follow it, so later turns and resumes start where the session actually is.
+- **MCP tools on demand in Claude** — Claude loads the tools of your MCP servers through tool search when it needs them, even when a server such as Firecrawl or Context7 asks to load them at the start of every session.
 - **Codex home identity** — a Codex instance whose home comes only from its `CODEX_HOME` or `HOME` environment keeps the right session history, usage, and continuation identity.
 
 ### Automation

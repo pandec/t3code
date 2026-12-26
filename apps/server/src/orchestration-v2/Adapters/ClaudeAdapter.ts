@@ -3447,6 +3447,8 @@ function claudeUserMcpServers(
             command: server.transport.command,
             args: [...server.transport.args],
             env: mcpServerVariableRecord(server.transport.env),
+            // Some servers mark tools `anthropic/alwaysLoad`; false defers them to tool search.
+            alwaysLoad: false,
           }
         : claudeHttpMcpServer(server.transport),
     ]),
@@ -3468,6 +3470,7 @@ function claudeHttpMcpServer(transport: Extract<ResolvedMcpServer["transport"], 
     type: "http" as const,
     url: transport.url,
     headers: mcpServerVariableRecord(transport.headers),
+    alwaysLoad: false,
     ...(oauth === undefined
       ? {}
       : {
