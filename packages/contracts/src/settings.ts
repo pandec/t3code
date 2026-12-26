@@ -1479,14 +1479,11 @@ const LegacyTtsProfileSettings = Schema.Struct({
 });
 export type LegacyTtsProfileSettings = typeof LegacyTtsProfileSettings.Type;
 
-/** Server-made recordings: message listening and agent voice replies. */
+/** Fork: agent voice replies. */
 export const VoiceSettings = Schema.Struct({
-  /**
-   * The Read aloud voice of the last listening request here. Agent voice replies have no
-   * device to ask, so they use it.
-   */
+  /** The voice of agent voice replies, copied from a device's Read aloud choice. */
   speech: Schema.NullOr(RecordingVoice).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
-  // Superseded by `speech`; read only to seed it until the first listening request.
+  // Superseded by `speech`; read only to seed it.
   tts: Schema.optionalKey(LegacyTtsProfileSettings),
   agentReplyTts: Schema.optionalKey(Schema.NullOr(LegacyTtsProfileSettings)),
   // Exposes the voice_reply MCP tool to agent sessions so they can answer

@@ -123,12 +123,6 @@ import {
   RelayEnvironmentLinkProof,
   RelayLinkProofRequest,
 } from "./relay.ts";
-import {
-  MessageSpeechSynthesisRequest,
-  MessageSpeechSynthesisResult,
-  MessageSummaryRequest,
-  MessageSummaryResult,
-} from "./voice.ts";
 
 const OptionalBearerHeaders = Schema.Struct({
   authorization: Schema.optionalKey(Schema.String),
@@ -151,14 +145,6 @@ export const EnvironmentRequestInvalidReason = Schema.Literals([
   "invalid_command",
   "project_not_empty",
   "invalid_history_cursor",
-  "audio_too_long",
-  "audio_too_large",
-  "audio_unsupported_format",
-  "audio_empty",
-  "speech_message_unavailable",
-  "speech_source_too_long",
-  "summary_message_unavailable",
-  "summary_source_too_long",
   "thread_transcript_too_large",
   "invalid_audio",
   "speech_unavailable",
@@ -210,13 +196,6 @@ export const EnvironmentInternalErrorReason = Schema.Literals([
   "orchestration_thread_snapshot_failed",
   "orchestration_thread_bounded_snapshot_failed",
   "orchestration_thread_history_failed",
-  "summary_generation_failed",
-  "transcription_unavailable",
-  "transcription_provider_failed",
-  "speech_unavailable",
-  "speech_script_failed",
-  "speech_provider_failed",
-  "speech_provider_quota_exceeded",
   "preview_open_failed",
   "internal_error",
 ]);
@@ -408,11 +387,6 @@ const EnvironmentOrchestrationThreadSnapshotErrors = [
   EnvironmentInternalError,
 ] as const;
 const EnvironmentProjectMutationErrors = [
-  EnvironmentRequestInvalidError,
-  EnvironmentScopeRequiredError,
-  EnvironmentInternalError,
-] as const;
-const EnvironmentVoiceTranscriptionErrors = [
   EnvironmentRequestInvalidError,
   EnvironmentScopeRequiredError,
   EnvironmentInternalError,
@@ -834,25 +808,6 @@ class EnvironmentProjectsHttpApi extends HttpApiGroup.make("projects")
     }).middleware(EnvironmentAuthenticatedAuth),
   ) {}
 
-// Fork: message listening lives in its own group so upstream's "voice" group stays upstream-owned.
-class EnvironmentMessageSpeechHttpApi extends HttpApiGroup.make("messageSpeech").add(
-  HttpApiEndpoint.post("synthesizeMessage", "/api/voice/message-speech", {
-    headers: OptionalBearerHeaders,
-    payload: MessageSpeechSynthesisRequest,
-    success: MessageSpeechSynthesisResult,
-    error: EnvironmentVoiceTranscriptionErrors,
-  }).middleware(EnvironmentAuthenticatedAuth),
-) {}
-
-class EnvironmentMessageArtifactsHttpApi extends HttpApiGroup.make("messageArtifacts").add(
-  HttpApiEndpoint.post("summarizeMessage", "/api/messages/summaries", {
-    headers: OptionalBearerHeaders,
-    payload: MessageSummaryRequest,
-    success: MessageSummaryResult,
-    error: EnvironmentVoiceTranscriptionErrors,
-  }).middleware(EnvironmentAuthenticatedAuth),
-) {}
-
 class EnvironmentPullRequestsHttpApi extends HttpApiGroup.make("pullRequests").add(
   HttpApiEndpoint.post("diff", "/api/pull-requests/diff", {
     headers: OptionalBearerHeaders,
@@ -1261,8 +1216,6 @@ export class EnvironmentHttpApi extends HttpApi.make("environment")
   .add(EnvironmentAuthHttpApi)
   .add(EnvironmentMcpOAuthHttpApi)
   .add(EnvironmentOrchestrationHttpApi)
-  .add(EnvironmentMessageSpeechHttpApi)
-  .add(EnvironmentMessageArtifactsHttpApi)
   .add(EnvironmentPullRequestsHttpApi)
   .add(EnvironmentPreviewHttpApi)
   .add(EnvironmentProjectsHttpApi)

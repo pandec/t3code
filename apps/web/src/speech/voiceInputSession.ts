@@ -148,7 +148,7 @@ export class VoiceInputSession {
   private readonly activityListeners = new Set<() => void>();
   private readonly levelListeners = new Set<() => void>();
   private disposed = false;
-  // Fork: recording pauses message listening so speaker audio stays out of the transcript.
+  // Fork: recording pauses voice replies so speaker audio stays out of the transcript.
   private readonly listeningOwner = Symbol("dictation");
   private onSpeechStatus: ((status: EnvironmentSpeechStatus) => void) | undefined;
 

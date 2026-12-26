@@ -399,8 +399,7 @@ function useThreadActionExecutor(
       }
       // Audio owned by a deleted thread must not keep playing with no
       // control anywhere; deletion clears the player outright. Archive
-      // pauses instead — archived rows also leave every surface carrying
-      // the pause control, but the recording stays loaded and resumable.
+      // pauses it, and the recording stays loaded and resumable.
       if (action === "delete") {
         stopListeningForThread(thread.environmentId, thread.id);
       } else if (action === "archive") {

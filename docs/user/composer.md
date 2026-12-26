@@ -172,25 +172,20 @@ Dictate into the composer with the microphone button or `mod+shift+d` (web and d
 A message that contains dictated text shows a **Transcribed** label, and the agent
 is told it came from speech, so it asks about implausible words instead of guessing.
 
-## Listen to responses
+## Voice replies
 
-Dictation turns your speech into text. Listening works the other way: select the headphones beneath
-a finished assistant response to get a spoken version written for listening. Recordings are
-prepared on the environment, keep playing while you switch threads, and appear on every connected
-device. **Summarize this response** shows a short text summary instead, without needing a speech
-provider.
+Agents can answer with a voice reply when you ask to hear the answer. The recording appears as a
+player with the agent's final message on every connected device, and keeps playing while you switch
+threads.
 
-Listening uses your **Read aloud** setup in **Settings → Voice**: the provider, model, voice, and
-saved key you chose there, on the environment that owns the thread. A hosted provider or a local
-model works; with **System voices** or **Off**, listening uses the voice the environment last
-recorded with. For OpenRouter you can add **Style instructions**, such as "Say calmly", which Google
-and OpenAI models follow in both Read aloud and listening.
+Replies use the speech providers and keys from **Settings → Voice**. To choose their voice, select
+**Use my Read aloud voice** in **Settings → Extras → Agent voice replies**. A hosted provider or a
+local model works; **System voices** cannot record. For OpenRouter you can add **Style
+instructions**, such as "Say calmly", which Google and OpenAI models follow in both Read aloud and
+voice replies.
 
-Agents can also answer with a voice reply when you ask to hear the answer. The recording appears as
-a player with the agent's final message. Replies have no device to ask, so they use the Read aloud
-voice of the last listening request on that environment. Turn **Agent voice replies** off in
-**Settings → Extras**. Changes to agent voice replies apply to agent sessions started afterwards;
-use **Restart agent session** to apply them to the current thread.
+You can turn **Agent voice replies** off in the same place. Changes apply to agent sessions started
+afterwards; use **Restart agent session** to apply them to the current thread.
 
 ## Queued messages
 

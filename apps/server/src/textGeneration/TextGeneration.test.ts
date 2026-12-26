@@ -16,7 +16,6 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as HttpClient from "effect/http/HttpClient";
-import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
@@ -298,18 +297,18 @@ it.effect.each(["openrouter", "opencode"] as const)(
           investigatesCheckout: false,
         }),
       } satisfies ProviderInstance;
-      const content = '{"script":" Spoken. ","summary":" Short. "}';
-      const reply = { choices: [{ message: { content } }] };
-      const client = HttpClient.make((request) =>
-        Effect.succeed(HttpClientResponse.fromWeb(request, Response.json(reply))),
-      );
       const serviceWith = (instances: ReadonlyArray<ProviderInstance>) =>
         TextGeneration.make.pipe(
           Effect.provide(
             Layer.mergeAll(
               layerProviderInstanceRegistry(instances),
               TextGenerators.layer.pipe(
-                Layer.provide(Layer.succeed(HttpClient.HttpClient, client)),
+                Layer.provide(
+                  Layer.succeed(
+                    HttpClient.HttpClient,
+                    HttpClient.make(() => Effect.die("a text generator cannot investigate")),
+                  ),
+                ),
                 Layer.provide(NodeServices.layer),
                 Layer.provide(NodeCrypto.layer),
               ),
@@ -351,16 +350,6 @@ it.effect.each(["openrouter", "opencode"] as const)(
       expect(failure.detail).toMatch(
         /^Review guides need a coding agent that can read the checkout/,
       );
-
-      if (writer === "openrouter") {
-        // Rewriting text does not need a provider instance or checkout access.
-        const rewrite = { cwd: "/tmp", message: "Done.", modelSelection: input.modelSelection };
-        const service = yield* serviceWith([]);
-        const script = yield* service.generateSpeechScript({ ...rewrite, maxScriptChars: 100 });
-        const summary = yield* service.generateMessageSummary({ ...rewrite, maxSummaryChars: 100 });
-        expect(script).toEqual({ script: "Spoken." });
-        expect(summary).toEqual({ summary: "Short." });
-      }
     }),
 );
 

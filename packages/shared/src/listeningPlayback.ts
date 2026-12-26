@@ -44,7 +44,7 @@ export function formatIdleListeningClock(durationMs: number | undefined): string
 }
 
 /**
- * Identity of one recording, rich enough for the thread lists to point back
+ * Identity of one recording, rich enough for archive and delete to point back
  * at the thread that owns the playing audio. Plain strings on purpose: this
  * package sits below the contracts brands, and the branded ids narrow to
  * string without a cast.
@@ -63,13 +63,6 @@ export interface ListeningTrackMetadata {
 
 export interface ListeningActiveTrack extends ListeningTrackRef {
   readonly playing: boolean;
-  /**
-   * Paused at the very start or the very end: the recording has finished, or
-   * the user parked it at an edge. Derived from progress but published only
-   * when it flips, so thread lists can hide their indicator without
-   * subscribing to the player's ticks.
-   */
-  readonly atRest: boolean;
 }
 
 export interface ListeningPlaybackSnapshot {
@@ -101,15 +94,6 @@ function threadOwnsTrack(
   return track;
 }
 
-/** True when the actively PLAYING (not merely loaded) track belongs to the thread. */
-export function isThreadListeningPlaying(
-  snapshot: ListeningPlaybackSnapshot,
-  environmentId: string,
-  threadId: string,
-): boolean {
-  return threadListeningState(snapshot, environmentId, threadId) === "playing";
-}
-
 /**
  * True when the loaded track belongs to the thread, whether playing, paused,
  * or at rest. Archive and delete keep using this: a finished recording is
@@ -121,24 +105,6 @@ export function isThreadListeningLoaded(
   threadId: string,
 ): boolean {
   return threadOwnsTrack(snapshot, environmentId, threadId) !== null;
-}
-
-export type ThreadListeningState = "playing" | "paused" | null;
-
-/**
- * "playing" while the thread's audio runs, "paused" while it holds the recording mid-way (the
- * indicator is a toggle, so it must offer a way back in), else null. A finished or parked
- * recording shows nothing; the message row still offers replay.
- */
-export function threadListeningState(
-  snapshot: ListeningPlaybackSnapshot,
-  environmentId: string,
-  threadId: string,
-): ThreadListeningState {
-  const track = threadOwnsTrack(snapshot, environmentId, threadId);
-  if (track === null) return null;
-  if (track.playing) return "playing";
-  return track.atRest ? null : "paused";
 }
 
 /** How close to the end still counts as "finished" for replay purposes. */
@@ -202,7 +168,6 @@ function sameActiveTrack(a: ListeningActiveTrack | null, b: ListeningActiveTrack
   if (a === null || b === null) return false;
   return (
     a.playing === b.playing &&
-    a.atRest === b.atRest &&
     a.speechId === b.speechId &&
     a.messageId === b.messageId &&
     a.threadId === b.threadId &&
@@ -233,26 +198,10 @@ export function createListeningPlaybackCoordinator(): ListeningPlaybackCoordinat
     for (const listener of listeners) listener();
   };
 
-  // Position 0 counts as the start even before the duration is known, so a
-  // freshly loaded recording starts at rest and the indicator appears only
-  // once it actually plays.
-  const isAtEdge = (position: ListeningPlaybackProgress) =>
-    position.currentTime <= LISTENING_TRACK_END_EPSILON_S ||
-    (position.duration > 0 &&
-      position.currentTime >= position.duration - LISTENING_TRACK_END_EPSILON_S);
-
-  const withRest = (track: ListeningActiveTrack, position: ListeningPlaybackProgress) => {
-    const atRest = !track.playing && isAtEdge(position);
-    return track.atRest === atRest ? track : { ...track, atRest };
-  };
-
   const publishProgress = (next: ListeningPlaybackProgress) => {
     if (next.currentTime === progress.currentTime && next.duration === progress.duration) return;
     progress = next;
     for (const listener of progressListeners) listener();
-    if (snapshot.track !== null) {
-      publish({ ...snapshot, track: withRest(snapshot.track, next) });
-    }
   };
 
   const pauseActive = () => {
@@ -274,7 +223,6 @@ export function createListeningPlaybackCoordinator(): ListeningPlaybackCoordinat
     // Re-activating the loaded recording keeps its playing flag; a new
     // recording starts paused until the platform player reports playback.
     const playing = sameSpeech && previous.playing;
-    const position = sameSpeech ? progress : ZERO_PROGRESS;
     publish({
       ...snapshot,
       track: {
@@ -283,7 +231,6 @@ export function createListeningPlaybackCoordinator(): ListeningPlaybackCoordinat
         messageId: track.messageId,
         speechId: track.speechId,
         playing,
-        atRest: !playing && isAtEdge(position),
       },
     });
     if (!sameSpeech) publishProgress(ZERO_PROGRESS);
@@ -323,7 +270,7 @@ export function createListeningPlaybackCoordinator(): ListeningPlaybackCoordinat
     setTrack,
     setTrackPlaying: (playing) => {
       if (snapshot.track === null || snapshot.track.playing === playing) return;
-      publish({ ...snapshot, track: withRest({ ...snapshot.track, playing }, progress) });
+      publish({ ...snapshot, track: { ...snapshot.track, playing } });
     },
     setProgress: publishProgress,
   };
@@ -345,7 +292,7 @@ export async function startListeningPlayback(input: {
   readonly coordinator: ListeningPlaybackCoordinator;
   readonly id: string;
   readonly pause: () => void;
-  /** Registers the recording with the coordinator so thread lists can point at it. */
+  /** Registers the recording with the coordinator. */
   readonly track?: ListeningTrackRef;
   /** Attaches or swaps the player's source before playback starts. */
   readonly prepareSource?: () => Promise<void>;
@@ -382,8 +329,7 @@ export async function startListeningPlayback(input: {
     // release ownership (or clear the track) now held by a newer attempt.
     if (startupGenerations.get(coordinator) !== generation) return;
     coordinator.release(input.id, input.pause);
-    // A failed start must not leave a dead paused indicator in the lists:
-    // the registered track has no working audio behind it.
+    // A failed start has no working audio behind its track.
     if (input.track !== undefined) coordinator.setTrack(null);
   }
 }

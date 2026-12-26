@@ -4645,12 +4645,6 @@ export default function ChatView(props: ChatViewProps) {
                   activeThreadEnvironmentId={
                     displayedThreadRef?.environmentId ?? activeThread.environmentId
                   }
-                  messageSummariesAvailable={
-                    serverConfig?.environment.capabilities.messageSummaries === true
-                  }
-                  textToSpeechAvailable={serverConfig?.textToSpeech.available === true}
-                  textToSpeechPersistentJobs={serverConfig?.textToSpeech.persistentJobs === true}
-                  threadTitle={activeThread.title}
                   routeThreadKey={displayedTimelineKey}
                   displayThreadKey={displayedTimelineKey}
                   announceTurnStatus={!isProviderSubagent}

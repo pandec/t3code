@@ -304,7 +304,6 @@
     "./composer-editor/attachment-insertion": "./src/composerEditor/attachmentInsertion.ts",
     "./composer-editor/markdown-math": "./src/composerEditor/markdownMath.ts",
     "./customModelIcons": "./src/customModelIcons.ts",
-    "./state/messageArtifacts": "./src/state/messageArtifacts.ts",
     "./state/provider-usage": "./src/state/providerUsage.ts",
     "./state/provider-usage-presentation": "./src/state/providerUsagePresentation.ts",
     "./state/provider-usage-meter": "./src/state/providerUsageMeter.ts",

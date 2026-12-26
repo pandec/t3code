@@ -29,7 +29,6 @@ import {
  */
 let sharedPlayer: AudioPlayer | null = null;
 let loadedUrl: string | null = null;
-let loadedTrackMetadata: ListeningTrackMetadata | null = null;
 let appliedSpeed: number | null = null;
 let lockScreenActive = false;
 type AudioSessionToken = ReturnType<typeof acquireAudioSession>;
@@ -133,7 +132,7 @@ function ensureSharedPlayer(): AudioPlayer {
   const player = createAudioPlayer(null, { updateInterval: 250 });
   player.addListener("playbackStatusUpdate", (status) => {
     // Lock-screen actions emit this same status, so surfaces stay bound to the native state.
-    // Position goes out before the playing flag, which derives the at-rest state; a finish pins
+    // Position goes out before the playing flag, so a pause never shows a stale one; a finish pins
     // the position to the end because the native final position can fall short of it.
     const duration = Number.isFinite(status.duration) ? status.duration : 0;
     listeningPlayback.setProgress(
@@ -233,7 +232,6 @@ export async function playListeningTrack(input: {
           player.replace(input.url);
           loadedSourceFailed = false;
           loadedUrl = input.url;
-          loadedTrackMetadata = input.metadata;
           if (plan.resumeAt > 0) await player.seekTo(plan.resumeAt);
         },
     restartFromBeginning: sameSource && plan.finished,
@@ -246,7 +244,6 @@ export async function playListeningTrack(input: {
       applySharedPlaybackRate(speed);
     },
     play: () => {
-      loadedTrackMetadata = input.metadata;
       // Another owner (or a recording) took the session during startup; stay loaded and paused.
       if (!isAudioSessionOwner(token)) return;
       activateLockScreenControls(player, input.metadata);
@@ -288,23 +285,9 @@ export function requestListeningTrack(input: {
   });
 }
 
-/** Play/pause toggle for the loaded track, usable from any thread-list row. */
-export function toggleLoadedListeningTrack(): void {
-  const track = listeningPlayback.getSnapshot().track;
-  if (track === null) return;
-  if (track.playing) {
-    listeningPlayback.pauseActive();
-    return;
-  }
-  if (loadedUrl === null || loadedTrackMetadata === null) return;
-  void playListeningTrack({ track, metadata: loadedTrackMetadata, url: loadedUrl });
-}
-
 /**
- * Pauses playback owned by the thread without clearing it (used when it is
- * archived): archived rows leave every list surface that carries the pause
- * control, so the audio must not keep playing — but the recording stays
- * loaded and resumable. A pending start for the thread is dropped too.
+ * Pauses playback owned by the thread without clearing it, used when it is archived: its
+ * recording stays loaded and resumable.
  */
 export function pauseListeningForThread(environmentId: string, threadId: string): void {
   pendingStart.cancelForThread(environmentId, threadId);
@@ -328,7 +311,6 @@ export function stopListeningForThread(environmentId: string, threadId: string):
   pauseSharedPlayer();
   if (sharedPlayer !== null) clearLockScreenControls(sharedPlayer);
   loadedUrl = null;
-  loadedTrackMetadata = null;
   listeningPlayback.release(track.speechId, pauseSharedPlayer);
   listeningPlayback.setTrack(null);
 }

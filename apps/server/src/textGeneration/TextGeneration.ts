@@ -33,10 +33,6 @@ export type {
   ReviewGuideGenerationResult,
   ThreadTitleGenerationInput,
   ThreadTitleGenerationResult,
-  SpeechScriptGenerationInput,
-  SpeechScriptGenerationResult,
-  MessageSummaryGenerationInput,
-  MessageSummaryGenerationResult,
   TranscriptionPostProcessingInput,
   TranscriptionPostProcessingResult,
 } from "@t3tools/provider-core/server/textGeneration";
@@ -45,16 +41,11 @@ export class TextGeneration extends Context.Service<TextGeneration, ProviderText
   "t3/textGeneration/TextGeneration",
 ) {}
 
-/** Compatibility alias retained while integration harnesses migrate to the service tag. */
-export type TextGenerationShape = TextGeneration["Service"];
-
 type TextGenerationOp =
   | "generateCommitMessage"
   | "generatePrContent"
   | "generateBranchName"
   | "generateThreadTitle"
-  | "generateSpeechScript"
-  | "generateMessageSummary"
   | "generateReviewGuide"
   | "generateTranscriptionPostProcessing";
 
@@ -260,22 +251,6 @@ export const make = Effect.gen(function* () {
               modelSelection,
             });
           }),
-      );
-    }),
-    generateSpeechScript: Effect.fn("TextGeneration.generateSpeechScript")(function (input) {
-      return generate(
-        "generateSpeechScript",
-        input.modelSelection,
-        null,
-        (service, modelSelection) => service.generateSpeechScript({ ...input, modelSelection }),
-      );
-    }),
-    generateMessageSummary: Effect.fn("TextGeneration.generateMessageSummary")(function (input) {
-      return generate(
-        "generateMessageSummary",
-        input.modelSelection,
-        null,
-        (service, modelSelection) => service.generateMessageSummary({ ...input, modelSelection }),
       );
     }),
   });

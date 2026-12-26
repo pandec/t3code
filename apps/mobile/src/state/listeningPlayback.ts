@@ -1,12 +1,10 @@
 import {
   createListeningPlaybackCoordinator,
   startListeningPlayback as startListeningPlaybackShared,
-  threadListeningState,
   type ListeningPlaybackCoordinator,
   type ListeningTrackRef,
-  type ThreadListeningState,
 } from "@t3tools/shared/listeningPlayback";
-import { useCallback, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 
 export const listeningPlayback = createListeningPlaybackCoordinator();
 const recordingOwners = new Set<symbol>();
@@ -155,21 +153,4 @@ export function useListeningPlaybackProgress() {
     listeningPlayback.getProgress,
     listeningPlayback.getProgress,
   );
-}
-
-/**
- * Indicator state for a thread-list row: "playing", "paused" while the
- * thread's recording sits mid-way, or null (including once it has played to
- * the end). String snapshots bail out of re-renders exactly like the previous
- * boolean selector did.
- */
-export function useThreadListeningState(
-  environmentId: string,
-  threadId: string,
-): ThreadListeningState {
-  const read = useCallback(
-    () => threadListeningState(listeningPlayback.getSnapshot(), environmentId, threadId),
-    [environmentId, threadId],
-  );
-  return useSyncExternalStore(listeningPlayback.subscribe, read, read);
 }

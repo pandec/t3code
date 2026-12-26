@@ -292,8 +292,6 @@ it.effect(
             generatePrContent: () => unsupported("generatePrContent"),
             generateBranchName: () => unsupported("generateBranchName"),
             generateThreadTitle: () => Effect.succeed({ title: `title:${dep.label}` }),
-            generateSpeechScript: ({ message }) => Effect.succeed({ script: message }),
-            generateMessageSummary: ({ message }) => Effect.succeed({ summary: message }),
             generateReviewGuide: () => unsupported("generateReviewGuide"),
             generateTranscriptionPostProcessing: () =>
               unsupported("generateTranscriptionPostProcessing"),
@@ -329,9 +327,6 @@ it.effect(
       assert.strictEqual(loadAttempts, 2);
       assert.deepStrictEqual(r1, { title: "title:tg-service" });
       assert.deepStrictEqual(r2, { title: "title:tg-service" });
-      assert.deepStrictEqual(yield* textGen.generateSpeechScript(input), { script: "hello" });
-      assert.deepStrictEqual(yield* textGen.generateMessageSummary(input), { summary: "hello" });
-      assert.strictEqual(loadAttempts, 2);
       assert.deepStrictEqual(finalized, ["attempt-1"]);
 
       yield* Scope.close(ownerScope, Exit.void);

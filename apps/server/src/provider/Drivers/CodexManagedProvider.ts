@@ -396,21 +396,6 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
       protect("generateThreadTitle", nativeGeneration.generateThreadTitle(value)),
     generateReviewGuide: (value) =>
       protect("generateReviewGuide", nativeGeneration.generateReviewGuide(value)),
-    // Fork voice/summary generation is not wired for managed Codex instances.
-    generateSpeechScript: () =>
-      Effect.fail(
-        new TextGenerationError({
-          operation: "generateSpeechScript",
-          detail: "Managed Codex instances do not provide speech script generation.",
-        }),
-      ),
-    generateMessageSummary: () =>
-      Effect.fail(
-        new TextGenerationError({
-          operation: "generateMessageSummary",
-          detail: "Managed Codex instances do not provide message summary generation.",
-        }),
-      ),
     generateTranscriptionPostProcessing: (value) =>
       protect(
         "generateTranscriptionPostProcessing",

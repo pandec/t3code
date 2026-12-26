@@ -36,7 +36,6 @@ interface FakeCodexInput {
   lifecyclePort?: number;
   requireArg?: string;
   forbidArg?: string;
-  stdinMustContain?: string;
   mcpServers?: ReadonlyArray<{ name: string; enabled: boolean }> | number;
   requiredCwd?: string;
   requireInstructions?: string;
@@ -49,7 +48,6 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
   const check = JSON.stringify({
     requireArg: input.requireArg ?? null,
     forbidArg: input.forbidArg ?? null,
-    stdinMustContain: input.stdinMustContain ?? null,
     mcpServers: input.mcpServers ?? [],
     requiredCwd: input.requiredCwd ?? null,
     requireInstructions: input.requireInstructions ?? null,
@@ -101,12 +99,7 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
         "    outputPath = args[index] ?? null;",
         "  }",
         "}",
-        'process.stdin.setEncoding("utf8");',
-        'let stdinContent = "";',
-        "for await (const chunk of process.stdin) stdinContent += chunk;",
-        "if (check.stdinMustContain !== null && !stdinContent.includes(check.stdinMustContain)) {",
-        '  fail("stdin missing expected content", 3);',
-        "}",
+        "for await (const _ of process.stdin) {}",
         "function fail(message, code) {",
         '  process.stderr.write(message + "\\n");',
         "  process.exit(code);",
@@ -420,33 +413,6 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
             .pipe(Effect.provideService(Scope.Scope, closedScope));
 
           expect(generated.branch).toBe("feat/background-generation");
-        }),
-    ),
-  );
-
-  it.effect("isolates Codex while generating a listening script", () =>
-    withFakeCodexEnv(
-      {
-        output: JSON.stringify({ script: "There are three retries." }),
-        // Naming a user server under --ignore-user-config declares it without a
-        // transport, which Codex rejects; the empty table still clears servers
-        // defined in launch args.
-        mcpServers: [{ name: "augmenter", enabled: true }],
-        requireArg:
-          "--config mcp_servers={} --ephemeral --skip-git-repo-check -s read-only --ignore-user-config --ignore-rules --config project_doc_max_bytes=0",
-        forbidArg: '--config mcp_servers={"augmenter"={enabled=false}}',
-        stdinMustContain: "within 5000 characters",
-      },
-      (textGeneration) =>
-        Effect.gen(function* () {
-          const generated = yield* textGeneration.generateSpeechScript({
-            cwd: process.cwd(),
-            message: "Retries: 3",
-            maxScriptChars: 5_000,
-            modelSelection: DEFAULT_TEST_MODEL_SELECTION,
-          });
-
-          expect(generated.script).toBe("There are three retries.");
         }),
     ),
   );

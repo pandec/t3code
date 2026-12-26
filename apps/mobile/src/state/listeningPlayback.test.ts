@@ -153,7 +153,7 @@ describe("mobile listening playback startup", () => {
     });
 
     expect(order).toEqual(["prepareSource", "prepareAudioMode", "play"]);
-    expect(coordinator.getSnapshot().track).toEqual({ ...track, playing: false, atRest: true });
+    expect(coordinator.getSnapshot().track).toEqual({ ...track, playing: false });
   });
 
   it("stops after source attach when recording starts mid-load", async () => {

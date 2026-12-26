@@ -125,11 +125,7 @@ export const makeAcpRegistryTextGeneration = Effect.fn("AcpRegistryTextGeneratio
   );
   return TextGenerationOperations.fromRunner(
     "AcpRegistryTextGeneration",
-    TextGenerationOperations.withoutInvestigation(
-      "ACP Registry",
-      // Agent-local tools that need no ACP approval bypass the permission callback.
-      TextGenerationOperations.withoutSourceRewrite("ACP Registry", run),
-    ),
+    TextGenerationOperations.withoutInvestigation("ACP Registry", run),
     { timesResponse: true },
   ) satisfies ProviderTextGeneration;
 });

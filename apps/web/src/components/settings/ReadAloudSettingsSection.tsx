@@ -966,7 +966,7 @@ export function ReadAloudSettingsSection() {
           {settings.provider === "openrouter" && (
             <SettingsRow
               title="Style instructions"
-              description="Fork: how the voice should sound, such as “Say calmly and warmly”. Google and OpenAI models follow it; others ignore it. Also used for message listening."
+              description="Fork: how the voice should sound, such as “Say calmly and warmly”. Google and OpenAI models follow it; others ignore it. Also used for agent voice replies."
               control={
                 <div className="w-64 max-w-full">
                   <Input

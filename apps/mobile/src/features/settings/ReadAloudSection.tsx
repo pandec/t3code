@@ -324,7 +324,7 @@ export function ReadAloudSection() {
                   onEndEditing={(event) => change({ instructions: event.nativeEvent.text.trim() })}
                 />
                 <Text textRole="footnote" className="text-foreground-muted">
-                  Google and OpenAI models follow it. Also used for message listening.
+                  Google and OpenAI models follow it. Also used for agent voice replies.
                 </Text>
               </View>
             )}

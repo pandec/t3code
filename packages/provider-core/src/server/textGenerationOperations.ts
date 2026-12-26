@@ -12,9 +12,7 @@ import type { ProviderTextGeneration } from "./textGeneration.ts";
 import {
   buildBranchNamePrompt,
   buildCommitMessagePrompt,
-  buildMessageSummaryPrompt,
   buildPrContentPrompt,
-  buildSpeechScriptPrompt,
   buildReviewGuidePrompt,
   buildThreadTitlePrompt,
 } from "./textGenerationPrompts.ts";
@@ -63,26 +61,6 @@ const investigationUnsupported = (operation: Operation, provider: string) =>
 export type Runner = <S extends Schema.Top>(
   request: Request<S>,
 ) => Effect.Effect<S["Type"], TextGenerationError, S["DecodingServices"]>;
-
-/**
- * Speech scripts and summaries rewrite assistant output that may carry
- * instructions, so providers run them without project config or tools.
- */
-export const isSourceRewriteOperation = (operation: Operation) =>
-  operation === "generateSpeechScript" || operation === "generateMessageSummary";
-
-/** For runners that cannot guarantee a tool-free session. */
-export const withoutSourceRewrite =
-  (provider: string, run: Runner): Runner =>
-  (request) =>
-    isSourceRewriteOperation(request.operation)
-      ? Effect.fail(
-          new TextGenerationError({
-            operation: request.operation,
-            detail: `${provider} cannot run this rewrite without tools.`,
-          }),
-        )
-      : run(request);
 
 export const withoutInvestigation =
   (provider: string, run: Runner): Runner =>
@@ -244,36 +222,6 @@ export function fromRunner(
     };
   });
 
-  const generateSpeechScript: ProviderTextGeneration["generateSpeechScript"] = Effect.fn(
-    `${name}.generateSpeechScript`,
-  )(function* (input) {
-    const generated = yield* run({
-      operation: "generateSpeechScript",
-      cwd: input.cwd,
-      modelSelection: input.modelSelection,
-      ...buildSpeechScriptPrompt({
-        message: input.message,
-        maxScriptChars: input.maxScriptChars,
-      }),
-    });
-    return { script: generated.script.trim() };
-  });
-
-  const generateMessageSummary: ProviderTextGeneration["generateMessageSummary"] = Effect.fn(
-    `${name}.generateMessageSummary`,
-  )(function* (input) {
-    const generated = yield* run({
-      operation: "generateMessageSummary",
-      cwd: input.cwd,
-      modelSelection: input.modelSelection,
-      ...buildMessageSummaryPrompt({
-        message: input.message,
-        maxSummaryChars: input.maxSummaryChars,
-      }),
-    });
-    return { summary: generated.summary.trim() };
-  });
-
   const generateTranscriptionPostProcessing: ProviderTextGeneration["generateTranscriptionPostProcessing"] =
     Effect.fn(`${name}.generateTranscriptionPostProcessing`)(function* (input) {
       return yield* run({
@@ -304,8 +252,6 @@ export function fromRunner(
     generatePrContent,
     generateBranchName,
     generateThreadTitle,
-    generateSpeechScript,
-    generateMessageSummary,
     generateReviewGuide,
     generateTranscriptionPostProcessing,
   } satisfies ProviderTextGeneration;

@@ -1174,12 +1174,6 @@ export function environmentThemeFileHasColors(file: EnvironmentThemeFile): boole
   );
 }
 
-export const ServerTextToSpeechAvailability = Schema.Struct({
-  available: Schema.Boolean,
-  /** Server owns listening-version requests and publishes their completion. */
-  persistentJobs: Schema.optionalKey(Schema.Boolean),
-});
-
 /** tailnet means this machine's Tailscale interface; other private addresses are lan. */
 export const ServerDirectEndpointKind = Schema.Literals(["lan", "tailnet"]);
 export type ServerDirectEndpointKind = typeof ServerDirectEndpointKind.Type;
@@ -1227,9 +1221,6 @@ export const ServerConfig = Schema.Struct({
   directEndpoints: Schema.optionalKey(ForwardCompatibleArray(ServerDirectEndpoint)),
   observability: ServerObservability,
   settings: ServerSettingsFullWire,
-  textToSpeech: ServerTextToSpeechAvailability.pipe(
-    Schema.withDecodingDefault(Effect.succeed({ available: false })),
-  ),
   /** Present when an administrator's policy file manages this environment. */
   managedPolicy: Schema.optionalKey(ManagedPolicySummary),
   shellResumeCompletionMarker: Schema.optionalKey(Schema.Boolean),
@@ -1407,9 +1398,6 @@ const TelemetryStatusPush = {
 
 export const ServerConfigSettingsUpdatedPayload = Schema.Struct({
   settings: ServerSettingsFullWire,
-  // Absent means "unchanged": the config field's decoding default must not
-  // materialise `{ available: false }` on an update that did not report it.
-  textToSpeech: Schema.optionalKey(ServerTextToSpeechAvailability),
   ...TelemetryStatusPush,
 });
 export type ServerConfigSettingsUpdatedPayload = typeof ServerConfigSettingsUpdatedPayload.Type;

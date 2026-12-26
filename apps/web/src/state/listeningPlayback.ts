@@ -3,10 +3,8 @@ import {
   isThreadListeningLoaded,
   pauseThreadListening,
   planListeningTrackStart,
-  threadListeningState,
   type ListeningTrackMetadata,
   type ListeningTrackRef,
-  type ThreadListeningState,
 } from "@t3tools/shared/listeningPlayback";
 import { useSyncExternalStore } from "react";
 
@@ -20,8 +18,7 @@ export function setListeningRecordingActive(owner: symbol, active: boolean): voi
 }
 
 /**
- * The app-scoped audio element behind every listening version and voice
- * reply. Living at module scope (not in a message row) lets audio keep
+ * The app-scoped audio element behind every voice reply. Living at module scope (not in a message row) lets audio keep
  * playing while the user navigates anywhere in the app; rows are views
  * bound to it through the coordinator's track snapshot.
  */
@@ -31,8 +28,8 @@ let sharedAudio: HTMLAudioElement | null = null;
 // subscribed view.
 let lastProgressPublishMs = 0;
 // Re-resolves a current signed URL for the loaded track, registry-based and
-// component-independent: the row hands it over on play so the sidebar can
-// resume long after the row unmounted and the old URL expired.
+// component-independent: the row hands it over on play so the OS play
+// key can resume long after the row unmounted and the old URL expired.
 type ListeningUrlWatcher = (onResolved: (url: string | null) => void) => () => void;
 let loadedTrackUrlWatcher: ListeningUrlWatcher | null = null;
 let loadedTrackMetadata: ListeningTrackMetadata | null = null;
@@ -101,7 +98,7 @@ function registerMediaSessionActionHandlers(): void {
   setMediaSessionActionHandler("play", () => {
     const { blocked, track } = listeningPlayback.getSnapshot();
     if (!mediaSessionArmed || blocked || track === null || track.playing) return;
-    toggleLoadedListeningTrack();
+    resumeLoadedListeningTrack();
   });
   setMediaSessionActionHandler("pause", () => listeningPlayback.pauseActive());
   setMediaSessionActionHandler("seekbackward", (details) => {
@@ -154,9 +151,8 @@ function ensureSharedAudio(): HTMLAudioElement {
     // trusting the UA to rebuild its extrapolation across a resume.
     publishMediaSessionPosition(element);
   });
-  // Position goes out before the playing flag on pause and end: the at-rest
-  // state is derived when the flag flips, and the throttled tick can lag the
-  // real position by up to 200ms.
+  // Position goes out before the playing flag on pause and end: the throttled
+  // tick can lag the real position by up to 200ms.
   element.addEventListener("pause", () => {
     publishProgress(element);
     listeningPlayback.setTrackPlaying(false);
@@ -165,8 +161,7 @@ function ensureSharedAudio(): HTMLAudioElement {
   });
   element.addEventListener("ended", () => {
     // Pin the position to the end. Elements without a finite duration cannot
-    // report one, and the finish signal is what decides at-rest, not the
-    // last reported position.
+    // report one.
     const duration = Number.isFinite(element.duration) ? element.duration : element.currentTime;
     listeningPlayback.setProgress({ currentTime: duration, duration });
     listeningPlayback.setTrackPlaying(false);
@@ -213,7 +208,7 @@ export function playListeningTrack(input: {
   readonly track: ListeningTrackRef;
   readonly metadata: ListeningTrackMetadata;
   readonly url: string;
-  /** Re-resolves a fresh signed URL for this track; kept for sidebar resume. */
+  /** Re-resolves a fresh signed URL for this track; kept for the OS play key. */
   readonly watchUrl?: ListeningUrlWatcher;
 }): void {
   cancelResumeWatch?.();
@@ -264,13 +259,9 @@ export function seekListeningTrack(seconds: number): void {
  * play, since the loaded URL may have expired during a long pause. Without a watcher it
  * replays the loaded source.
  */
-export function toggleLoadedListeningTrack(): void {
+function resumeLoadedListeningTrack(): void {
   const track = listeningPlayback.getSnapshot().track;
   if (track === null) return;
-  if (track.playing) {
-    listeningPlayback.pauseActive();
-    return;
-  }
   const element = sharedAudio;
   const metadata = loadedTrackMetadata;
   if (element === null || element.src === "" || metadata === null) return;
@@ -292,20 +283,17 @@ export function toggleLoadedListeningTrack(): void {
 }
 
 /**
- * Pauses playback owned by the thread without clearing it (used when it is
- * archived): archived rows leave every list surface that carries the pause
- * control, so the audio must not keep playing — but the recording stays
- * loaded and resumable.
+ * Pauses playback owned by the thread without clearing it, used when it is archived: its
+ * recording stays loaded and resumable.
  */
 export function pauseListeningForThread(environmentId: string, threadId: string): void {
   if (isThreadListeningLoaded(listeningPlayback.getSnapshot(), environmentId, threadId)) {
-    // An in-flight sidebar resume would restart the audio when its URL
+    // An in-flight resume would restart the audio when its URL
     // resolves after the archive hid every surface with a pause control.
     cancelResumeWatch?.();
     cancelResumeWatch = null;
     // The OS media surface goes with the archive too, but the watcher and
-    // metadata stay: unarchiving must leave the sidebar resume control
-    // functional, and only the next explicit in-app play re-arms the session.
+    // metadata stay, and only the next explicit in-app play re-arms the session.
     clearMediaSession();
   }
   pauseThreadListening(listeningPlayback, environmentId, threadId);
@@ -350,18 +338,4 @@ export function useListeningPlaybackProgress() {
     listeningPlayback.getProgress,
     listeningPlayback.getProgress,
   );
-}
-
-/**
- * Indicator state for a sidebar row: "playing", "paused" while the thread's
- * recording sits mid-way, or null (including once it has played to the end).
- * String snapshots bail out of re-renders exactly like a boolean selector
- * would.
- */
-export function useThreadListeningState(
-  environmentId: string,
-  threadId: string,
-): ThreadListeningState {
-  const read = () => threadListeningState(listeningPlayback.getSnapshot(), environmentId, threadId);
-  return useSyncExternalStore(listeningPlayback.subscribe, read, read);
 }

@@ -6,15 +6,12 @@ import {
   formatIdleListeningClock,
   formatListeningClock,
   formatListeningSpeed,
-  isThreadListeningLoaded,
-  isThreadListeningPlaying,
   LISTENING_SPEED_PRESETS,
   listeningSpeedSpokenLabel,
   nudgeListeningSpeed,
   pauseThreadListening,
   planListeningTrackStart,
   startListeningPlayback,
-  threadListeningState,
   type ListeningTrackMetadata,
   type ListeningTrackRef,
 } from "./listeningPlayback.js";
@@ -137,9 +134,9 @@ describe("listening playback active track", () => {
     coordinator.subscribe(listener);
 
     expect(coordinator.activate(trackA.speechId, vi.fn(), trackA)).toBe(true);
-    expect(coordinator.getSnapshot().track).toEqual({ ...trackA, playing: false, atRest: true });
+    expect(coordinator.getSnapshot().track).toEqual({ ...trackA, playing: false });
     coordinator.setTrackPlaying(true);
-    expect(coordinator.getSnapshot().track).toEqual({ ...trackA, playing: true, atRest: false });
+    expect(coordinator.getSnapshot().track).toEqual({ ...trackA, playing: true });
     coordinator.setTrackPlaying(true);
     expect(listener).toHaveBeenCalledTimes(2);
   });
@@ -149,7 +146,7 @@ describe("listening playback active track", () => {
     coordinator.activate(trackA.speechId, vi.fn(), trackA);
     coordinator.setTrackPlaying(true);
     coordinator.activate(trackA.speechId, vi.fn(), trackA);
-    expect(coordinator.getSnapshot().track).toEqual({ ...trackA, playing: true, atRest: false });
+    expect(coordinator.getSnapshot().track).toEqual({ ...trackA, playing: true });
   });
 
   it("replaces the track and resets progress when another recording activates", () => {
@@ -161,7 +158,7 @@ describe("listening playback active track", () => {
 
     coordinator.activate(trackB.speechId, vi.fn(), trackB);
     expect(pauseA).toHaveBeenCalledOnce();
-    expect(coordinator.getSnapshot().track).toEqual({ ...trackB, playing: false, atRest: true });
+    expect(coordinator.getSnapshot().track).toEqual({ ...trackB, playing: false });
     expect(coordinator.getProgress()).toEqual({ currentTime: 0, duration: 0 });
   });
 
@@ -202,23 +199,7 @@ describe("listening playback active track", () => {
     pauseThreadListening(coordinator, trackA.environmentId, trackA.threadId);
     expect(pause).toHaveBeenCalledOnce();
     // Paused, not cleared: the recording stays loaded and resumable.
-    expect(coordinator.getSnapshot().track).toEqual({ ...trackA, playing: true, atRest: false });
-  });
-
-  it("resolves the now-playing indicator only for the playing thread", () => {
-    const coordinator = createListeningPlaybackCoordinator();
-    expect(isThreadListeningPlaying(coordinator.getSnapshot(), "env-1", "thread-1")).toBe(false);
-
-    coordinator.activate(trackA.speechId, vi.fn(), trackA);
-    expect(isThreadListeningPlaying(coordinator.getSnapshot(), "env-1", "thread-1")).toBe(false);
-
-    coordinator.setTrackPlaying(true);
-    expect(isThreadListeningPlaying(coordinator.getSnapshot(), "env-1", "thread-1")).toBe(true);
-    expect(isThreadListeningPlaying(coordinator.getSnapshot(), "env-1", "thread-2")).toBe(false);
-    expect(isThreadListeningPlaying(coordinator.getSnapshot(), "env-2", "thread-1")).toBe(false);
-
-    coordinator.setTrackPlaying(false);
-    expect(isThreadListeningPlaying(coordinator.getSnapshot(), "env-1", "thread-1")).toBe(false);
+    expect(coordinator.getSnapshot().track).toEqual({ ...trackA, playing: true });
   });
 
   it("formats playback clocks defensively", () => {
@@ -227,77 +208,6 @@ describe("listening playback active track", () => {
     expect(formatListeningClock(Number.NaN)).toBe("0:00");
     expect(formatIdleListeningClock(147_300)).toBe("0:00 / 2:27");
     expect(formatIdleListeningClock(undefined)).toBe("--:-- / --:--");
-  });
-
-  it("reports loaded and paused states for the indicator toggle", () => {
-    const coordinator = createListeningPlaybackCoordinator();
-    expect(threadListeningState(coordinator.getSnapshot(), "env-1", "thread-1")).toBeNull();
-    expect(isThreadListeningLoaded(coordinator.getSnapshot(), "env-1", "thread-1")).toBe(false);
-
-    // Loaded but not yet played: nothing to resume, so no indicator yet.
-    coordinator.activate(trackA.speechId, vi.fn(), trackA);
-    expect(threadListeningState(coordinator.getSnapshot(), "env-1", "thread-1")).toBeNull();
-    expect(isThreadListeningLoaded(coordinator.getSnapshot(), "env-1", "thread-1")).toBe(true);
-
-    coordinator.setTrackPlaying(true);
-    expect(threadListeningState(coordinator.getSnapshot(), "env-1", "thread-1")).toBe("playing");
-    expect(threadListeningState(coordinator.getSnapshot(), "env-1", "thread-2")).toBeNull();
-
-    coordinator.setProgress({ currentTime: 12, duration: 60 });
-    coordinator.setTrackPlaying(false);
-    expect(threadListeningState(coordinator.getSnapshot(), "env-1", "thread-1")).toBe("paused");
-
-    coordinator.setTrack(null);
-    expect(threadListeningState(coordinator.getSnapshot(), "env-1", "thread-1")).toBeNull();
-  });
-
-  it("clears the indicator once the recording finishes or is parked at an edge", () => {
-    const coordinator = createListeningPlaybackCoordinator();
-    const listener = vi.fn();
-    coordinator.activate(trackA.speechId, vi.fn(), trackA);
-    coordinator.setTrackPlaying(true);
-    coordinator.subscribe(listener);
-
-    // Ticks mid-track never wake snapshot subscribers.
-    coordinator.setProgress({ currentTime: 12, duration: 60 });
-    coordinator.setProgress({ currentTime: 13, duration: 60 });
-    expect(listener).not.toHaveBeenCalled();
-
-    // Played to the end, in the order the platform controllers publish
-    // (position first, then the flag): still loaded (archive/delete keep
-    // working) but the list shows nothing, since there is nothing left to
-    // resume. One wake, not two.
-    coordinator.setProgress({ currentTime: 60, duration: 60 });
-    coordinator.setTrackPlaying(false);
-    expect(threadListeningState(coordinator.getSnapshot(), "env-1", "thread-1")).toBeNull();
-    expect(isThreadListeningLoaded(coordinator.getSnapshot(), "env-1", "thread-1")).toBe(true);
-    expect(listener).toHaveBeenCalledTimes(1);
-
-    // Replay from the start brings it back.
-    coordinator.setProgress({ currentTime: 0, duration: 60 });
-    coordinator.setTrackPlaying(true);
-    expect(threadListeningState(coordinator.getSnapshot(), "env-1", "thread-1")).toBe("playing");
-
-    // Paused mid-way and dragged to the start: gone again, no play needed.
-    coordinator.setProgress({ currentTime: 20, duration: 60 });
-    coordinator.setTrackPlaying(false);
-    expect(threadListeningState(coordinator.getSnapshot(), "env-1", "thread-1")).toBe("paused");
-    coordinator.setProgress({ currentTime: 0, duration: 60 });
-    expect(threadListeningState(coordinator.getSnapshot(), "env-1", "thread-1")).toBeNull();
-    coordinator.setProgress({ currentTime: 20, duration: 60 });
-    expect(threadListeningState(coordinator.getSnapshot(), "env-1", "thread-1")).toBe("paused");
-  });
-
-  it("keeps the toggle for a pause just after the start once the position catches up", () => {
-    const coordinator = createListeningPlaybackCoordinator();
-    coordinator.activate(trackA.speechId, vi.fn(), trackA);
-    coordinator.setTrackPlaying(true);
-    // A stale tick from within the epsilon, then the pause lands with the
-    // real position published first: never at rest.
-    coordinator.setProgress({ currentTime: 0.05, duration: 60 });
-    coordinator.setProgress({ currentTime: 0.4, duration: 60 });
-    coordinator.setTrackPlaying(false);
-    expect(threadListeningState(coordinator.getSnapshot(), "env-1", "thread-1")).toBe("paused");
   });
 });
 
@@ -443,7 +353,7 @@ describe("listening playback startup generations", () => {
     await first;
     // Ownership and track survive: recording-block pauses must still reach
     // the player, and the lists must still show the playing indicator.
-    expect(coordinator.getSnapshot().track).toEqual({ ...trackA, playing: true, atRest: false });
+    expect(coordinator.getSnapshot().track).toEqual({ ...trackA, playing: true });
     coordinator.pauseActive();
     expect(pause).toHaveBeenCalledOnce();
   });

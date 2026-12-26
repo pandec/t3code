@@ -1,9 +1,5 @@
 import type { SpeechSynthesisError } from "@t3tools/contracts/readAloud";
-import type {
-  ServerSettings,
-  ServerSettingsError,
-  VoiceSettings,
-} from "@t3tools/contracts/settings";
+import type { ServerSettingsError, VoiceSettings } from "@t3tools/contracts/settings";
 import type { RecordingVoice, SpeechAudioMimeType } from "@t3tools/contracts/voice";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -31,9 +27,6 @@ const HOSTED_PIECE_CONCURRENCY = 4;
  * recording has its job's whole budget, and some models send nothing until a piece is spoken.
  */
 const RECORDING_STALL_TIMEOUT = "2 minutes";
-
-/** Longest script one recording takes, so a long one still finishes within the job timeout. */
-export const RECORDING_MAX_SCRIPT_CHARS = 20_000;
 
 /** The secret store name of the fork's former OpenRouter speech key. */
 export const LEGACY_OPENROUTER_TTS_SECRET_NAME = "openrouter-tts-api-key";
@@ -77,16 +70,6 @@ export const recordingVoiceIdentity = (voice: RecordingVoice) => ({
   voiceId: `${voice.voice || "default"}${voice.language === "auto" ? "" : `@${voice.language}`}`,
 });
 
-/** Equal for requests that produce the same recording. */
-export const recordingVoiceKey = (voice: RecordingVoice) =>
-  JSON.stringify([
-    voice.provider,
-    voice.model,
-    voice.voice,
-    voice.language,
-    voice.instructions?.trim() ?? "",
-  ]);
-
 /** The voice a fork profile from before Settings → Voice resolved to. */
 const legacyRecordingVoice = (voice: VoiceSettings): RecordingVoice | null => {
   const profile = voice.agentReplyTts ?? voice.tts;
@@ -108,19 +91,10 @@ export interface RecordedSpeech {
 }
 
 export interface RecordingSpeechShape {
-  /**
-   * Whether listening can run with `settings`: a hosted provider has a key, the last voice is
-   * local, or a local model is installed.
-   */
-  readonly available: (settings: ServerSettings) => Effect.Effect<boolean>;
-  /** Emits when `available` may change without a settings change: a local model install. */
-  readonly availabilityChanges: Stream.Stream<void>;
-  /** The voice agent replies use: that of the last listening request here. */
+  /** The voice agent replies use, chosen in Settings → Extras. */
   readonly replyVoice: Effect.Effect<RecordingVoice | null>;
   /** Whether `voice` can synthesize here: a local model, or a hosted provider with a key. */
   readonly usable: (voice: RecordingVoice) => Effect.Effect<boolean>;
-  /** Keeps `voice` for agent replies. */
-  readonly remember: (voice: RecordingVoice) => Effect.Effect<void>;
   /** One MP3 recording; long scripts are split and synthesized in parallel. */
   readonly synthesize: (
     voice: RecordingVoice,
@@ -129,7 +103,7 @@ export interface RecordingSpeechShape {
 }
 
 /**
- * Server-made recordings (message listening, agent voice replies) through the Read aloud
+ * Agent voice replies through the Read aloud
  * providers and keys of Settings → Voice.
  */
 export class RecordingSpeech extends Context.Service<RecordingSpeech, RecordingSpeechShape>()(
@@ -184,17 +158,6 @@ export const make = Effect.gen(function* () {
     Effect.orElseSucceed(() => null),
   );
 
-  const available = (value: ServerSettings) => {
-    const { xai, openrouter, elevenlabs } = value.cloudSpeechCredentials;
-    return xai || openrouter || elevenlabs || value.voice.speech?.provider === "local"
-      ? Effect.succeed(true)
-      : local.catalog.pipe(
-          Effect.map((catalog) =>
-            catalog.models.some((model) => model.install?.state === "installed"),
-          ),
-        );
-  };
-
   const usable = ({ provider }: RecordingVoice) =>
     provider === "local"
       ? Effect.succeed(true)
@@ -202,18 +165,6 @@ export const make = Effect.gen(function* () {
           Effect.map((value) => Boolean(value.cloudSpeechCredentials[provider])),
           Effect.orElseSucceed(() => false),
         );
-
-  const remember = (voice: RecordingVoice) =>
-    replyVoice.pipe(
-      Effect.flatMap((stored) =>
-        stored !== null && recordingVoiceKey(stored) === recordingVoiceKey(voice)
-          ? Effect.void
-          : settings.updateSettings({ voice: { speech: voice } }).pipe(Effect.asVoid),
-      ),
-      Effect.catchCause((cause) =>
-        Effect.logWarning("Could not store the voice for agent replies.", { cause }),
-      ),
-    );
 
   const synthesize: RecordingSpeechShape["synthesize"] = Effect.fn("RecordingSpeech.synthesize")(
     function* (voice, text) {
@@ -267,11 +218,8 @@ export const make = Effect.gen(function* () {
   );
 
   return RecordingSpeech.of({
-    available,
-    availabilityChanges: local.installChanges,
     replyVoice,
     usable,
-    remember,
     synthesize,
   });
 });

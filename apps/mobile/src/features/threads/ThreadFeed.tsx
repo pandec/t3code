@@ -414,7 +414,7 @@ import {
 } from "../../state/threads";
 import { ThreadWorkflowOpening, useWorkflowOpening } from "./thread-workflow-opening";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { AssistantMessageMeta } from "./AssistantMessageSummary";
+import { AssistantVoiceReply } from "./AssistantMessageSpeech";
 import { useV2ItemSupport } from "../../state/v2-item-support";
 import {
   fileRoutePathSegments,
@@ -527,12 +527,6 @@ export interface ThreadFeedProps {
   /** Null while the thread's creation is queued: reading detail then caches a not-found as deleted. */
   readonly detailRef: ScopedThreadRef | null;
   readonly threadTitle: string;
-  /** The environment serves on-demand message summaries. */
-  readonly messageSummariesAvailable?: boolean;
-  /** The environment can synthesize listening versions now. */
-  readonly textToSpeechAvailable?: boolean;
-  /** The environment streams its server-owned listening state. */
-  readonly textToSpeechPersistentJobs?: boolean;
   readonly workspaceRoot?: string | null;
   readonly feed: ReadonlyArray<ThreadFeedEntry>;
   readonly pendingHandoff?: HandoffEndpoints | null;
@@ -2232,11 +2226,6 @@ type AssistantMessageRowProps = {
   readonly threadId: ThreadId;
   readonly workspaceRoot: string | null | undefined;
   readonly threadTitle: string;
-  readonly foregroundColor: string;
-  readonly onForegroundColor: ColorValue;
-  readonly messageSummariesAvailable: boolean;
-  readonly textToSpeechAvailable: boolean;
-  readonly textToSpeechPersistentJobs: boolean;
   readonly attachments: ReadonlyArray<ChatAttachment>;
   readonly showAssistantMeta: boolean;
   readonly failedRun: boolean;
@@ -2313,31 +2302,7 @@ const AssistantMessageRow = memo(function AssistantMessageRow(props: AssistantMe
         onPlaybackStart={props.onPlaybackStart}
       />
       {showAssistantMeta ? (
-        <AssistantMessageMeta
-          environmentId={props.environmentId}
-          threadId={props.threadId}
-          threadTitle={props.threadTitle}
-          messageId={message.id}
-          messageText={renderedText}
-          summariesAvailable={props.messageSummariesAvailable}
-          textToSpeechAvailable={props.textToSpeechAvailable}
-          textToSpeechPersistentJobs={props.textToSpeechPersistentJobs}
-          timestampLabel={props.formatMessageTime(message.updatedAt)}
-          iconSubtleColor={iconSubtleColor}
-          foregroundColor={props.foregroundColor}
-          onForegroundColor={props.onForegroundColor}
-          renderSummary={(markdown) => (
-            <AssistantMarkdownContent
-              markdown={markdown}
-              environmentId={props.environmentId}
-              markdownStyles={props.markdownStyles}
-              linkHandlers={props.markdownLinkHandlers}
-              onUseArtifactTemplate={props.onUseArtifactTemplate}
-              renderImage={props.renderMarkdownImage}
-              skills={props.skills}
-            />
-          )}
-        >
+        <View className="mt-1 flex-row items-center gap-1">
           <CopyTextButton
             accessibilityLabel={m(msg("Copy message"))}
             text={renderedText}
@@ -2369,7 +2334,18 @@ const AssistantMessageRow = memo(function AssistantMessageRow(props: AssistantMe
             iconSize={props.replyActionSize.icon}
             windowsDrivePaths={props.markdownLinkHandlers.windowsDrivePaths}
           />
-        </AssistantMessageMeta>
+          <Text className="font-t3-medium text-xs tabular-nums text-foreground-secondary">
+            {props.formatMessageTime(message.updatedAt)}
+          </Text>
+        </View>
+      ) : null}
+      {showAssistantMeta ? (
+        <AssistantVoiceReply
+          environmentId={props.environmentId}
+          threadId={props.threadId}
+          messageId={message.id}
+          messageText={renderedText}
+        />
       ) : null}
     </Animated.View>
   );
@@ -2435,8 +2411,6 @@ function renderFeedEntry(
     readonly renderViewedImage: ViewedImageRenderer;
     readonly renderReasoning: RenderReasoning;
     readonly iconSubtleColor: string | import("react-native").ColorValue;
-    readonly foregroundColor: string;
-    readonly onForegroundColor: ColorValue;
     readonly replyActionSize: { readonly button: number; readonly icon: number };
     readonly screenColor: string;
     readonly userBubbleColor: string | import("react-native").ColorValue;
@@ -2449,9 +2423,6 @@ function renderFeedEntry(
     readonly markdownContentWidth: number;
     readonly contentWidth: number;
     readonly threadTitle: string;
-    readonly messageSummariesAvailable: boolean;
-    readonly textToSpeechAvailable: boolean;
-    readonly textToSpeechPersistentJobs: boolean;
     readonly workflowOpening: WorkflowOpening | null;
     readonly m: ReturnType<typeof useMessages>;
   },
@@ -3281,11 +3252,6 @@ function renderFeedEntry(
         threadId={props.threadId}
         workspaceRoot={props.workspaceRoot}
         threadTitle={props.threadTitle}
-        foregroundColor={props.foregroundColor}
-        onForegroundColor={props.onForegroundColor}
-        messageSummariesAvailable={props.messageSummariesAvailable}
-        textToSpeechAvailable={props.textToSpeechAvailable}
-        textToSpeechPersistentJobs={props.textToSpeechPersistentJobs}
         attachments={attachments}
         showAssistantMeta={showAssistantMeta}
         failedRun={entry.failedRun}
@@ -3981,8 +3947,6 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
 
   const theme = useUniwindTheme();
   const iconSubtleColor = theme["--color-icon-subtle"];
-  const foregroundColor = String(theme["--color-foreground"]);
-  const onForegroundColor = theme["--color-sheet"];
   const { buttonSize: androidButtonSize, smallIconSize: androidIconSize } =
     useAndroidControlSizing();
   const replyActionSize = useMemo(
@@ -4698,9 +4662,6 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     contentWidth,
     skills: props.skills,
     workflowOpening,
-    messageSummariesAvailable: props.messageSummariesAvailable,
-    textToSpeechAvailable: props.textToSpeechAvailable,
-    textToSpeechPersistentJobs: props.textToSpeechPersistentJobs,
   };
   const reportHeaderMaterialVisibility = (visible: boolean) => {
     if (headerMaterialVisibleRef.current === visible) {
@@ -5587,8 +5548,6 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             renderViewedImage,
             renderReasoning,
             iconSubtleColor,
-            foregroundColor,
-            onForegroundColor,
             replyActionSize,
             screenColor,
             userBubbleColor,
@@ -5601,9 +5560,6 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             markdownContentWidth,
             contentWidth,
             threadTitle: props.threadTitle,
-            messageSummariesAvailable: props.messageSummariesAvailable === true,
-            textToSpeechAvailable: props.textToSpeechAvailable === true,
-            textToSpeechPersistentJobs: props.textToSpeechPersistentJobs === true,
             skills: props.skills,
             workspaceRoot: props.workspaceRoot,
             workflowOpening,

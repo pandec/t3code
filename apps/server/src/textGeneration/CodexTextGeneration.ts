@@ -76,8 +76,6 @@ const CODEX_THREAD_SOURCE = {
   generateBranchName: "branch_name",
   generateReviewGuide: "review_guide",
   generateTranscriptionPostProcessing: "transcription_post_processing",
-  generateMessageSummary: "message_summary",
-  generateSpeechScript: "speech_script",
 } as const satisfies Record<TextGenerationOperations.Operation, string>;
 // Without it `codex exec` tags these threads "user", like a user's own chat. Codex 0.150 added it.
 const codexThreadSourceArgs = (
@@ -335,22 +333,14 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
             }
           : {}),
       };
-      const ignoresUserConfig = TextGenerationOperations.isSourceRewriteOperation(operation);
-      // Under --ignore-user-config only launch-arg servers remain, and an empty
-      // table clears those; naming a config.toml server here would declare it
-      // without a transport, which Codex rejects.
-      const enabledMcpServers = ignoresUserConfig
-        ? []
-        : yield* listEnabledMcpServers({
-            operation,
-            binary,
-            cwd,
-            env,
-            launchArgs: codexMcpListLaunchArgs(launchArgs),
-          });
-      const mcpServersOff = ignoresUserConfig
-        ? "mcp_servers={}"
-        : codexMcpServersOff(enabledMcpServers);
+      const enabledMcpServers = yield* listEnabledMcpServers({
+        operation,
+        binary,
+        cwd,
+        env,
+        launchArgs: codexMcpListLaunchArgs(launchArgs),
+      });
+      const mcpServersOff = codexMcpServersOff(enabledMcpServers);
       const execLaunchArgs = codexExecLaunchArgs(launchArgs);
       // A user's daybreak=true fails models without Daybreak. Strict config rejects the key
       // before Codex 0.161. Probe the executable because discovery may predate a CLI replacement.
@@ -365,8 +355,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
           parseSemver(strictConfigVersion) !== null &&
           compareSemverVersions(strictConfigVersion, "0.161.0") >= 0);
       // A launch-arg mcp_servers={...} table replaces ours and can re-enable dotted names.
-      const launchArgsSetMcpTable =
-        ignoresUserConfig || execLaunchArgs.some((arg) => /\bmcp_servers\s*=/.test(arg));
+      const launchArgsSetMcpTable = execLaunchArgs.some((arg) => /\bmcp_servers\s*=/.test(arg));
       const spawnCommand = yield* resolveSpawnCommand(
         binary,
         [
@@ -384,24 +373,6 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
           "--skip-git-repo-check",
           "-s",
           "read-only",
-          ...(ignoresUserConfig
-            ? [
-                "--ignore-user-config",
-                "--ignore-rules",
-                "--config",
-                "project_doc_max_bytes=0",
-                "--disable",
-                "shell_tool",
-                "--disable",
-                "unified_exec",
-                "--disable",
-                "browser_use",
-                "--disable",
-                "apps",
-                "--disable",
-                "multi_agent",
-              ]
-            : []),
           "--model",
           model,
           "--config",

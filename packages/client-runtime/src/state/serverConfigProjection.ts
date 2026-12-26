@@ -280,10 +280,6 @@ export function applyServerConfigProjection(
       return Option.map(current, (projection) => {
         const { telemetry, relayTracingAllowed } = event.payload;
         const settings = reuseUnchanged(projection.config.settings, event.payload.settings);
-        const textToSpeech =
-          event.payload.textToSpeech === undefined
-            ? projection.config.textToSpeech
-            : reuseUnchanged(projection.config.textToSpeech, event.payload.textToSpeech);
         // A host sends its telemetry status with the push when the status changed.
         const observability = reuseUnchanged(projection.config.observability, {
           ...projection.config.observability,
@@ -293,15 +289,9 @@ export function applyServerConfigProjection(
         return {
           config:
             settings === projection.config.settings &&
-            textToSpeech === projection.config.textToSpeech &&
             observability === projection.config.observability
               ? projection.config
-              : {
-                  ...projection.config,
-                  settings,
-                  observability,
-                  ...(textToSpeech === undefined ? {} : { textToSpeech }),
-                },
+              : { ...projection.config, settings, observability },
           latestEvent: event,
           source: "live",
         };

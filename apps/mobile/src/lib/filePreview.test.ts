@@ -146,8 +146,8 @@ vi.mock("expo-video", () => ({
   VideoView: () => null,
 }));
 vi.mock("../features/threads/thread-fork-row", () => ({ ThreadForkRow: () => null }));
-vi.mock("../features/threads/AssistantMessageSummary", () => ({
-  AssistantMessageMeta: () => null,
+vi.mock("../features/threads/AssistantMessageSpeech", () => ({
+  AssistantVoiceReply: () => null,
 }));
 vi.mock("../components/VideoThumbnailImage", () => ({ VideoThumbnailImage: () => null }));
 vi.mock("../components/ui/AppActivityIndicator", () => ({ AppActivityIndicator: () => null }));
