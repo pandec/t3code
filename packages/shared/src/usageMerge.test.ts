@@ -150,8 +150,6 @@ describe("mergeUsage", () => {
         ),
       ],
       USAGE_CONTRACT_VERSION,
-      // Per-provider session counts are a source-view concept; see below.
-      { attribution: "source" },
     );
 
     expect(merged.costUsd).toBe(14);
@@ -207,23 +205,21 @@ describe("mergeUsage", () => {
       ...summary([bucket({ sourcePath: "/shared", costUsd: 10, model: "gpt-5.6-sol" })], [shared]),
       readAt: "2026-08-08T01:00:00.000Z",
     });
-    for (const attribution of ["pool", "source"] as const) {
-      for (const environments of [
-        [legacy, current],
-        [current, legacy],
-      ]) {
-        const merged = mergeUsage(environments, USAGE_CONTRACT_VERSION, { attribution });
-        expect(merged.costUsd).toBe(10);
-        expect(merged.contributingEnvironments).toEqual(["current"]);
-        expect(merged.partialSources).toEqual([
-          expect.objectContaining({
-            environmentId: "legacy",
-            provider: "claude",
-            resolvedHomePath: "/unique",
-            message: expect.stringContaining("overlapping totals are excluded"),
-          }),
-        ]);
-      }
+    for (const environments of [
+      [legacy, current],
+      [current, legacy],
+    ]) {
+      const merged = mergeUsage(environments, USAGE_CONTRACT_VERSION);
+      expect(merged.costUsd).toBe(10);
+      expect(merged.contributingEnvironments).toEqual(["current"]);
+      expect(merged.partialSources).toEqual([
+        expect.objectContaining({
+          environmentId: "legacy",
+          provider: "claude",
+          resolvedHomePath: "/unique",
+          message: expect.stringContaining("overlapping totals are excluded"),
+        }),
+      ]);
     }
     const owned = mergeUsage([legacy], USAGE_CONTRACT_VERSION);
     expect(owned.costUsd).toBe(100);
@@ -244,15 +240,13 @@ describe("mergeUsage", () => {
     ];
 
     for (const ordered of [environments, environments.toReversed()]) {
-      for (const attribution of ["pool", "source"] as const) {
-        const merged = mergeUsage(ordered, USAGE_CONTRACT_VERSION, { attribution });
-        expect(merged.costUsd).toBe(10);
-        expect(merged.records).toBe(5);
-        expect(merged.sessions).toBe(1);
-        expect(merged.providers[0]?.provider).toBe(attribution === "source" ? "claude" : "codex");
-        expect(merged.contributingEnvironments).toEqual(["env-b"]);
-        expect(merged.duplicateSources).toEqual(["env-a: /home/theo/.claude"]);
-      }
+      const merged = mergeUsage(ordered, USAGE_CONTRACT_VERSION);
+      expect(merged.costUsd).toBe(10);
+      expect(merged.records).toBe(5);
+      expect(merged.sessions).toBe(1);
+      expect(merged.providers[0]?.provider).toBe("claude");
+      expect(merged.contributingEnvironments).toEqual(["env-b"]);
+      expect(merged.duplicateSources).toEqual(["env-a: /home/theo/.claude"]);
     }
   });
 
@@ -529,125 +523,5 @@ describe("mergeUsage", () => {
       ]);
       expect(merged.partialSources.map((source) => source.environmentId)).toEqual(["wsl"]);
     });
-  });
-
-  it("keeps sessions off pool rows, where a mixed session cannot be split", () => {
-    // One Claude Code session that reached both model families through the
-    // gateway: the spend splits exactly by bucket, the session does not.
-    const merged = mergeUsage(
-      [
-        environment(
-          "env-a",
-          summary(
-            [bucket(), bucket({ model: "gpt-5.6-sol", costUsd: 4 })],
-            [
-              {
-                provider: "claude",
-                hostId: "mac",
-                homePath: "/a/.claude",
-                distinctSessions: 1,
-              },
-            ],
-          ),
-        ),
-      ],
-      USAGE_CONTRACT_VERSION,
-    );
-
-    expect(merged.sessions).toBe(1);
-    const byProvider = Object.fromEntries(
-      merged.providers.map((provider) => [provider.provider, provider]),
-    );
-    expect(byProvider.claude?.costUsd).toBe(10);
-    expect(byProvider.codex?.costUsd).toBe(4);
-    expect(byProvider.claude?.sessions).toBe(0);
-    expect(byProvider.codex?.sessions).toBe(0);
-  });
-
-  it("credits a gateway-routed model to the pool it spends", () => {
-    // The transcript directory decides the provider a bucket is scanned under,
-    // so a Claude Code session a gateway routed to an OpenAI model arrives
-    // labelled "claude". Its tokens burn the Codex subscription.
-    const merged = mergeUsage(
-      [
-        environment(
-          "env-a",
-          summary(
-            [bucket(), bucket({ model: "gpt-5.6-sol", costUsd: 4 })],
-            // The machine reaches OpenAI models only through the gateway, so
-            // it has no Codex transcripts of its own.
-            [
-              { provider: "claude", hostId: "mac", homePath: "/a/.claude" },
-              { provider: "codex", hostId: "mac", homePath: "/a/.codex", status: "missing" },
-            ],
-          ),
-        ),
-      ],
-      USAGE_CONTRACT_VERSION,
-    );
-
-    // Nothing is lost on the way: both buckets still count.
-    expect(merged.costUsd).toBe(14);
-    expect(merged.models.find((entry) => entry.model === "gpt-5.6-sol")?.provider).toBe("codex");
-    expect(merged.models.find((entry) => entry.model === "claude-fable-5")?.provider).toBe(
-      "claude",
-    );
-    const codex = merged.providers.find((entry) => entry.provider === "codex");
-    expect(codex?.costUsd).toBe(4);
-    // The directory was scanned once, so it contributes its sessions once.
-    expect(merged.sessions).toBe(1);
-  });
-
-  it("merges a model reached both natively and through the gateway", () => {
-    const merged = mergeUsage(
-      [
-        environment(
-          "env-a",
-          summary(
-            [
-              // Same model, one from each directory.
-              bucket({ model: "gpt-5.6-sol", costUsd: 4 }),
-              bucket({ provider: "codex", model: "gpt-5.6-sol", costUsd: 6 }),
-            ],
-            [
-              { provider: "claude", hostId: "mac", homePath: "/a/.claude" },
-              { provider: "codex", hostId: "mac", homePath: "/a/.codex" },
-            ],
-          ),
-        ),
-      ],
-      USAGE_CONTRACT_VERSION,
-    );
-
-    // One row, not one per directory it was found in.
-    const rows = merged.models.filter((entry) => entry.model === "gpt-5.6-sol");
-    expect(rows).toHaveLength(1);
-    expect(rows[0]?.costUsd).toBe(10);
-    expect(rows[0]?.provider).toBe("codex");
-  });
-
-  it("counts a directory once when environments scan overlapping sets", () => {
-    // env-a scans only a Claude directory a gateway routed to an OpenAI model; env-b scans it too
-    // plus its own Codex home, so it loses the shared directory. Crediting the gateway bucket
-    // before ownership is settled would let env-b's Codex claim pull that bucket in.
-    const claudeDir = { provider: "claude" as const, hostId: "mac", homePath: "/h/.claude" };
-    const gatewayBucket = bucket({ model: "gpt-5.6-sol", costUsd: 4 });
-    const merged = mergeUsage(
-      [
-        environment("env-a", summary([bucket(), gatewayBucket], [claudeDir])),
-        environment(
-          "env-b",
-          summary(
-            [bucket(), gatewayBucket, bucket({ provider: "codex", model: "gpt-5.5", costUsd: 7 })],
-            [claudeDir, { provider: "codex", hostId: "mac", homePath: "/h/.codex" }],
-          ),
-        ),
-      ],
-      USAGE_CONTRACT_VERSION,
-    );
-
-    // The shared directory's $14 once, plus env-b's own Codex home at $7.
-    expect(merged.costUsd).toBe(21);
-    expect(merged.models.find((entry) => entry.model === "gpt-5.6-sol")?.costUsd).toBe(4);
   });
 });

@@ -392,11 +392,6 @@ export interface AggregateResult {
  * reported cost, and the first copy's time, model, session and speed so it stays in its bucket.
  */
 export function mergeUsageCopies(held: UsageRecord, copy: UsageRecord): UsageRecord {
-  // A provisional estimate is a guess at the prompt, not a channel reading: real usage replaces it.
-  if (held.provisional && !copy.provisional) {
-    return { ...copy, timestampMs: held.timestampMs, model: held.model, sessionId: held.sessionId };
-  }
-  if (copy.provisional && !held.provisional) return held;
   const a = held.totals;
   const b = copy.totals;
   const reportedCostUsd =

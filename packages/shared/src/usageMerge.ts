@@ -9,23 +9,11 @@ import {
   type UsageTokenTotals,
 } from "@t3tools/contracts/usage";
 
-import { attributeGatewayBucket } from "./usageGatewayAttribution.ts";
-
-/** Fork: lets clients filter by the pool a bucket is credited to under `"pool"`. */
-export { attributeGatewayBucket };
-
 export interface EnvironmentUsage {
   readonly environmentId: EnvironmentId;
   readonly label: string;
   readonly summary: UsageSummary;
 }
-
-/**
- * How buckets are credited to a provider row: `"pool"` to the subscription pool its model spends (a
- * gateway-routed request counts against the vendor that billed it), `"source"` (upstream's) to the
- * harness whose transcript directory it was scanned under. Both views sum to the same totals.
- */
-export type UsageAttribution = "pool" | "source";
 
 export interface ProviderTotals {
   readonly provider: UsageProviderKind;
@@ -339,9 +327,7 @@ const EMPTY_MERGED: MergedUsage = {
 export function mergeUsage(
   environments: readonly EnvironmentUsage[],
   expectedContractVersion: number,
-  options?: { readonly attribution?: UsageAttribution },
 ): MergedUsage {
-  const attribution = options?.attribution ?? "pool";
   if (environments.length === 0) return EMPTY_MERGED;
 
   const current: EnvironmentUsage[] = [];
@@ -438,11 +424,11 @@ export function mergeUsage(
   const contributingEnvironments: EnvironmentId[] = [];
 
   for (const environment of current) {
-    const {
-      buckets: ownedBuckets,
-      sessionsByProvider,
-      unattributedProviders,
-    } = ownedContribution(environment, ownerByFingerprint, sourceKey);
+    const { buckets, sessionsByProvider, unattributedProviders } = ownedContribution(
+      environment,
+      ownerByFingerprint,
+      sourceKey,
+    );
     for (const source of environment.summary.sources) {
       if (
         !unattributedProviders.has(source.fingerprint.provider) ||
@@ -466,20 +452,10 @@ export function mergeUsage(
         message,
       });
     }
-    // Ownership is settled against the provider each bucket was scanned under,
-    // and only then is a gateway-routed bucket credited to the pool it really
-    // spends. Correcting earlier would break the claim that decides whether
-    // this environment may contribute it at all.
-    const buckets =
-      attribution === "pool" ? ownedBuckets.map(attributeGatewayBucket) : ownedBuckets;
     if (buckets.length > 0) contributingEnvironments.push(environment.environmentId);
 
     for (const [providerKind, providerSessions] of sessionsByProvider) {
       sessions += providerSessions;
-      // A session lives in one transcript directory but can spend from both
-      // pools, so a pool row cannot claim it without double counting. Pool
-      // rows carry no session count; the grand total above stays exact.
-      if (attribution === "pool") continue;
       if (providerSessions === 0) continue;
       const provider = providerAccumulator.get(providerKind) ?? {
         costUsd: 0,

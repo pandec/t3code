@@ -1,9 +1,10 @@
 # Usage
 
-- Usage parsing is driver-owned (`Drivers/*Usage.ts`, provider `usage.ts`): port fork usage behavior there and keep the global scan mutex (adapt upstream tests that assume concurrent scans).
-- Keep the fork's cache wire format with its legacy decoders, and its malformed-line accounting under upstream's byte gate. Upstream bumps its own cache version independently: when both sides reach one version with incompatible formats, assign a fresh `USAGE_SCAN_CACHE_VERSION` above upstream's and decode the shared versions by shape (`usageScanCache.ts` `entryLayout`). Upstream and the fork both shipped v21 and v22; the fork is at v23. Upstream's `.changes` files carry the saved file order, which the fork loader must restore.
-- Preserve retained history even when an entry needs reparsing. Reparse pre-v21 Claude entries for advisor thinking tokens pre-v18 Codex entries for request tracking and rewind repair, and Pi entries saved without `piCacheWrite1h`. Keep legacy cache files on disk.
-- Duplicate records merge by upstream's per-channel maxima, but real usage still replaces a provisional estimate. One-hour cache accounting is upstream's.
+- Usage history uses upstream's reader, cache format and tests. Take upstream's side in `UsageService.ts`, `usageScanCache.ts`, `usageTranscriptReader.ts`, `usageAggregation.ts` and the provider usage readers, then reapply only the fork's lines below.
+- The cache lives in `userdata/usage/history` (`usageHistoryDirectory`), not in `userdata`. Older fork builds left files in `userdata` under upstream's names (through v23) with another layout, so never point upstream's reader back at that folder. Upstream's tests need the same folder change.
+- `forkUsageHistory.ts` fills that folder once, pinned to upstream's v22 layout. Upstream migrates v22 itself after a version bump, so do not bump it here. Remove it with its test once every machine has converted.
+- `directories()` in `claudeUsage.ts` and `codexUsage.ts` keeps the fork's home resolution.
+- `usageMerge.ts` keeps the fork's source coverage (`partialSources`). It credits usage to the app that recorded it, as upstream does.
 - Muse quota combines the fork's `muse usage --json` probe and real `refreshUsage` with upstream's pushed `usage/changed` reports: the newer reading wins, and window ids are upstream's `session`/`weekly`. The tier is not a plan label.
 - Upstream's usage consent (`usageAccess`) also gates fork readers: the gateway probe, `threadGatewayAccount`, and Muse's `usage --json` and idle poke.
 - Legacy Grok usage keeps the fork's home rule in `grokSessionsDirectory`.

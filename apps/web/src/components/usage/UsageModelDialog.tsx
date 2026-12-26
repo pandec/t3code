@@ -1,10 +1,6 @@
 import { T, useGT, useLocale, Var, plural, part } from "gt-react";
 import { formatPercent, formatTokens, formatUsd } from "@t3tools/shared/usageFormat";
-import {
-  isModelCostUnknown,
-  type ModelTotals,
-  type UsageAttribution,
-} from "@t3tools/shared/usageMerge";
+import { isModelCostUnknown, type ModelTotals } from "@t3tools/shared/usageMerge";
 
 import { mergeModelUsage, type EnvironmentUsageStatus } from "../../state/usage";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
@@ -41,7 +37,6 @@ export interface UsageChartWindow {
 export function UsageModelDialog({
   model,
   environments,
-  attribution,
   metric,
   chartWindow,
   onSetPrice,
@@ -49,7 +44,6 @@ export function UsageModelDialog({
 }: {
   readonly model: ModelTotals;
   readonly environments: readonly EnvironmentUsageStatus[];
-  readonly attribution: UsageAttribution;
   readonly metric: UsageChartMetric;
   readonly chartWindow: UsageChartWindow;
   readonly onSetPrice: () => void;
@@ -57,7 +51,7 @@ export function UsageModelDialog({
 }) {
   const gt = useGT();
   const locale = useLocale();
-  const usage = mergeModelUsage(environments, model, attribution);
+  const usage = mergeModelUsage(environments, model);
   const providers = [model.provider];
   const presentation = PROVIDER_PRESENTATION[model.provider];
   const costUnknown = isModelCostUnknown(model);

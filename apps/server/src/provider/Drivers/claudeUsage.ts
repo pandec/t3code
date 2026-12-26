@@ -15,13 +15,11 @@ import { resolveClaudeConfigDirPath } from "./ClaudeHome.ts";
 
 // Claude Code uses this model for local placeholders that never reached the API.
 export const CLAUDE_SYNTHETIC_MODEL = "<synthetic>";
-const SYNTHETIC_MODEL_FIELD = `"model":${JSON.stringify(CLAUDE_SYNTHETIC_MODEL)}`;
 
 /**
- * Claude Code repeats a message's `dedupeKey` for each assistant content block. Subagent blocks
- * can progress from stream-start to final usage, so callers count each key once using each token
- * channel's maximum. Proxied models report nothing until completion: earlier records hold a
- * provisional prompt-size estimate that real usage replaces.
+ * Claude Code repeats a message's `dedupeKey` for each assistant content block.
+ * Subagent blocks can progress from stream-start to final usage, so callers
+ * must count each key once using the maximum of each token channel.
  */
 export function parseClaudeLine(line: string): readonly UsageRecord[] {
   let parsed: unknown;
@@ -84,31 +82,17 @@ function parseClaudeRecord(parsed: unknown): readonly UsageRecord[] {
     messageId === null && requestId === null ? null : `${messageId ?? ""}:${requestId ?? ""}`;
 
   const cost = record["costUSD"];
-  const totals = tokenTotals(usageRecord);
-  // Claude Code fills the cache fields in once real usage arrives, and always
-  // writes the output count, so a record with neither cache field and no
-  // output is the placeholder estimate.
-  const provisional =
-    !("cache_read_input_tokens" in usageRecord) &&
-    !("cache_creation_input_tokens" in usageRecord) &&
-    totals.outputTokens === 0;
-  if (provisional) {
-    // The estimate covers the entire prompt, which proxied models mostly read from cache.
-    totals.cachedInputTokens = totals.uncachedInputTokens;
-    totals.uncachedInputTokens = 0;
-  }
 
   const executor: UsageRecord = {
     provider: "claude",
     timestampMs,
     model,
     sessionId: typeof record["sessionId"] === "string" ? record["sessionId"] : "",
-    totals,
+    totals: tokenTotals(usageRecord),
     ...cacheCreation1h(usageRecord),
     reportedCostUsd: typeof cost === "number" && Number.isFinite(cost) ? cost : null,
     speed: usageRecord["speed"] === "fast" ? "fast" : "standard",
     dedupeKey,
-    ...(provisional ? { provisional: true as const } : {}),
   };
 
   // Top-level `usage` is the executor's alone. Advisor calls run on another model at its own rates
@@ -152,10 +136,6 @@ export const claudeUsageFormat: TranscriptUsageFormat<void> = {
   usageMarkers: ['"usage"'],
   parseLine: (line) => parseClaudeLine(line),
   parseProjected: (projected) => parseClaudeRecord(projected),
-  // A local placeholder carries usage but is skipped on purpose.
-  malformed: {
-    carriesUsage: (text) => text.includes('"usage"') && !text.includes(SYNTHETIC_MODEL_FIELD),
-  },
 };
 
 export const claudeUsageReader: ProviderUsageReader<ClaudeSettings, Path.Path> = {

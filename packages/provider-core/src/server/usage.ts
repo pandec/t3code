@@ -26,11 +26,6 @@ export interface UsageRecord {
   readonly modelCalls?: number;
   readonly unresolvedServiceTierTurnId?: string;
   readonly dedupeKey: string | null;
-  /**
-   * The totals are an estimate written before the provider reported real
-   * usage. A non-provisional record with the same `dedupeKey` replaces it.
-   */
-  readonly provisional?: true;
 }
 
 export const EMPTY_TOTALS: UsageTokenTotals = {
@@ -82,16 +77,6 @@ export interface TranscriptUsageFormat<State> {
   };
   /** Enable cross-file deduplication when session records can appear in multiple files. */
   readonly sharedSessionsAcrossFiles?: true;
-  /**
-   * Malformed-record accounting: a line that `carriesUsage` but parses to no record marks the
-   * source's usage incomplete, unless `deliberateSkips` grew while parsing it. Absent for formats
-   * whose lines may legitimately hold no usage.
-   */
-  readonly malformed?: {
-    /** Whether text holds a usage marker; also probed across chunk boundaries. */
-    carriesUsage(text: string): boolean;
-    deliberateSkips?(state: State): number;
-  };
 }
 
 export interface ProviderUsageInstance<Config> {

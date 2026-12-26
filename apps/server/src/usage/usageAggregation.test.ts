@@ -145,46 +145,6 @@ describe("UsageAggregator", () => {
     }
   });
 
-  it("merges a key's later-file copies, replacing a provisional estimate", () => {
-    const placeholder = record({
-      dedupeKey: "resp_1:",
-      totals: { ...record().totals, uncachedInputTokens: 0, outputTokens: 0 },
-      provisional: true,
-    });
-    const final = record({ dedupeKey: "resp_1:" });
-    const unmatched = record({ dedupeKey: "resp_2:", provisional: true });
-    // A native message copied forward before it completed.
-    const snapshot = record({
-      dedupeKey: "msg_1:",
-      totals: { ...record().totals, outputTokens: 6 },
-    });
-    const completed = record({
-      dedupeKey: "msg_1:",
-      totals: { ...record().totals, outputTokens: 500 },
-    });
-    const files = [
-      { records: [placeholder, unmatched, snapshot] },
-      { records: [final, completed] },
-    ];
-
-    const aggregator = new UsageAggregator({
-      timeZone: "UTC",
-      sinceDay: "2026-08-01",
-      untilDay: "2026-08-31",
-      rates,
-    });
-    expect(files.flatMap((file) => file.records.map((r) => aggregator.add(r)))).toEqual([
-      true,
-      true,
-      true,
-      false,
-      false,
-    ]);
-    const result = aggregator.finish();
-    expect(result.buckets[0]?.records).toBe(3);
-    expect(result.buckets[0]?.totals.outputTokens).toBe(50 + 50 + 500);
-  });
-
   it("buckets by the day in the requested time zone", () => {
     const utc = aggregate([record()], "UTC");
     const losAngeles = aggregate([record()], "America/Los_Angeles");
