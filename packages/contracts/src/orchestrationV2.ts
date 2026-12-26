@@ -262,6 +262,8 @@ export const OrchestrationV2AppThreadLineage = Schema.Struct({
   sideChat: Schema.optional(Schema.Boolean),
   /** On a regular fork of a side chat, the thread that supplied the side chat's context. */
   sideChatContextThreadId: Schema.optional(ThreadId),
+  /** Fork: a side chat that was detached into a listed thread. It still shows only its own rows. */
+  detachedSideChat: Schema.optional(Schema.Boolean),
   /** An agent step of a workflow run, which the thread's `workflowRun` names. */
   workflowStep: Schema.optional(Schema.Boolean),
 });
@@ -269,6 +271,10 @@ export type OrchestrationV2AppThreadLineage = typeof OrchestrationV2AppThreadLin
 
 export const sideChatContextThreadId = (lineage: OrchestrationV2AppThreadLineage) =>
   lineage.sideChat === true ? lineage.parentThreadId : (lineage.sideChatContextThreadId ?? null);
+
+/** Fork: true for a side chat, also after it was detached. Such a thread hides its source's rows. */
+export const startedAsSideChat = (lineage: OrchestrationV2AppThreadLineage): boolean =>
+  lineage.sideChat === true || lineage.detachedSideChat === true;
 
 /**
  * Subagents and side chats live inside their parent's view, and a workflow run's agent steps
@@ -1670,6 +1676,8 @@ export const OrchestrationV2ContextHandoff = Schema.Struct({
       omittedItemIds: Schema.optional(Schema.Array(TurnItemId)),
     }),
   ),
+  /** Fork: tells the agent of a detached side chat that it now runs in a standalone thread. */
+  sideChatDetached: Schema.optional(Schema.Literal(true)),
   /** Set only on stored events: `summaryText` and `history` are left out and the projection keeps its own. */
   bodyOmitted: Schema.optional(Schema.Literal(true)),
   detailInTurnItem: Schema.optional(Schema.Literal(true)),
@@ -4383,6 +4391,12 @@ export const OrchestrationV2Command = Schema.Union([
     title: Schema.optional(TrimmedNonEmptyString),
     sideChat: Schema.optional(Schema.Boolean),
     createdAt: Schema.optional(Schema.DateTimeUtc),
+  }),
+  /** Fork: turns a side chat into a standalone thread, in place. */
+  Schema.Struct({
+    type: Schema.Literal("thread.side-chat.detach"),
+    commandId: CommandId,
+    threadId: ThreadId,
   }),
   Schema.Struct({
     type: Schema.Literal("thread.merge_back"),

@@ -61,6 +61,7 @@ import {
 import {
   type ComposerTrigger,
   isClearComposerCommand,
+  isDetachComposerCommand,
   isForkComposerCommand,
   isTriggerAtPromptStart,
   parseSideChatCommand,
@@ -1198,6 +1199,7 @@ export const Composer = memo(function Composer(props: {
     codexFeedback: local.codexFeedback && !redirectsApproval,
     fork: local.handlesFork,
     freshSession: local.offersFreshSession && !redirectsApproval,
+    detach: local.detachSideChat !== undefined,
   });
   const presentation = resolveComposerSendPresentation(
     {
@@ -1255,6 +1257,12 @@ export const Composer = memo(function Composer(props: {
     if (local.offersUsageLimits && sending.length === 0 && isUsageLimitsCommand(text)) {
       clearDraft();
       setUsageOpenedAt(Date.now());
+      return;
+    }
+    if (local.detachSideChat && isDetachComposerCommand(text)) {
+      // Attachments stay in the draft, since the thread keeps its id.
+      replaceDraft("");
+      await local.detachSideChat();
       return;
     }
     if (

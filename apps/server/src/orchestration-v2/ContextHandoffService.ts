@@ -106,6 +106,8 @@ export interface ContextHandoffServiceV2Shape {
     readonly toProviderInstanceId: ProviderInstanceId;
     readonly coveredRunOrdinals: OrchestrationV2ContextHandoff["coveredRunOrdinals"];
     readonly parentItems: ReadonlyArray<string | OrchestrationV2TurnItem>;
+    /** Fork: the side chat was detached before its first turn. */
+    readonly detached?: boolean;
     readonly createdAt: DateTime.Utc;
   }) => Effect.Effect<OrchestrationV2ContextHandoff, ContextHandoffServiceV2Error>;
 }
@@ -292,6 +294,8 @@ function makeForkDeltaSummary(input: {
 }
 
 const SIDE_CHAT_CONTEXT_MAX_CHARS = 8_000;
+const SIDE_CHAT_DIGEST_HEADER = "Main thread activity since this side chat's starting point:";
+const DETACHED_DIGEST_HEADER = "Former main thread activity since this thread's starting point:";
 
 const SIDE_CHAT_DIGEST_PAGE_SIZE = 32;
 
@@ -350,14 +354,20 @@ export const readSideChatDigest = Effect.fn("orchestrationV2.contextHandoff.read
   },
 );
 
+/** Fork: replaces the side chat framing once the thread is detached. */
+export const sideChatDetachedNote = (parentThreadId: ThreadId): string =>
+  `This thread was a side chat and is now a standalone thread. Any earlier side chat instructions no longer apply: you can do any work the user asks for here, including changing files. It may still share a worktree with the former main thread, ${parentThreadId}. Use t3_thread_read on that thread if you need its state.`;
+
 /** Oldest first; raw parent items are summarized only until the context cap is reached. */
 export function makeSideChatContext(input: {
   readonly parentThreadId: ThreadId;
   readonly digest: ReadonlyArray<string | OrchestrationV2TurnItem>;
+  readonly detached?: boolean;
 }): string {
-  const framing =
-    "You are in a side chat beside the main thread. The main thread may still be running in the same worktree. Answer the user's questions; do not continue or redo the main thread's task.";
-  const header = "Main thread activity since this side chat's starting point:";
+  const framing = input.detached
+    ? sideChatDetachedNote(input.parentThreadId)
+    : "You are in a side chat beside the main thread. The main thread may still be running in the same worktree. Answer the user's questions; do not continue or redo the main thread's task.";
+  const header = input.detached ? DETACHED_DIGEST_HEADER : SIDE_CHAT_DIGEST_HEADER;
   const truncated = "- Earlier items truncated.";
   const footer = `Use t3_thread_read on thread ${input.parentThreadId} to see the main thread's live state.`;
   const kept: Array<string> = [];
@@ -379,14 +389,49 @@ export function makeSideChatContext(input: {
   return [
     framing,
     ...(kept.length === 0 ? [] : ["", header, ...(omitted ? [truncated] : []), ...kept]),
-    "",
-    footer,
+    ...(input.detached ? [] : ["", footer]),
   ].join("\n");
 }
 
 /** Side chat context is prepended to the provider prompt, never replayed as budgeted history. */
 export const isSideChatContextHandoff = (handoff: OrchestrationV2ContextHandoff): boolean =>
   handoff.strategy === "manual_context" && handoff.transferId != null;
+
+/**
+ * Fork: the note for the next prompted turn of a detached side chat. It carries the parent digest
+ * of `current`, the thread's side chat context, for a session that does not hold it.
+ */
+export function makeSideChatDetachedHandoff(input: {
+  readonly id: OrchestrationV2ContextHandoff["id"];
+  readonly current: OrchestrationV2ContextHandoff;
+  readonly parentThreadId: ThreadId;
+  readonly createdAt: DateTime.Utc;
+}): OrchestrationV2ContextHandoff {
+  const { delivery: _delivery, bodyOmitted: _bodyOmitted, ...current } = input.current;
+  // A fresh session retired the digest; only the note is still true.
+  const digestStart =
+    current.status === "ready" ? current.summaryText.indexOf(SIDE_CHAT_DIGEST_HEADER) : -1;
+  const digest =
+    digestStart === -1
+      ? []
+      : current.summaryText
+          .slice(digestStart + SIDE_CHAT_DIGEST_HEADER.length)
+          .split("\n")
+          .filter((line) => line.startsWith("- "));
+  return {
+    ...current,
+    id: input.id,
+    status: "ready",
+    summaryText: makeSideChatContext({
+      parentThreadId: input.parentThreadId,
+      digest,
+      detached: true,
+    }),
+    sideChatDetached: true,
+    createdAt: input.createdAt,
+    updatedAt: input.createdAt,
+  };
+}
 
 function makeLegacyImportSummary(items: ReadonlyArray<OrchestrationV2TurnItem>): string {
   const sections = items.flatMap((item) => {
@@ -785,7 +830,9 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
         summaryText: makeSideChatContext({
           parentThreadId: input.parentThreadId,
           digest: input.parentItems,
+          detached: input.detached === true,
         }),
+        ...(input.detached ? { sideChatDetached: true as const } : {}),
         createdByProviderInstanceId: null,
         createdAt: input.createdAt,
         updatedAt: input.createdAt,

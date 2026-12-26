@@ -30,6 +30,7 @@ const COMMAND_FEATURES: {
     variant: command.restoreFiles === false ? "conversation_only" : "with_files",
   }),
   "thread.fork": () => ({ feature: "thread.fork" }),
+  "thread.side-chat.detach": () => ({ feature: "thread.side_chat.detach" }),
   "thread.merge_back": () => ({ feature: "thread.merge_back" }),
   "provider.switch": () => ({ feature: "provider.switch" }),
   "thread.archive": () => ({ feature: "thread.archive" }),

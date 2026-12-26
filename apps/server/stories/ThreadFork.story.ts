@@ -1,6 +1,18 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Provider, Story, Thread } from "../testkit/story/Story.ts";
+import {
+  isListedThreadLineage,
+  type OrchestrationV2ThreadProjection,
+} from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+
+function assertNoVisibleNote(projection: OrchestrationV2ThreadProjection) {
+  for (const { item, visibility } of projection.visibleTurnItems) {
+    assert.notEqual(visibility, "inherited");
+    assert.notEqual(item.type, "handoff");
+    if (item.type === "user_message") assert.notInclude(item.text, "standalone thread");
+  }
+}
 
 describe("Spec: Thread Fork, Side Chats & Merge Back", () => {
   const story = Story.make({ name: "thread-fork", threadGroupsEnabled: true });
@@ -170,6 +182,134 @@ describe("Spec: Thread Fork, Side Chats & Merge Back", () => {
         Story.projection(fork, (p) => assert.isNull(p.thread.deletedAt)),
         Story.when(Thread.fork(parent, orphan, { sideChat: true })),
         Story.rejected("OrchestratorDispatchError", /was deleted/),
+      );
+    },
+  );
+
+  it.effect(
+    "detaches a running side chat into a listed thread that outlives its parent and tells its agent once",
+    () => {
+      const parent = Thread.ref("detach-parent");
+      const side = Thread.ref("detach-side");
+      const nested = Thread.ref("detach-nested");
+      return story(
+        Story.runningTurn(parent, "parent work"),
+        Story.emit(Provider.assistantMessage(parent, "PARENT_ANSWER")),
+        Story.emit(Provider.turnCompleted(parent)),
+        Story.when(Thread.fork(parent, side, { sideChat: true })),
+        Story.when(Thread.send(side, "side question")),
+        Story.call(Provider.forkThread, { threadId: side }),
+        Story.succeed(Provider.forkThread),
+        Story.turnStarts(side, /^You are in a side chat[\s\S]*side question$/),
+
+        Story.when(Thread.detachSideChat(side)),
+        Story.shell(side, (shell) => {
+          assert.isTrue(isListedThreadLineage(shell.lineage));
+          assert.equal(shell.settledOverride, "active");
+          assert.isNotNull(shell.lastVisitedAt);
+        }),
+        Story.projection(parent, (p) => assert.isNotNull(p.thread.group)),
+        Story.projection(side, (p) => {
+          assert.equal(p.thread.lineage.sideChatContextThreadId, parent);
+          assert.isNotNull(p.thread.group);
+          assert.isFalse(p.visibleTurnItems.some((row) => row.visibility === "inherited"));
+        }),
+        // The turn that ran during the detach goes on, and repeating the detach changes nothing.
+        Story.emit(Provider.assistantMessage(side, "Side answer")),
+        Story.emit(Provider.turnCompleted(side)),
+        Story.when(Thread.detachSideChat(side)),
+        Story.runs(side, ["completed"]),
+
+        // The parent no longer takes the thread along.
+        Story.when(Thread.delete(parent)),
+        Story.call(Provider.unloadThread, { threadId: parent }),
+        Story.succeed(Provider.unloadThread),
+        Story.projection(side, (p) => assert.isNull(p.thread.deletedAt)),
+
+        // The note waits past a slash command and a turn the provider never took, across a restart.
+        Story.when(Thread.send(side, "/status")),
+        Story.turnStarts(side, "/status"),
+        Story.emit(Provider.turnCompleted(side)),
+        Story.reconcile("startup"),
+        Story.when(Thread.send(side, "dropped prompt")),
+        Story.turnStarts(side, /^This thread was a side chat[\s\S]*dropped prompt$/),
+        Story.emit(Provider.turnInterrupted(side, { promptDropped: true })),
+        Story.when(Thread.send(side, "change the files")),
+        Story.turnStarts(
+          side,
+          /^(?![\s\S]*You are in a side chat)[\s\S]*This thread was a side chat[^\n]*former main thread, thread:detach-parent[\s\S]*change the files$/,
+        ),
+        Story.emit(Provider.turnCompleted(side)),
+        Story.projection(side, (p) => {
+          // The user sees neither the note nor a sign that it went out.
+          assert.equal(p.messages.at(-1)?.text, "change the files");
+          assertNoVisibleNote(p);
+        }),
+        Story.when(Thread.send(side, "one more")),
+        Story.turnStarts(side, "one more"),
+        Story.emit(Provider.turnCompleted(side)),
+
+        Story.when(Thread.fork(side, nested, { sideChat: true })),
+        Story.projection(nested, (p) => assert.isTrue(p.thread.lineage.sideChat)),
+      );
+    },
+  );
+
+  it.effect(
+    "sends parent context without side chat framing when detached before its first turn",
+    () => {
+      const parent = Thread.ref("early-detach-parent");
+      const side = Thread.ref("early-detach-side");
+      return story(
+        Story.runningTurn(parent, "parent work"),
+        Story.emit(Provider.assistantMessage(parent, "PARENT_ANSWER")),
+        Story.emit(Provider.turnCompleted(parent)),
+        Story.when(Thread.fork(parent, side, { sideChat: true })),
+        Story.when(Thread.send(parent, "LATER_PARENT_WORK")),
+        Story.turnStarts(parent, "LATER_PARENT_WORK"),
+        Story.emit(Provider.turnCompleted(parent)),
+
+        Story.when(Thread.detachSideChat(side)),
+        Story.when(Thread.send(side, "first question")),
+        Story.call(Provider.forkThread, { threadId: side }),
+        Story.succeed(Provider.forkThread),
+        Story.turnStarts(
+          side,
+          /^(?![\s\S]*You are in a side chat)This thread was a side chat[\s\S]*LATER_PARENT_WORK[\s\S]*first question$/,
+        ),
+        Story.emit(Provider.turnCompleted(side)),
+        Story.projection(side, (p) => {
+          assert.equal(p.messages[0]?.text, "first question");
+          assertNoVisibleNote(p);
+        }),
+        Story.when(Thread.send(side, "second question")),
+        Story.turnStarts(side, "second question"),
+        Story.emit(Provider.turnCompleted(side)),
+      );
+    },
+  );
+
+  it.effect(
+    "starts a thread detached during its parent's first turn, also after the parent is gone",
+    () => {
+      const parent = Thread.ref("sourceless-detach-parent");
+      const side = Thread.ref("sourceless-detach-side");
+      return story(
+        Story.runningTurn(parent, "UNFINISHED_PARENT_WORK"),
+        Story.when(Thread.fork(parent, side, { sideChat: true })),
+        Story.when(Thread.detachSideChat(side)),
+        // Another client can still close the unused side chat it remembers.
+        Story.when(Thread.delete(side, { onlyIfUnused: true })),
+        Story.projection(side, (p) => assert.isNull(p.thread.deletedAt)),
+        Story.when(Thread.detachSideChat(parent)),
+        Story.rejected("OrchestratorDispatchError", /is not a side chat/),
+        Story.emit(Provider.turnCompleted(parent)),
+        Story.when(Thread.delete(parent)),
+        Story.call(Provider.unloadThread, { threadId: parent }),
+        Story.succeed(Provider.unloadThread),
+        Story.when(Thread.send(side, "first question")),
+        Story.turnStarts(side, /^This thread was a side chat[\s\S]*first question$/),
+        Story.emit(Provider.turnCompleted(side)),
       );
     },
   );

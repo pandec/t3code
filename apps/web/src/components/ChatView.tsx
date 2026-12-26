@@ -42,6 +42,7 @@ import {
   emptyOptimisticUserMessages,
   reconcileOptimisticUserMessages,
 } from "./chat/optimisticUserMessages";
+import { useDetachSideChat } from "./chat/useDetachSideChat";
 import { useTimelineRewind } from "./chat/useTimelineRewind";
 import { useThreadLifecycle } from "./chat/useThreadLifecycle";
 import { useRightPanelActions } from "./chat/useRightPanelActions";
@@ -426,7 +427,11 @@ import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
 import { resolveScrollToEndClearance } from "./composerFooterLayout";
 import { ChatHeader } from "./chat/ChatHeader";
 import { useSideChat } from "./chat/useSideChat";
-import { sideThreadComposer, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
+import {
+  canDetachSideChat,
+  sideThreadComposer,
+  sideThreadKindOf,
+} from "@t3tools/client-runtime/side-thread";
 import { useOpenSurfaceInMainView } from "../hooks/useOpenSurfaceInMainView";
 import { useRemoteOpenState } from "~/remoteOpen";
 import { shouldShowOpenInPicker } from "./chat/OpenInPicker.logic";
@@ -3849,6 +3854,16 @@ export default function ChatView(props: ChatViewProps) {
     else if (consumeCommand()) await onForkFromRunStable(target);
   });
   const onForkLatest = forkTarget ? forkLatest : undefined;
+  const onDetachSideChat = useDetachSideChat({
+    threadRef: routeThreadRef,
+    hostRef: parentPanel?.hostRef ?? null,
+    offered:
+      canRunThreadCommand &&
+      canOperateThread &&
+      !activeEnvironmentUnavailable &&
+      canDetachSideChat(serverThread, serverConfig?.environment.capabilities),
+    onError: (message) => setThreadError(routeThreadRef.threadId, message),
+  });
   const onCompactContext = () => {
     if (compactDisabled) return;
     void sendStandaloneCommand("/compact", gt`Failed to compact context.`);
@@ -3928,6 +3943,7 @@ export default function ChatView(props: ChatViewProps) {
     keepFullHistory,
     freshSessionAvailable: freshSessionCommandAvailable,
     onForkLatest,
+    onDetachSideChat,
     resumeCompactionTokens,
     usageLimitsKey,
     usageLimitsOffered,
@@ -4873,6 +4889,7 @@ export default function ChatView(props: ChatViewProps) {
                                 sideChatAvailable={sideChat.available}
                                 sideChatDisabledReason={sideChatDisabledReason}
                                 onForkLatest={onForkLatest}
+                                onDetachSideChat={onDetachSideChat}
                                 onFreshSession={
                                   freshSessionCommandAvailable ? armFreshSessionStable : undefined
                                 }

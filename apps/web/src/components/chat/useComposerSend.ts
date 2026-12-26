@@ -4,6 +4,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import {
   isClearComposerCommand,
+  isDetachComposerCommand,
   isForkComposerCommand,
   parseSideChatCommand,
 } from "@t3tools/shared/composerTrigger";
@@ -308,6 +309,7 @@ interface ComposerSendInput {
   /** `/clear` can arm a fresh session on this thread. */
   readonly freshSessionAvailable: boolean;
   readonly onForkLatest: ForkLatest | undefined;
+  readonly onDetachSideChat: (() => void) | undefined;
   readonly resumeCompactionTokens: number | null;
   readonly usageLimitsKey: string | null;
   readonly usageLimitsOffered: boolean;
@@ -409,6 +411,7 @@ export function useComposerSend(input: ComposerSendInput) {
     keepFullHistory,
     freshSessionAvailable,
     onForkLatest,
+    onDetachSideChat,
     resumeCompactionTokens,
     usageLimitsKey,
     usageLimitsOffered,
@@ -520,6 +523,19 @@ export function useComposerSend(input: ComposerSendInput) {
     // decline approvals for a draft that changed meanwhile.
     let promptAtSend = detachedOverride ? detachedOverride.prompt : promptRef.current;
     const isCurrentRouteThread = () => currentRouteThreadKeyRef.current === routeThreadKey;
+    // Only the command leaves the draft. The rest stays, since the thread keeps its id.
+    if (
+      onDetachSideChat !== undefined &&
+      !detachedOverride &&
+      !directAnnotation &&
+      isDetachComposerCommand(promptAtSend)
+    ) {
+      setComposerDraftPrompt(composerDraftTarget, "");
+      promptRef.current = "";
+      composerRef.current?.resetCursorState();
+      onDetachSideChat();
+      return;
+    }
     const fork =
       !queuedRunEdit.isEditing &&
       !activePendingUserInput &&

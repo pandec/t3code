@@ -38,6 +38,7 @@ import {
   cancelThreadArchive,
   scheduleThreadArchive,
   confirmSideChatTurn,
+  detachSideChat,
   deleteThread,
   editQueuedRun,
   holdQueuedRunForEdit,
@@ -315,6 +316,7 @@ export function createThreadEnvironmentAtoms<R, E>(
     stopSession: threadCommand("stop-session", stopThreadSession),
     forkFromRun: threadCommand("fork-from-run", forkThreadFromRun, (input) => input.sourceThreadId),
     forkSideChat: threadCommand("fork-side-chat", forkSideChat, (input) => input.sourceThreadId),
+    detachSideChat: threadCommand("detach-side-chat", detachSideChat),
     mergeBack: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:merge-back",
       execute: mergeThreadBack,
@@ -389,6 +391,7 @@ export function createThreadEnvironmentAtoms<R, E>(
     delete: rowAction(sent.delete),
     archive: rowAction(sent.archive),
     unarchive: rowAction(sent.unarchive),
+    detachSideChat: rowAction(sent.detachSideChat),
     settle: rowAction(sent.settle),
     unsettle: rowAction(sent.unsettle),
     snooze: rowAction(sent.snooze),

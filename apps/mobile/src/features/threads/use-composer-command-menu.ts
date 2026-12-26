@@ -19,6 +19,7 @@ import {
   matchComposerThreadItems,
 } from "@t3tools/client-runtime/composerThreadItems";
 import { projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
+import { DETACH_COMMAND_DESCRIPTION } from "@t3tools/client-runtime/side-thread";
 import type { ForkLatest } from "@t3tools/client-runtime/state/composer-dispatch";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 
@@ -158,6 +159,7 @@ export function buildComposerSlashCommandItems(
     /** T3's `/clear` replaces the provider's, which would clear a session T3 still treats as live. */
     readonly offersFreshSession?: boolean;
     readonly offersFork?: boolean;
+    readonly offersDetach?: boolean;
     readonly offersSideChat?: boolean;
     readonly offersSecret?: boolean;
     readonly selectedProviderStatus: Pick<ServerProvider, "driver" | "slashCommands"> | null;
@@ -213,6 +215,15 @@ export function buildComposerSlashCommandItems(
       description: resolve(msg("Fork from the last response")),
     });
   }
+  if (input.offersDetach && "detach".includes(query)) {
+    items.push({
+      id: "cmd:detach",
+      type: "slash-command",
+      command: "detach",
+      label: "/detach",
+      description: resolve(DETACH_COMMAND_DESCRIPTION),
+    });
+  }
   if (input.offersFreshSession && "clear".includes(query)) {
     items.push({
       id: "cmd:clear",
@@ -225,6 +236,7 @@ export function buildComposerSlashCommandItems(
   for (const command of input.selectedProviderStatus?.slashCommands ?? []) {
     if (!foldSearchText(command.name).includes(query)) continue;
     if (command.name.toLowerCase() === "fork") continue;
+    if (command.name === "detach" && input.offersDetach) continue;
     if (command.name === "clear" && input.offersFreshSession) continue;
     if (command.name === "compact" && !input.hasCompactableConversation) continue;
     if (command.name === USAGE_LIMITS_COMMAND.name && input.offersUsageLimits && !input.hasThread) {
@@ -338,6 +350,7 @@ export function useComposerCommandMenu({
   modelProviders,
   onFreshSession,
   onForkLatest,
+  onDetachSideChat,
   offersSideChat = false,
   onAddSecret,
 }: {
@@ -368,6 +381,8 @@ export function useComposerCommandMenu({
   /** Arms a fresh session for the next message; absent where `/clear` is unavailable. */
   readonly onFreshSession?: () => void;
   readonly onForkLatest?: ForkLatest | undefined;
+  /** Fork: turns this side chat into a full thread; absent where `/detach` is unavailable. */
+  readonly onDetachSideChat?: (() => void) | undefined;
   readonly offersSideChat?: boolean;
   /** `/secret` opens the add-secret sheet, which inserts where the command was typed. */
   readonly onAddSecret?: (target: ComposerDraftInsertion) => void;
@@ -514,6 +529,7 @@ export function useComposerCommandMenu({
           hasCompactableConversation,
           offersUsageLimits,
           offersFork: onForkLatest !== undefined,
+          offersDetach: onDetachSideChat !== undefined,
           offersFreshSession: onFreshSession !== undefined,
           offersSideChat,
           offersSecret: onAddSecret !== undefined,
@@ -937,6 +953,10 @@ export function useComposerCommandMenu({
           clearTrigger()
         );
       });
+      return;
+    }
+    if (item.type === "slash-command" && item.command === "detach" && onDetachSideChat) {
+      if (clearTrigger()) onDetachSideChat();
       return;
     }
     if (item.type === "slash-command" && item.command === "clear" && onFreshSession) {

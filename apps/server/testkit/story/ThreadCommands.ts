@@ -801,6 +801,18 @@ export const Thread = {
       }),
   }),
 
+  detachSideChat: (threadId: ThreadId): CommandBuilder => ({
+    _tag: "CommandBuilder",
+    label: `thread.side-chat.detach (${threadId})`,
+    threadId,
+    build: (ctx, tid) =>
+      Effect.succeed({
+        type: "thread.side-chat.detach",
+        commandId: ctx.nextCommandId("detach"),
+        threadId: tid,
+      }),
+  }),
+
   mergeBack: (sourceThreadId: ThreadId, targetThreadId: ThreadId): CommandBuilder => ({
     _tag: "CommandBuilder",
     label: `thread.merge_back (${sourceThreadId} → ${targetThreadId})`,

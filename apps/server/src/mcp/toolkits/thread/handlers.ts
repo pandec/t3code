@@ -535,6 +535,9 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         case "mark_unread":
           command = { ...common, type: "thread.mark-unread" };
           break;
+        case "detach":
+          command = { ...common, type: "thread.side-chat.detach" };
+          break;
         case "mark_active":
         case "unmark_active":
           command = {

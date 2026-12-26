@@ -48,7 +48,7 @@ import { ArchiveToolResult } from "../archive/tools.ts";
 
 const ThreadOrganizeTool = Tool.make("t3_thread_organize", {
   description:
-    "Pin, mark active, snooze, settle, archive, or mark unread. Omit `threadId` for this thread, `snoozedUntil` to snooze indefinitely. This thread settles at turn end unless the turn fails or a message is queued. A `pending` archive waits for the turn and background work to finish.",
+    "Pin, mark active, snooze, settle, archive, mark unread, or detach (turn a side chat into a standalone thread). Omit `threadId` for this thread, `snoozedUntil` to snooze indefinitely. This thread settles at turn end unless the turn fails or a message is queued. A `pending` archive waits for the turn and background work to finish.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     threadId: Schema.optional(ThreadId),
@@ -64,6 +64,7 @@ const ThreadOrganizeTool = Tool.make("t3_thread_organize", {
       "archive",
       "unarchive",
       "mark_unread",
+      "detach",
     ]),
     snoozedUntil: Schema.optional(IsoDateTime),
   }),

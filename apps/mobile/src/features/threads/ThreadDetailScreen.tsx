@@ -1,6 +1,7 @@
 import { ChildThreadApprovals } from "./ChildThreadApprovals";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { canDetachSideChat, DETACH_FAILED } from "@t3tools/client-runtime/side-thread";
 import { FORK_UNAVAILABLE } from "@t3tools/client-runtime/state/composer-dispatch";
 import { watchShownPage } from "./threadForkNavigation";
 import { useForkFromRun } from "./useForkFromRun";
@@ -1215,6 +1216,22 @@ function ThreadDetailBody(
     if (!target) Dialog.alert(messages(FORK_UNAVAILABLE));
     else if (consumeCommand()) fork(target);
   };
+  const detachSideChat = useAtomCommand(threadEnvironment.detachSideChat, { reportFailure: false });
+  const onDetachSideChat =
+    canRunThreadCommand &&
+    canDetachSideChat(props.selectedThread, props.serverConfig?.environment.capabilities)
+      ? async () => {
+          const result = await detachSideChat({
+            environmentId: props.environmentId,
+            input: { threadId: props.selectedThread.id },
+          });
+          if (result._tag === "Success" || isAtomCommandInterrupted(result)) return;
+          Dialog.alert(
+            messages(DETACH_FAILED),
+            errorDisplayMessage(squashAtomCommandFailure(result), messages) ?? undefined,
+          );
+        }
+      : undefined;
   const freshSessionAvailable =
     canRunThreadCommand &&
     props.selectedThread.latestRun != null &&
@@ -2357,6 +2374,7 @@ function ThreadDetailBody(
                           hasCompactableConversation && !props.isCompacting
                         }
                         onForkLatest={forkTarget && !forking ? forkLatest : undefined}
+                        onDetachSideChat={onDetachSideChat}
                         {...(freshSessionAvailable
                           ? {
                               onFreshSession: () => setFreshSessionPending(selectedThreadKey, true),

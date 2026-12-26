@@ -1,5 +1,10 @@
 import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
+import type { ExecutionEnvironmentCapabilities } from "@t3tools/contracts/environment";
 import type { SideThreadOpenTarget } from "@t3tools/contracts/settings";
+import { msg } from "gt-i18n";
+
+export const DETACH_COMMAND_DESCRIPTION = msg("Turn this side chat into a full thread");
+export const DETACH_FAILED = msg("Could not detach the side chat.");
 
 /**
  * A thread that opens beside the one you are in. `linked` lives on a linked environment this client
@@ -25,6 +30,18 @@ export function sideThreadKindOf(
   if (thread.lineage.relationshipToParent !== "subagent") return null;
   return thread.creationSource === "provider" ? "provider-subagent" : "subagent";
 }
+
+/** Fork: whether `/detach` can turn `thread` into a full thread. */
+export const canDetachSideChat = (
+  thread:
+    | (Pick<OrchestrationV2AppThread, "lineage"> & { readonly archivedAt: unknown })
+    | null
+    | undefined,
+  capabilities: Pick<ExecutionEnvironmentCapabilities, "sideChatDetach"> | undefined,
+): boolean =>
+  thread?.lineage.sideChat === true &&
+  thread.archivedAt === null &&
+  capabilities?.sideChatDetach === true;
 
 export type SideThreadComposer =
   /** The normal composer. */
