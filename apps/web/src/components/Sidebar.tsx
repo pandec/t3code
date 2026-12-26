@@ -1320,7 +1320,9 @@ function useSidebarThreads(input: {
   const threadLastVisitedAtById = useUiStateStore((s) =>
     workFilter === "active" && includeDone ? s.threadLastVisitedAtById : NO_LOCAL_VISITS,
   );
-  const liveEnvironmentIds = useAtomValue(liveShellEnvironmentIdsAtom);
+  const liveShellIds = useAtomValue(liveShellEnvironmentIdsAtom);
+  // `threads` leaves out hidden environments, which must not read as deleted threads.
+  const liveEnvironmentIds = new Set([...liveShellIds].filter((id) => serverConfigs.has(id)));
   const activeWorkThreadKeys = useActiveWorkThreadKeys(
     workFilter,
     threads,
@@ -4914,7 +4916,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRevealSta
               searchHighlight={searchHighlight}
               onClearSearch={clearThreadSearch}
             />
-            {scopedProjectGroups.length > 0 && !showEmptyState ? (
+            {scopedProjectGroups.length > 0 && (!showEmptyState || activeWorkFilter) ? (
               <div className="mt-1 flex px-2">
                 <SharedTooltipTrigger
                   label={<T>Show all projects</T>}
