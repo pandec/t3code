@@ -7036,7 +7036,6 @@
   "7d63b633f9abbc41": [["total", "plural", { "other": ["풀 리퀘스트 ", ["total"], "개 중 ", ["closed"], "개 닫음"] }]],
   "57ea90f3b2eb4784": [["closed", "plural", { "other": ["풀 리퀘스트 ", ["closed"], "개 닫음"] }]],
   "095a31bac63ac346": "스레드 풀 리퀘스트를 업데이트할 수 없습니다",
-  "0f5b427987aa98b9": "Draft",
   "9ac86d9a92dfda2c": "현재",
   "bbfee7d6375fc94b": [["count"], "개 중 ", ["position"], "번째"],
   "f52752fa2ecef485": "현재",

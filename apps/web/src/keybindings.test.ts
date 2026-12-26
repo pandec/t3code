@@ -314,22 +314,6 @@ describe("split/new/close terminal shortcuts", () => {
 });
 
 describe("thread navigation helpers", () => {
-  it.each(["MacIntel", "Win32", "Linux x86_64"])(
-    "keeps Ctrl+Tab on desktop, including in the terminal, on %s",
-    (platform) => {
-      const resolve = (press: ShortcutEventLike, isDesktop = true) =>
-        resolveShortcutCommand(press, DEFAULT_RESOLVED_KEYBINDINGS, {
-          platform,
-          context: { isDesktop, terminalFocus: true },
-        });
-      const tab = event({ key: "Tab", code: "Tab", ctrlKey: true });
-      assert.equal(resolve(tab), "thread.recent.next");
-      assert.equal(resolve({ ...tab, shiftKey: true }), "thread.recent.previous");
-      assert.isNull(resolve(tab, false));
-      assert.isNull(resolve({ ...tab, ctrlKey: false, metaKey: true }));
-    },
-  );
-
   it("keeps default thread jumps off the web so the browser can switch tabs", () => {
     const input = event({ key: "1", metaKey: true });
     assert.isNull(

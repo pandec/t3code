@@ -146,8 +146,6 @@ export const SCRIPT_RUN_COMMAND_PATTERN = Schema.TemplateLiteral([
 
 export const KeybindingCommand = Schema.Union([
   Schema.Literals(STATIC_KEYBINDING_COMMANDS),
-  // Older fork keybindings and servers call the forward switch "thread.lastVisited".
-  Schema.Literal("thread.lastVisited"),
   SCRIPT_RUN_COMMAND_PATTERN,
 ]);
 export type KeybindingCommand = typeof KeybindingCommand.Type;

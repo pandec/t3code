@@ -275,6 +275,44 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
     }).pipe(Effect.provide(layerKeybindings())),
   );
 
+  it.effect("keeps Ctrl+Tab on visit history for a config with the fork's old command name", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
+      const raw = [
+        { key: "ctrl+shift+tab", command: "thread.recent.previous", when: "isDesktop" },
+        { key: "mod+shift+[", command: "thread.previous" },
+        { key: "mod+shift+]", command: "thread.next" },
+        { key: "ctrl+tab", command: "thread.lastVisited", when: "isDesktop" },
+      ];
+      yield* fileSystem.writeFileString(keybindingsConfigPath, JSON.stringify(raw));
+      const migrationsPath = path.join(
+        path.dirname(keybindingsConfigPath),
+        "keybindings-migrations",
+      );
+      yield* fileSystem.writeFileString(
+        migrationsPath,
+        "composer.sendBackground:mod+enter\nthread.steerQueuedMessage:ctrl+enter\n",
+      );
+
+      const keybindings = yield* Keybindings.Keybindings;
+      const tabCommands = Effect.gen(function* () {
+        yield* keybindings.syncDefaultKeybindingsOnStartup;
+        const { issues, keybindings: resolved } = yield* keybindings.loadConfigState;
+        assert.deepEqual(issues, []);
+        return resolved
+          .filter((rule) => rule.shortcut.key === "tab" && rule.shortcut.ctrlKey)
+          .map((rule) => rule.command);
+      });
+      const history = ["thread.recent.previous", "thread.recent.next"];
+      assert.deepEqual(yield* tabCommands, history);
+      // Upstream's one-time shortcut changes are recorded now and must not have moved the rules.
+      assert.include(yield* fileSystem.readFileString(migrationsPath), "thread.next:add-ctrl+tab");
+      assert.deepEqual(yield* tabCommands, history);
+    }).pipe(Effect.provide(layerKeybindings())),
+  );
+
   it.effect("moves configs saved with Cmd+Shift+3/4 usage shortcuts to the macOS ones", () =>
     Effect.gen(function* () {
       const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;

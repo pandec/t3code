@@ -114,6 +114,22 @@ const LATE_DEFAULT_KEYBINDINGS: ReadonlyArray<{
   readonly add?: KeybindingRule;
   readonly replaceWith?: KeybindingRule;
 }> = [
+  // Fork: upstream also turns saved Ctrl+Tab thread.recent.* rules into sidebar order. The fork
+  // leaves them out, because there those rules are the user's choice to switch by history.
+  // Stable releases before 0.1.17 never had the thread.recent.* defaults above, and 0.1.17 recorded
+  // those IDs without adding Ctrl+Tab, so these need their own.
+  {
+    id: "thread.next:add-ctrl+tab",
+    match: defaultKeybinding("thread.next", "mod+shift+]"),
+    onlyStock: true,
+    add: defaultKeybinding("thread.next", "ctrl+tab"),
+  },
+  {
+    id: "thread.previous:add-ctrl+shift+tab",
+    match: defaultKeybinding("thread.previous", "mod+shift+["),
+    onlyStock: true,
+    add: defaultKeybinding("thread.previous", "ctrl+shift+tab"),
+  },
   {
     id: "composer.sendBackground:mod+enter",
     match: defaultKeybinding("composer.sendBackground", "mod+alt+enter"),
@@ -198,7 +214,14 @@ function encodeWhenAst(node: KeybindingWhenNode): string {
 
 const RawKeybindingsEntries = fromLenientJson(Schema.Array(Schema.Unknown));
 const RawKeybindingsEntriesPrettyJson = fromJsonStringPretty(Schema.Array(Schema.Unknown));
-const decodeKeybindingRuleExit = Schema.decodeUnknownExit(KeybindingRule);
+const decodeCurrentKeybindingRuleExit = Schema.decodeUnknownExit(KeybindingRule);
+// Fork: configs saved before upstream's switcher call the forward switch "thread.lastVisited".
+const decodeKeybindingRuleExit = (entry: unknown) =>
+  decodeCurrentKeybindingRuleExit(
+    Predicate.isObject(entry) && "command" in entry && entry.command === "thread.lastVisited"
+      ? { ...entry, command: "thread.recent.next" }
+      : entry,
+  );
 const decodeResolvedKeybindingFromConfigExit = Schema.decodeExit(ResolvedKeybindingFromConfig);
 const decodeRawKeybindingsEntriesExit = Schema.decodeUnknownExit(RawKeybindingsEntries);
 const encodeRawKeybindingsEntriesPrettyJson = Schema.encodeEffect(RawKeybindingsEntriesPrettyJson);

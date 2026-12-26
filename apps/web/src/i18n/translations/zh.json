@@ -6829,7 +6829,6 @@
   "7d63b633f9abbc41": [["total", "plural", { "other": ["已关闭 ", ["total"], " 个 pull request 中的 ", ["closed"], " 个"] }]],
   "57ea90f3b2eb4784": [["closed", "plural", { "other": ["已关闭 ", ["closed"], " 个 pull request"] }]],
   "095a31bac63ac346": "无法更新会话的 pull request",
-  "0f5b427987aa98b9": "Draft",
   "9ac86d9a92dfda2c": "当前",
   "bbfee7d6375fc94b": ["第 ", ["position"], " 个，共 ", ["count"], " 个"],
   "f52752fa2ecef485": "当前",

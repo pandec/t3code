@@ -165,8 +165,8 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
   { key: "mod+shift+]", command: "thread.next" },
   { key: "cmd+shift+[", command: "terminal.previous", when: "terminalFocus && isMac" },
   { key: "cmd+shift+]", command: "terminal.next", when: "terminalFocus && isMac" },
-  { key: "ctrl+tab", command: "thread.recent.next", when: "isDesktop" },
-  { key: "ctrl+shift+tab", command: "thread.recent.previous", when: "isDesktop" },
+  { key: "ctrl+tab", command: "thread.next", when: "isDesktop" },
+  { key: "ctrl+shift+tab", command: "thread.previous", when: "isDesktop" },
   { key: "mod+shift+c", command: "thread.copyReference", when: "!terminalFocus" },
   { key: "mod+shift+s", command: "thread.settle", when: "!terminalFocus" },
   { key: "mod+shift+p", command: "thread.pin", when: "!terminalFocus" },
@@ -586,7 +586,6 @@ export function mergeWithDefaultKeybindings(
   }
 
   const overriddenCommands = new Set(custom.map((binding) => binding.command));
-  if (overriddenCommands.has("thread.lastVisited")) overriddenCommands.add("thread.recent.next");
   const retainedDefaults = DEFAULT_RESOLVED_KEYBINDINGS.filter(
     (binding) => !overriddenCommands.has(binding.command),
   );
