@@ -228,18 +228,6 @@ import {
 } from "./openRouterCredits.ts";
 import { MessageSpeechThreadInput, MessageSpeechThreadUpdate } from "./voice.ts";
 import {
-  LinearComment,
-  LinearCommentsInput,
-  LinearCommentsResult,
-  LinearConfigureInput,
-  LinearCreateCommentInput,
-  LinearIssue,
-  LinearIssueInput,
-  LinearRpcError,
-  LinearStatus,
-  LinearStatusInput,
-} from "./linear.ts";
-import {
   LabsActionInput,
   LabsActionResult,
   LabsError,
@@ -720,11 +708,6 @@ export const WS_METHODS = {
   openRouterCreditsRead: "openRouterCredits.read",
   openRouterCreditsConfigure: "openRouterCredits.configure",
   voiceSubscribeMessageSpeech: "voice.subscribeMessageSpeech",
-  linearStatus: "linear.status",
-  linearConfigure: "linear.configure",
-  linearIssue: "linear.issue",
-  linearComments: "linear.comments",
-  linearCreateComment: "linear.createComment",
   labsSubscribe: "labs.subscribe",
   labsGetInventory: "labs.getInventory",
   labsPrepareThread: "labs.prepareThread",
@@ -1327,38 +1310,6 @@ const WsVoiceSubscribeMessageSpeechRpc = Rpc.make(WS_METHODS.voiceSubscribeMessa
   success: MessageSpeechThreadUpdate,
   error: EnvironmentAuthorizationError,
   stream: true,
-});
-
-const LinearRpcErrors = Schema.Union([LinearRpcError, EnvironmentAuthorizationError]);
-
-const WsLinearStatusRpc = Rpc.make(WS_METHODS.linearStatus, {
-  payload: LinearStatusInput,
-  success: LinearStatus,
-  error: EnvironmentAuthorizationError,
-});
-
-const WsLinearConfigureRpc = Rpc.make(WS_METHODS.linearConfigure, {
-  payload: LinearConfigureInput,
-  success: LinearStatus,
-  error: LinearRpcErrors,
-});
-
-const WsLinearIssueRpc = Rpc.make(WS_METHODS.linearIssue, {
-  payload: LinearIssueInput,
-  success: LinearIssue,
-  error: LinearRpcErrors,
-});
-
-const WsLinearCommentsRpc = Rpc.make(WS_METHODS.linearComments, {
-  payload: LinearCommentsInput,
-  success: LinearCommentsResult,
-  error: LinearRpcErrors,
-});
-
-const WsLinearCreateCommentRpc = Rpc.make(WS_METHODS.linearCreateComment, {
-  payload: LinearCreateCommentInput,
-  success: LinearComment,
-  error: LinearRpcErrors,
 });
 
 // Fork: SP Labs (see labs.ts).
@@ -3079,11 +3030,6 @@ export const WsRpcGroup = RpcGroup.make(
   WsOpenRouterCreditsReadRpc,
   WsOpenRouterCreditsConfigureRpc,
   WsVoiceSubscribeMessageSpeechRpc,
-  WsLinearStatusRpc,
-  WsLinearConfigureRpc,
-  WsLinearIssueRpc,
-  WsLinearCommentsRpc,
-  WsLinearCreateCommentRpc,
   WsLabsSubscribeRpc,
   WsLabsGetInventoryRpc,
   WsLabsPrepareThreadRpc,

@@ -106,7 +106,6 @@ import { ScrollArea } from "~/components/ui/scroll-area";
 import { PanelTabCloseButton } from "~/components/ui/panel-tab-close-button";
 import { faviconUrlForOrigin } from "@t3tools/shared/favicon";
 import { useTheme } from "~/hooks/useTheme";
-import { LinearIcon } from "./Icons";
 import { useDeviceState } from "~/state/device";
 import type { PreviewPanelInlineSize } from "~/hooks/usePreviewPanelInlineSize";
 import {
@@ -714,8 +713,6 @@ function surfaceTitle(
       );
     case "pull-request":
       return `#${surface.number}`;
-    case "linear-issue":
-      return surface.identifier;
     case "pull-requests":
       return resolve(msg("Linked items"));
     case "labs":
@@ -822,8 +819,6 @@ function SurfaceIcon({
           seed={pullRequestStatusSeed}
         />
       );
-    case "linear-issue":
-      return <LinearIcon className="size-3 shrink-0 text-muted-foreground" />;
     case "pull-requests":
       return <PullRequestGlyph.link className="size-3 shrink-0" />;
     case "labs":

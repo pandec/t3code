@@ -102,11 +102,6 @@ const isClosedViewEntry = (entry: unknown): entry is ClosedViewEntry => {
         (surface.host === undefined || typeof surface.host === "string") &&
         (surface.url === undefined || typeof surface.url === "string")
       );
-    case "linear-issue":
-      return (
-        typeof surface.identifier === "string" &&
-        surface.id === `linear-issue:${surface.identifier}`
-      );
     case "issue":
       return (
         typeof surface.projectId === "string" &&
@@ -173,7 +168,8 @@ export const useClosedViewStore = create<ClosedViewStoreState>()(
           return createMemoryStorage();
         }
       }),
-      version: 3,
+      // Fork: upstream has 3. The fraction runs the migration once, which drops closed Linear tabs.
+      version: 3.1,
       migrate: (persisted) => {
         const entries = (persisted as Partial<Pick<ClosedViewStoreState, "entries">> | null)
           ?.entries;

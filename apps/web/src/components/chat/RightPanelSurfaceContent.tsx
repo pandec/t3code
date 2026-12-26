@@ -34,7 +34,6 @@ import { getConfiguredPreviewUrls } from "../preview/previewEmptyStateLogic";
 import { pullRequestPanelContext } from "../pullRequest/pullRequestDetail.logic";
 import { PullRequestDetailGhost } from "../pullRequest/PullRequestGhosts";
 import { PullRequestsUnavailableState } from "../pullRequest/PullRequestsUnavailableState";
-import { LinearIssueDetailPanel } from "../linear/LinearIssueDetailPanel";
 import { LabsPanel } from "../labs/LabsPanel";
 import { isOfficeDocumentSurface, keptDocumentSurfaceIds } from "./rightPanelKeptDocuments.logic";
 import {
@@ -107,8 +106,6 @@ interface RightPanelSurfaceContentProps {
   readonly pullRequest: RightPanelPullRequestProps;
   readonly issuesSupported: boolean;
   readonly files: RightPanelFileProps;
-  /** Fork: whether the thread's environment can read Linear issues. */
-  readonly linearIssuesSupported: boolean;
   readonly sideChatParentPanel: SideChatParentPanel;
   readonly onBackToSubagents?: (() => void) | undefined;
   readonly onOpenInMainView?:
@@ -294,18 +291,6 @@ function SelectedSurface(props: RightPanelSurfaceContentProps) {
             visible={visible}
           />
         </Suspense>
-      );
-    case "linear-issue":
-      return (
-        // Keyed by thread too: the same identifier open beside two threads must not share a
-        // comment draft, and the panel reads through the thread's own environment.
-        <LinearIssueDetailPanel
-          key={`${scopedThreadKey(threadRef)}:${surface.id}`}
-          environmentId={props.environmentId}
-          threadRef={threadRef}
-          identifier={surface.identifier}
-          supported={props.linearIssuesSupported}
-        />
       );
     case "pull-request": {
       const pullRequest = props.pullRequest;

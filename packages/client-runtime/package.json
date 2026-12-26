@@ -309,7 +309,6 @@
     "./state/provider-usage-meter": "./src/state/providerUsageMeter.ts",
     "./state/project-accent-colors": "./src/state/projectAccentColors.ts",
     "./state/saved-prompts": "./src/state/savedPrompts.ts",
-    "./state/linear": "./src/state/linear.ts",
     "./state/labs": "./src/state/labs.ts",
     "./state/sessionImport": "./src/state/sessionImport.ts",
     "./state/composer-attachment": "./src/state/composerAttachment.ts",

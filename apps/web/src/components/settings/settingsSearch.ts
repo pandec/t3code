@@ -1795,12 +1795,6 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["balance budget spend management key"],
   },
   {
-    id: "extras-linear",
-    title: "Linear",
-    to: "/settings/extras",
-    searchTerms: ["issues api key team keys workspace"],
-  },
-  {
     id: "extras-sp-labs",
     title: "SP Labs",
     to: "/settings/extras",

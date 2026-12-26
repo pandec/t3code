@@ -30,7 +30,6 @@ import {
 } from "@t3tools/shared/markdownHast";
 
 import { rehypeChipPunctuation } from "../components/chat/markdownChipPunctuation";
-import { linearAutolinkText } from "../components/linear/linearMarkdown.logic";
 import { rehypeHeadingIds } from "../components/chat/markdownFragments";
 import { rehypeTextDirection } from "../components/chat/markdownTextDirection";
 import { setBareLinkMeasure } from "@t3tools/shared/markdownClipboard";
@@ -66,8 +65,6 @@ export interface MarkdownExtensions {
   readonly mediaPage?: { readonly provider: string; readonly url: string };
   /** Expand GitHub `:alias:` emoji shortcodes in prose outside code. */
   readonly githubEmoji?: boolean;
-  /** Fork: bare issue keys of these Linear teams (`SP-123`) link to the issue. */
-  readonly linearTeamKeys?: ReadonlyArray<string>;
   /**
    * Chunked Markdown footnote rendering mode:
    * - `"omit"` hides the per-chunk `<section data-footnotes>`.
@@ -990,12 +987,6 @@ function linkText(value: string, walk: Walk): ElementContent[] | null {
       if (start < part.value.length) linked.push({ type: "text", value: part.value.slice(start) });
       return linked;
     });
-  }
-  const linearTeamKeys = walk.options.extensions.linearTeamKeys;
-  if (linearTeamKeys) {
-    parts = parts.flatMap((part) =>
-      part.type === "text" ? (linearAutolinkText(part.value, linearTeamKeys) ?? [part]) : [part],
-    );
   }
   return parts.length === 1 && parts[0]!.type === "text" ? null : parts;
 }

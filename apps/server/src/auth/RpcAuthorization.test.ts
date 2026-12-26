@@ -74,22 +74,9 @@ describe("RPC authorization scopes", () => {
   });
 
   it("configures vendor credentials under settings write scope", () => {
-    for (const method of [WS_METHODS.openRouterCreditsConfigure, WS_METHODS.linearConfigure]) {
+    for (const method of [WS_METHODS.openRouterCreditsConfigure]) {
       expect(requiredScopeForRpcMethod(method)).toBe(AuthSettingsWriteScope);
     }
-  });
-
-  it("reads Linear issues under read scope and comments under operate scope", () => {
-    for (const method of [
-      WS_METHODS.linearStatus,
-      WS_METHODS.linearIssue,
-      WS_METHODS.linearComments,
-    ]) {
-      expect(requiredScopeForRpcMethod(method)).toBe(AuthOrchestrationReadScope);
-    }
-    expect(requiredScopeForRpcMethod(WS_METHODS.linearCreateComment)).toBe(
-      AuthOrchestrationOperateScope,
-    );
   });
 
   it("lets only a session that operates threads approve sending a feedback report", () => {

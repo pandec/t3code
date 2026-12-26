@@ -1,4 +1,4 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -1154,5 +1154,35 @@ describe("rightPanelStore", () => {
       "diff",
       "file:src/next.ts",
     ]);
+  });
+
+  it("drops Linear tabs that version 17 saved, and keeps its terminal observations", async () => {
+    const threadKey = scopedThreadKey(refA);
+    useRightPanelStore.getState().open(refA, "diff");
+    const { storage, name } = useRightPanelStore.persist.getOptions();
+    const panel = useRightPanelStore.getState().byThreadKey[threadKey]!;
+    const observation = { snapshotId: "snapshot", terminalIds: ["terminal-1"] } as never;
+    await storage!.setItem(name!, {
+      state: {
+        byThreadKey: {
+          [threadKey]: {
+            ...panel,
+            activeSurfaceId: "linear-issue:SP-1",
+            surfaces: [
+              ...panel.surfaces,
+              { kind: "linear-issue", id: "linear-issue:SP-1", identifier: "SP-1" } as never,
+            ],
+          },
+        },
+        terminalObservationsByThreadKey: { [threadKey]: observation },
+      },
+      version: 17,
+    });
+    await useRightPanelStore.persist.rehydrate();
+    const state = useRightPanelStore.getState();
+    const restored = selectThreadRightPanelState(state.byThreadKey, refA);
+    expect(restored.surfaces.map((surface) => surface.kind)).toEqual(["diff"]);
+    expect(restored.activeSurfaceId).not.toBe("linear-issue:SP-1");
+    expect(state.terminalObservationsByThreadKey).toEqual({ [threadKey]: observation });
   });
 });

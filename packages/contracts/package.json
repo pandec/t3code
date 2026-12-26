@@ -43,7 +43,6 @@
     "./issue": "./src/issue.ts",
     "./keybindings": "./src/keybindings.ts",
     "./labs": "./src/labs.ts",
-    "./linear": "./src/linear.ts",
     "./managedPolicy": "./src/managedPolicy.ts",
     "./mcpApps": "./src/mcpApps.ts",
     "./milestones": "./src/milestones.ts",

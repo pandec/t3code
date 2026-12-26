@@ -88,4 +88,20 @@ describe("closedViewStore", () => {
     expect(saved).not.toContain("private.example");
     expect(saved).not.toContain("Private page");
   });
+
+  it("drops closed Linear tabs that version 3 saved, and keeps the rest", async () => {
+    const publicId = useClosedViewStore.getState().remember(diff(refA));
+    const { storage, name } = useClosedViewStore.persist.getOptions();
+    const linear = {
+      ...diff(refA),
+      id: "linear",
+      surface: { kind: "linear-issue", id: "linear-issue:SP-1", identifier: "SP-1" },
+    } as never;
+    await storage!.setItem(name!, {
+      state: { entries: [linear, ...useClosedViewStore.getState().entries] },
+      version: 3,
+    });
+    await useClosedViewStore.persist.rehydrate();
+    expect(useClosedViewStore.getState().entries.map((entry) => entry.id)).toEqual([publicId]);
+  });
 });

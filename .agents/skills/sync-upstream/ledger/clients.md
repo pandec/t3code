@@ -9,7 +9,7 @@ No watchpoint covers this area; the sync owner applies it while resolving confli
 - Ctrl+Tab uses upstream's defaults and upstream's `RecentThreadSwitcher`. The fork adds two things: the switcher records and opens threads in the focused split pane, and saved history shortcuts survive. Leave out upstream's late migrations that turn `thread.recent.*` into sidebar order, and keep the alias for the old `thread.lastVisited` name in the contracts `keybindings.ts`.
 - Snoozing or archiving the open thread leaves the reader on it: drop upstream's forward navigation (snooze) and new draft (archive).
 - The fork keeps its palette submenus, accents, actions and row spacing over upstream's palette; current-thread rows come from upstream's `CommandPaletteThreadActions`.
-- Linear links in web messages (linear.app URLs, bare team keys) open the fork Linear panel; upstream's issue tracker owns every other issue link.
+- Linear links belong to upstream's issue tracker; the fork's Linear panel, link previews and API are removed.
 - Queued-edit recovery keeps the fork's append-and-rescue (`queuedMessageEdit.ts`) over upstream's discard-on-occupied-draft rules.
 
 ## Thread lists and sidebar

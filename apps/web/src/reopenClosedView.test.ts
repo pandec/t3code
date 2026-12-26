@@ -91,22 +91,6 @@ describe("reopenClosedView", () => {
     },
   );
 
-  it("restores a Linear issue tab", async () => {
-    const reopened = await reopenClosedView(
-      {
-        kind: "panel-tab",
-        threadRef,
-        surface: { kind: "linear-issue", id: "linear-issue:ENG-1", identifier: "ENG-1" },
-      },
-      { openPreview: vi.fn(), workspaceAvailable: false },
-    );
-    expect(reopened).toBe(true);
-    const state = selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, threadRef);
-    expect(state.surfaces).toEqual([
-      { kind: "linear-issue", id: "linear-issue:ENG-1", identifier: "ENG-1" },
-    ]);
-  });
-
   it("leaves going to the reopened view's thread to its caller, also from a workflow run", async () => {
     let shown = 0;
     using _page = {

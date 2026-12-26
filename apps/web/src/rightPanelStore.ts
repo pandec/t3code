@@ -28,7 +28,6 @@ const RIGHT_PANEL_KINDS = [
   "device",
   "terminal",
   "pull-request",
-  "linear-issue",
   "pull-requests",
   "labs",
   "subagents",
@@ -94,12 +93,6 @@ export type RightPanelSurface =
       revealUrl?: string;
       detailTab?: PullRequestDetailTab;
     }
-  | {
-      /** A Linear issue opened beside a thread; the identifier lives in the id so several stay open. */
-      id: `linear-issue:${string}`;
-      kind: "linear-issue";
-      identifier: string;
-    }
   | { id: "pull-requests"; kind: "pull-requests" }
   /** Fork: the SP Labs overview, offered in threads of the labs project. */
   | { id: "labs"; kind: "labs" }
@@ -154,7 +147,8 @@ export function decodeThreadSurface(surface: object): ThreadSurface | null {
 }
 
 const RIGHT_PANEL_STORAGE_KEY = "t3code:right-panel-state:v2";
-const RIGHT_PANEL_STORAGE_VERSION = 17;
+// Fork: upstream has 17. The fraction runs the migration once, which drops saved Linear tabs.
+const RIGHT_PANEL_STORAGE_VERSION = 17.1;
 
 export const PULL_REQUESTS_PANEL_REF = scopeThreadRef(
   EnvironmentId.make("pull-requests-panel"),
@@ -224,14 +218,7 @@ interface RightPanelStoreState {
     ref: ScopedThreadRef,
     kind: Exclude<
       RightPanelKind,
-      | "file"
-      | "terminal"
-      | "pull-request"
-      | "linear-issue"
-      | "issue"
-      | "thread"
-      | "linked-thread"
-      | "workflow-run"
+      "file" | "terminal" | "pull-request" | "issue" | "thread" | "linked-thread" | "workflow-run"
     >,
   ) => void;
   /** Opens a side chat or subagent of `ref`'s environment as a tab; `ref` itself has no tab. */
@@ -279,7 +266,6 @@ interface RightPanelStoreState {
       detailTab?: PullRequestDetailTab;
     },
   ) => void;
-  openLinearIssue: (ref: ScopedThreadRef, identifier: string) => void;
   openIssue: (ref: ScopedThreadRef, target: IssueSurfaceTarget) => void;
   /**
    * Makes `target` the panel's one tab, in place of the run it held. The panel opens only the
@@ -365,7 +351,6 @@ const singletonSurface = (
     | "preview"
     | "terminal"
     | "pull-request"
-    | "linear-issue"
     | "issue"
     | "thread"
     | "linked-thread"
@@ -523,17 +508,6 @@ export function pullRequestSurface(target: {
     ...(typeof target.url === "string" ? { url: target.url } : {}),
     ...(target.detailTab === undefined ? {} : { detailTab: target.detailTab }),
   };
-}
-
-export type LinearIssueSurface = Extract<RightPanelSurface, { kind: "linear-issue" }>;
-
-function linearIssueSurfaceId(identifier: string): LinearIssueSurface["id"] {
-  return `linear-issue:${identifier}`;
-}
-
-/** The one shape a Linear surface takes, whether opened now or restored from storage. */
-function linearIssueSurface(identifier: string): LinearIssueSurface {
-  return { id: linearIssueSurfaceId(identifier), kind: "linear-issue", identifier };
 }
 
 /** A pending link belongs to the click that made it, not to a reload or a reopen. */
@@ -942,11 +916,6 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
                       savedIdOf.set(migrated, surface.id);
                       return [migrated];
                     }
-                    if (surface.kind === "linear-issue") {
-                      return typeof surface.identifier === "string" && surface.identifier !== ""
-                        ? [linearIssueSurface(surface.identifier)]
-                        : [];
-                    }
                     if (surface.kind === "issue") {
                       if (
                         typeof surface.projectId !== "string" ||
@@ -1334,12 +1303,6 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
               }),
             };
           }),
-        ),
-      openLinearIssue: (ref, identifier) =>
-        set((state) =>
-          userAction(state, scopedThreadKey(ref), (current) =>
-            upsertSurface(current, linearIssueSurface(identifier)),
-          ),
         ),
       openIssue: (ref, target) =>
         set((state) =>
@@ -1893,7 +1856,20 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
           ),
         ),
       }),
-      migrate: migratePersistedRightPanelState,
+      migrate: (persisted, version) => {
+        const migrated = migratePersistedRightPanelState(persisted);
+        const saved = persisted as Partial<
+          Pick<RightPanelStoreState, "terminalObservationsByThreadKey">
+        > | null;
+        // Fork: 17 already saved today's observations; without them a terminal closed elsewhere
+        // while this client was offline keeps its tab.
+        return version === 17 && saved?.terminalObservationsByThreadKey
+          ? {
+              ...migrated,
+              terminalObservationsByThreadKey: saved.terminalObservationsByThreadKey,
+            }
+          : migrated;
+      },
       onRehydrateStorage: () => (state) => {
         for (const thread of Object.values(state?.byThreadKey ?? {})) {
           for (const surface of thread.surfaces) {
