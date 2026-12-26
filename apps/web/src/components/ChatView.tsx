@@ -340,7 +340,6 @@ import {
   DraftId,
 } from "../composerDraftStore";
 import { type TerminalContextDraft } from "../lib/terminalContext";
-import { draftSubmissionTracker } from "../draftSubmissionState";
 import { collectInlineContextIds } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useKnownTerminalSessions, useThreadRunningTerminalIds } from "../state/terminalSessions";
@@ -1157,14 +1156,6 @@ export default function ChatView(props: ChatViewProps) {
       )
     : undefined;
   const isServerThread = serverThread !== null;
-  // Fork: a draft whose thread now exists is no longer an archive-undo target
-  // (see archiveUndo.ts), so its submission marker can go.
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears the module-level archive-undo submission marker once the draft's thread exists
-  useEffect(() => {
-    if (draftId && isServerThread) {
-      draftSubmissionTracker.clear(draftId);
-    }
-  }, [draftId, isServerThread]);
   const serverThreadProviders = serverThread
     ? (providersByEnvironment.get(serverThread.environmentId) ?? [])
     : [];
