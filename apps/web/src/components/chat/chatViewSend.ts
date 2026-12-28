@@ -1,5 +1,4 @@
 import { CommandId, type EnvironmentId, type ThreadId } from "@t3tools/contracts/baseSchemas";
-import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts/chatAttachment";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { MessageInputOrigin } from "@t3tools/contracts/orchestrationV2";
@@ -30,10 +29,7 @@ import {
   useComposerDraftStore,
   DraftId,
 } from "../../composerDraftStore";
-import {
-  ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
-  collectComposerContextReferences,
-} from "@t3tools/shared/composerContextReferences";
+import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@t3tools/shared/composerContextReferences";
 import { createModelSelection } from "@t3tools/shared/model";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import { getComposerPromptInjectionState, getComposerProviderState } from "./composerProviderState";
@@ -49,7 +45,12 @@ import {
 import { readPreparedConnection } from "../../state/session";
 import { recallableComposerPrompt } from "./composerPromptHistory";
 import { resolveUserMessageContext } from "../../lib/composerContextRecords";
-import { applyMessageContextRestore, planMessageContextRestore } from "./messageContextRestore";
+import {
+  applyMessageContextRestore,
+  hydrateMessageContext,
+  planMessageContextRestore,
+} from "./messageContextRestore";
+import { restoreDraftAttachments } from "./restoreDraftAttachments";
 
 // Kept per route so a send in flight, and the multiple-model selections, survive
 // ChatView remounting while the user navigates.
@@ -210,15 +211,6 @@ export async function rewindToMessage(input: {
       createAssetUrl: input.createAssetUrl,
     });
     const store = useComposerDraftStore.getState();
-    const draft = store.getComposerDraft(draftTarget);
-    if (
-      (draft?.images.length ?? 0) + (draft?.files.length ?? 0) + files.length >
-      PROVIDER_SEND_TURN_MAX_ATTACHMENTS
-    ) {
-      throw new Error(
-        m(msg("Make room for this message's attachments in the composer before rewinding.")),
-      );
-    }
     const commandId = CommandId.make(randomUUID());
     const unrestored = await waitForRevertedMessage(
       input.routeThreadRef,
@@ -260,33 +252,30 @@ export async function rewindToMessage(input: {
     );
     const currentDraft = store.getComposerDraft(draftTarget);
     const currentPrompt = currentDraft?.prompt ?? "";
-    // Chips come back with their context; anything that cannot is kept as its label.
-    const resolvedContext = resolveUserMessageContext(message);
-    const restoredContext = planMessageContextRestore({
-      text: resolvedContext.text,
-      records: resolvedContext.records,
+    const { text, records } = resolveUserMessageContext(message);
+    const hydrated = hydrateMessageContext({
       threadId: input.threadId,
-      environmentId,
-      attachmentLocalIds,
-      existingTerminalContexts: currentDraft?.terminalContexts ?? [],
-      labelUnmatchedReferences: true,
+      sentText: recallableComposerPrompt(text, "all"),
+      context: { version: 1, records },
     });
-    // Every chip left after planning has its restored record.
-    const restoredPrompt = recallableComposerPrompt(
-      restoredContext.text,
-      new Set(
-        collectComposerContextReferences(restoredContext.text).map(
-          (reference) => reference.contextId,
-        ),
-      ),
-    );
+    const restoredContext = planMessageContextRestore({
+      text: hydrated.text,
+      source: hydrated,
+      destination: currentDraft,
+      records,
+      originalPreviewAnnotations: hydrated.originalPreviewAnnotations,
+      attachmentLocalIds,
+      rewindEnvironmentId: environmentId,
+    });
+    const restoredPrompt = restoredContext.text;
     const nextPrompt =
       restoredPrompt.length === 0
         ? currentPrompt
         : currentPrompt.length > 0
           ? `${currentPrompt}\n\n${restoredPrompt}`
           : restoredPrompt;
-    store.setPrompt(draftTarget, nextPrompt);
+    store.setPrompt(draftTarget, nextPrompt, message.inputOrigin);
+    if (hydrated.reply && !currentDraft?.replyTo) store.setReplyTo(draftTarget, hydrated.reply);
     if (restoredPrompt.length > 0) {
       applyMessageContextRestore(draftTarget, restoredContext);
     }
@@ -307,8 +296,7 @@ export async function rewindToMessage(input: {
         restoredFiles.push({ ...attachment, type: "file" });
       }
     });
-    store.addImages(draftTarget, images, { allowDuplicates: true });
-    store.addFiles(draftTarget, restoredFiles, { allowDuplicates: true });
+    restoreDraftAttachments(draftTarget, images, restoredFiles);
     return { error: null, prompt: nextPrompt };
   } catch (error) {
     return {
@@ -345,8 +333,7 @@ export function restoreComposerDraft(
     inputOrigin,
   );
   store.setReplyTo(draftTarget, current?.replyTo ?? snapshot.replyTo);
-  store.addImages(draftTarget, images);
-  store.addFiles(draftTarget, snapshot.files);
+  restoreDraftAttachments(draftTarget, images, snapshot.files);
   store.setTerminalContexts(
     draftTarget,
     withRestored(current?.terminalContexts, snapshot.terminalContexts, (context) => context.id),

@@ -1,13 +1,16 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as TestClock from "effect/testing/TestClock";
 
 import { runClaudeHistoryProcess } from "./claudeHistoryProcess.ts";
 
@@ -21,6 +24,7 @@ function fakeSpawner(result: {
   readonly stdout: string;
   readonly stderr: string;
   readonly code: number;
+  readonly beforeExit?: Effect.Effect<void>;
 }) {
   const commands: Array<RecordedCommand> = [];
   const spawner = ChildProcessSpawner.make((command) => {
@@ -29,7 +33,10 @@ function fakeSpawner(result: {
     return Effect.succeed(
       ChildProcessSpawner.makeHandle({
         pid: ChildProcessSpawner.ProcessId(1),
-        exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(result.code)),
+        exitCode: Effect.as(
+          result.beforeExit ?? Effect.void,
+          ChildProcessSpawner.ExitCode(result.code),
+        ),
         exitStatus: Effect.succeed({
           _tag: "Exited",
           code: ChildProcessSpawner.ExitCode(result.code),
@@ -92,6 +99,31 @@ describe("runClaudeHistoryProcess", () => {
         Effect.provide(NodeServices.layer),
       );
     },
+  );
+
+  it.effect("lets a background copy outlive the default history timeout", () =>
+    Effect.gen(function* () {
+      const done = yield* Deferred.make<void>();
+      const { spawner } = fakeSpawner({
+        stdout: '{"sessionId":"copy"}',
+        stderr: "",
+        code: 0,
+        beforeExit: Deferred.await(done),
+      });
+      const copy = yield* runClaudeHistoryProcess({
+        method: "forkSession",
+        sessionId: "source",
+        options: { readHead: false },
+        environment: {},
+        timeout: "20 minutes",
+      }).pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Effect.forkChild({ startImmediately: true }),
+      );
+      yield* TestClock.adjust("31 seconds");
+      yield* Deferred.succeed(done, undefined);
+      assert.equal(decodeFork(yield* Fiber.join(copy)).sessionId, "copy");
+    }).pipe(Effect.provide(NodeServices.layer)),
   );
 
   it.effect("fails with the worker's stderr when it exits unsuccessfully", () => {

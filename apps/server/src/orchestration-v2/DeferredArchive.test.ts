@@ -42,6 +42,7 @@ import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpSessionRegistryTestkit from "../mcp/McpSessionRegistry.testkit.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
+import { checkpointCapturedEvent, makeCheckpoint } from "../../testkit/CheckpointFixtures.ts";
 import { makeThread } from "../../testkit/PersistenceFixtures.ts";
 import { layerNoTaskFolders } from "../../testkit/ProviderTurnStartFixtures.ts";
 import { ArchiveToolkitHandlersLive } from "../mcp/toolkits/archive/handlers.ts";
@@ -94,6 +95,7 @@ const run = (
   ordinal,
   status,
   requestedAt: at(requestedAt),
+  completedAt: null,
   checkpointId: null,
 });
 const pendingRequest = (
@@ -232,6 +234,33 @@ describe("evaluateDeferredArchive", () => {
     );
   });
 
+  it("cancels a pending worktree removal when the agent reports an unseen blocked action", () => {
+    const completedAt = at("2026-10-01T00:00:02.000Z");
+    const denied = {
+      request: pendingRequest({ removeWorktree: true }),
+      runs: [
+        {
+          ...run("run-1", 1, "completed"),
+          completedAt,
+          permissionDenied: true as const,
+          checkpointId: CheckpointId.make("reviewed"),
+        },
+      ],
+      checkpoints: [
+        { id: CheckpointId.make("reviewed"), runId: RunId.make("run-1"), status: "ready" as const },
+      ],
+    };
+    assert.deepEqual(evaluate(denied), {
+      type: "cancel",
+      detail: ARCHIVE_CANCEL_DETAIL.permissionDenied,
+    });
+    assert.equal(
+      evaluate({ ...denied, thread: { worktreePath: "/work/tree", lastVisitedAt: completedAt } })
+        .type,
+      "archive",
+    );
+  });
+
   it("cancels on a stopped run, newer work, or a workspace change", () => {
     assert.deepEqual(evaluate({ runs: [run("run-1", 1, "interrupted")] }), {
       type: "cancel",
@@ -260,21 +289,44 @@ describe("evaluateDeferredArchive", () => {
 });
 
 describe("evaluateDeferredArchive checkpoint outcome", () => {
-  it("fails on a failed final checkpoint; a missing one (no Git) still archives", () => {
+  it("allows a confirmed size refusal only when keeping the checkout", () => {
     const checkpointId = CheckpointId.make("checkpoint-1");
-    const evaluate = (status: "error" | "missing") =>
+    const target = { ...run("run-1", 1, "completed"), checkpointId };
+    const root = { id: checkpointId, runId: target.id };
+    const evaluate = (
+      checkpoints: Parameters<typeof evaluateDeferredArchive>[0]["checkpoints"],
+      removeWorktree = false,
+      runId: RunId | null = target.id,
+    ) =>
       evaluateDeferredArchive({
         thread: { worktreePath: "/work/tree" },
-        request: pendingRequest(),
-        runs: [{ ...run("run-1", 1, "completed"), checkpointId }],
-        checkpoints: [{ id: checkpointId, status }],
+        request: pendingRequest({ removeWorktree, runId }),
+        runs: [target],
+        checkpoints,
         pendingBackgroundTasks: [],
       });
-    assert.deepEqual(evaluate("error"), {
-      type: "fail",
-      detail: ARCHIVE_CANCEL_DETAIL.checkpointFailed,
-    });
-    assert.equal(evaluate("missing").type, "archive");
+    const error = { ...root, status: "error" as const };
+    const skipped = { ...error, captureSizeLimitExceeded: true as const };
+    const missing = { ...root, status: "missing" as const };
+    const failed = { type: "fail", detail: ARCHIVE_CANCEL_DETAIL.checkpointFailed } as const;
+    assert.deepEqual(evaluate([error]), failed);
+    assert.equal(evaluate([skipped]).type, "archive");
+    assert.equal(evaluate([missing]).type, "archive");
+    assert.deepEqual(evaluate([skipped], true), failed);
+    assert.deepEqual(evaluate([error], false, null), failed);
+    assert.equal(evaluate([skipped], false, null).type, "archive");
+    assert.deepEqual(evaluate([missing], true), failed);
+    assert.deepEqual(evaluate([], true), failed);
+    assert.deepEqual(
+      evaluate(
+        [
+          { ...root, status: "ready" },
+          { ...skipped, id: CheckpointId.make("repo") },
+        ],
+        true,
+      ),
+      failed,
+    );
   });
 
   // Runs complete at the provider's turn end; the capture that can still fail commits later.
@@ -299,7 +351,7 @@ describe("evaluateDeferredArchive checkpoint outcome", () => {
           thread: { worktreePath: "/work/tree" },
           request: pendingRequest(),
           runs,
-          checkpoints: [{ id: checkpointId, status: "error" }],
+          checkpoints: [{ id: checkpointId, runId: RunId.make("run-1"), status: "error" }],
           pendingBackgroundTasks: [],
         });
       const completed = run("run-1", 1, "completed");
@@ -317,6 +369,10 @@ describe("evaluateDeferredArchive checkpoint outcome", () => {
         type: "fail",
         detail: ARCHIVE_CANCEL_DETAIL.checkpointFailed,
       });
+      const unreadable = {
+        get: () => Effect.fail(new EffectOutbox.EffectOutboxError({ operation: "get" })),
+      };
+      assert.equal(evaluate(yield* holdRunsAwaitingCapture(unreadable, [completed])).type, "fail");
     }),
   );
 });
@@ -433,7 +489,7 @@ describe("wake runs", () => {
         thread: { worktreePath: "/work/tree" },
         request: pendingRequest({ runId: RunId.make("run-2") }),
         runs: [parent, wake("run-2", 2, wakeStatus)],
-        checkpoints: [{ id: checkpointId, status }],
+        checkpoints: [{ id: checkpointId, runId: parent.id, status }],
         pendingBackgroundTasks: [],
       });
     const failed = { type: "fail", detail: ARCHIVE_CANCEL_DETAIL.checkpointFailed } as const;
@@ -813,6 +869,7 @@ const sendMessage = (
   threadId: ThreadId,
   name: string,
   dispatchMode: { readonly type: "start_immediately" } | { readonly type: "queue_after_active" },
+  text = "Work",
 ) =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -823,7 +880,7 @@ const sendMessage = (
       commandId: CommandId.make(`${name}-message`),
       threadId,
       messageId: MessageId.make(`${name}-message`),
-      text: "Work",
+      text,
       attachments: [],
       modelSelection,
       dispatchMode,
@@ -1472,19 +1529,40 @@ it.layer(TestLayer)("deferred archive on the orchestrator", (it) => {
       assert.deepEqual(removal.removed, []);
 
       const now = yield* DateTime.now;
+      const checkpointId = CheckpointId.make("remove-after-turn-cp");
       yield* eventSink.commitCommand({
         commandId: CommandId.make("remove-after-turn-complete"),
         threadId,
         commandType: "checkpoint.capture",
         acceptedAt: now,
         events: [
+          checkpointCapturedEvent(
+            "remove-after-turn-checkpoint",
+            makeCheckpoint(
+              threadId,
+              CheckpointScopeId.make("remove-after-turn-scope"),
+              active.ordinal,
+              now,
+              {
+                id: checkpointId,
+                runId: active.id,
+                appRunOrdinal: active.ordinal,
+              },
+            ),
+          ),
           {
             id: EventId.make("remove-after-turn-complete-run"),
             type: "run.updated",
             threadId,
             runId: active.id,
             occurredAt: now,
-            payload: { ...active, status: "completed", startedAt: now, completedAt: now },
+            payload: {
+              ...active,
+              status: "completed",
+              startedAt: now,
+              completedAt: now,
+              checkpointId,
+            },
           },
         ],
         effects: [],
@@ -1501,6 +1579,49 @@ it.layer(TestLayer)("deferred archive on the orchestrator", (it) => {
         thread.archiveRequest?.detail,
         ArchiveWorktreeRemoval.WORKTREE_KEPT_DETAIL.dirty,
       );
+    }),
+  );
+
+  it.effect("keeps the worktree when a completed run has no final checkpoint", () =>
+    Effect.gen(function* () {
+      yield* resetRemoval();
+      const scheduler = yield* ThreadArchiveScheduler.ThreadArchiveScheduler;
+      const threadId = yield* createThread("remove-missing");
+      const active = yield* sendMessage(threadId, "remove-missing", { type: "start_immediately" });
+      const pending = yield* scheduler.schedule({
+        threadId,
+        afterTurn: true,
+        removeWorktree: true,
+      });
+      yield* completeRun(threadId, active, "remove-missing-complete");
+      yield* scheduler.reconcilePending;
+      const thread = yield* threadState(threadId);
+      assert.isNull(thread.archivedAt);
+      assert.equal(thread.archiveRequest?.detail, ARCHIVE_CANCEL_DETAIL.checkpointFailed);
+      assert.deepEqual(removal.removed, []);
+
+      // An older server may already have archived the thread before restarting.
+      const eventSink = yield* EventSink.EventSinkV2;
+      const now = yield* DateTime.now;
+      yield* eventSink.commitCommand({
+        commandId: CommandId.make("remove-missing-legacy"),
+        threadId,
+        commandType: "thread.archive.execute",
+        acceptedAt: now,
+        events: [
+          {
+            id: EventId.make("remove-missing-legacy"),
+            type: "thread.archived",
+            threadId,
+            occurredAt: now,
+            payload: { ...thread, archivedAt: now, archiveRequest: pending.request },
+          },
+        ],
+        effects: [],
+      });
+      yield* scheduler.reconcilePending;
+      assert.equal((yield* threadState(threadId)).archiveRequest?.status, "error");
+      assert.deepEqual(removal.removed, []);
     }),
   );
 
@@ -1540,6 +1661,7 @@ it.layer(TestLayer)("deferred archive on the orchestrator", (it) => {
               appRunOrdinal: active.ordinal,
               ref: CheckpointRef.make("refs/t3/checkpoint-failed"),
               status: "error",
+              captureSizeLimitExceeded: true,
               files: [],
               capturedAt: now,
             },
@@ -1567,6 +1689,13 @@ it.layer(TestLayer)("deferred archive on the orchestrator", (it) => {
       assert.isNull(thread.archivedAt);
       assert.equal(thread.archiveRequest?.status, "error");
       assert.equal(thread.archiveRequest?.detail, ARCHIVE_CANCEL_DETAIL.checkpointFailed);
+      assert.deepEqual(removal.removed, []);
+
+      // An idle retry has no target run. Recovery must still check the last turn.
+      const idle = yield* scheduler.schedule({ threadId, afterTurn: false, removeWorktree: true });
+      assert.isNull(idle.request?.runId);
+      yield* scheduler.reconcilePending;
+      assert.equal((yield* threadState(threadId)).archiveRequest?.status, "error");
       assert.deepEqual(removal.removed, []);
     }),
   );
@@ -1907,17 +2036,23 @@ const retireEffects = (threadId: ThreadId) =>
 it.layer(makeTestLayer({ continueThreadsAfterServerUpdate: true }))(
   "deferred archive across a restart continuation",
   (it) => {
-    it.effect("holds until the continuation resumes the turn, then follows its run", () =>
+    it.effect.each(["Work", "/compact"])("follows the restarted %s run and its snooze", (text) =>
       Effect.gen(function* () {
         const scheduler = yield* ThreadArchiveScheduler.ThreadArchiveScheduler;
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
         const orchestrator = yield* Orchestrator.OrchestratorV2;
-        const threadId = yield* createThread("restart-resume");
-        const source = yield* sendMessage(threadId, "restart-resume", {
-          type: "start_immediately",
+        const name = text === "/compact" ? "restart-compact" : "restart-resume";
+        const threadId = yield* createThread(name);
+        const source = yield* sendMessage(threadId, name, { type: "start_immediately" }, text);
+        yield* orchestrator.dispatch({
+          type: "thread.snooze",
+          commandId: CommandId.make(`${name}-snooze`),
+          threadId,
+          snoozedUntil: null,
+          untilDone: true,
         });
         yield* scheduler.schedule({ threadId, afterTurn: true });
-        yield* recoverWithContinuation(threadId, source, "restart-resume", "cancelled");
+        yield* recoverWithContinuation(threadId, source, name, "cancelled");
 
         // Archive reconciliation can run before the effect worker resumes the agent.
         yield* scheduler.reconcilePending;
@@ -1934,8 +2069,9 @@ it.layer(makeTestLayer({ continueThreadsAfterServerUpdate: true }))(
         const moved = yield* scheduler.status(threadId);
         assert.equal(moved.request?.status, "pending");
         assert.equal(moved.request?.runId, continuation!.id);
+        assert.equal((yield* threadState(threadId)).snoozedUntilRunId, continuation!.id);
 
-        yield* completeRun(threadId, continuation!, "restart-resume-complete");
+        yield* completeRun(threadId, continuation!, `${name}-complete`);
         yield* scheduler.reconcilePending;
         const thread = yield* threadState(threadId);
         assert.isNotNull(thread.archivedAt);

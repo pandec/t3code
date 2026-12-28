@@ -14,6 +14,7 @@ import * as NetService from "@t3tools/shared/Net";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as CliError from "effect/cli/CliError";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { describe, expect } from "vite-plus/test";
 
@@ -177,9 +178,11 @@ describe("t3 app", () => {
               assert(userId !== undefined);
               const expectedUserId =
                 unsafe === "missing owner" ? undefined : unsafe === "owner" ? userId + 1 : userId;
-              const desktop = yield* fakeDesktop({ baseDir }).pipe(
-                Effect.provideService(HostProcess.UserId, expectedUserId),
-              );
+              // Without a user ID, each state directory has its own socket directory.
+              const desktop = yield* fakeDesktop({
+                baseDir,
+                stateSubdirectory: "dev-packaged",
+              }).pipe(Effect.provideService(HostProcess.UserId, expectedUserId));
               const directory = desktop.directory;
               assert(directory !== null);
               if (unsafe === "permissions") {
@@ -197,8 +200,17 @@ describe("t3 app", () => {
               expect(desktop.received).toEqual([]);
               expect(result).toMatchObject({
                 _tag: "Failure",
-                failure: { _tag: "DesktopAppUnreachableError" },
+                failure: {
+                  _tag: "DesktopAppUnreachableError",
+                  cause: {
+                    message:
+                      "The desktop app socket directory is not private or owned by this user.",
+                  },
+                },
               });
+              // The directory problem keeps its cause in the report, not only "start the desktop app".
+              assert(result._tag === "Failure");
+              expect(CliError.getUserMessage(result.failure)).toBeUndefined();
             }).pipe(Effect.scoped),
           "/tmp",
         );
@@ -258,7 +270,10 @@ describe("t3 app", () => {
 
         const error = yield* runCli(["app", "--base-dir", baseDir]).pipe(Effect.flip);
 
-        expect(error).toMatchObject({ _tag: "DesktopAppUnreachableError" });
+        expect(error).toMatchObject({
+          _tag: "UserError",
+          cause: { _tag: "DesktopAppUnreachableError" },
+        });
         expect(packagedDevelopment.received).toHaveLength(0);
         expect(development.received).toHaveLength(0);
       }).pipe(Effect.provideService(HostProcess.HomeDirectory, root), Effect.scoped),

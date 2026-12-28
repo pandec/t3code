@@ -8,7 +8,7 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 
 import { previewAnnotationContextId } from "../../lib/composerContextRecords";
-import { planMessageContextRestore } from "./messageContextRestore";
+import { hydrateMessageContext, planMessageContextRestore } from "./messageContextRestore";
 
 const environmentId = EnvironmentId.make("environment-local");
 const threadId = ThreadId.make("thread:rewind");
@@ -91,22 +91,26 @@ const mention: ComposerContextRecord = {
   path: "README.md",
 };
 
-let nextId = 0;
-const plan = (
+function plan(
   text: string,
   records: ReadonlyArray<ComposerContextRecord>,
-  options: { readonly labelUnmatchedReferences?: boolean } = {},
-) =>
-  planMessageContextRestore({
-    text,
-    records,
+  destination: Parameters<typeof planMessageContextRestore>[0]["destination"] = null,
+) {
+  const source = hydrateMessageContext({
     threadId,
-    environmentId,
-    attachmentLocalIds: new Map([["attachment-shot", "local-shot"]]),
-    existingTerminalContexts: [],
-    makeId: () => `fresh-${++nextId}`,
-    ...options,
+    sentText: text,
+    context: { version: 1, records },
   });
+  return planMessageContextRestore({
+    text: source.text,
+    records,
+    source,
+    destination,
+    originalPreviewAnnotations: source.originalPreviewAnnotations,
+    rewindEnvironmentId: environmentId,
+    attachmentLocalIds: new Map([["attachment-shot", "local-shot"]]),
+  });
+}
 
 describe("planMessageContextRestore", () => {
   it("rebuilds each chip's payload and points the text at the rebuilt context", () => {
@@ -150,20 +154,13 @@ describe("planMessageContextRestore", () => {
     expect(restore.threadContexts).toEqual([]);
   });
 
-  it("leaves references without a record alone unless asked to label them", () => {
-    const text = `Keep ${chip(terminal)}`;
-    expect(plan(text, []).text).toBe(text);
-    expect(plan(text, [], { labelUnmatchedReferences: true }).text).toBe("Keep build 2");
+  it("labels references without a record on rewind", () => {
+    expect(plan(`Keep ${chip(terminal)}`, []).text).toBe("Keep build 2");
   });
 
   it("reuses a terminal excerpt the destination draft already holds", () => {
-    const restore = planMessageContextRestore({
-      text: chip(terminal),
-      records: [terminal],
-      threadId,
-      environmentId,
-      attachmentLocalIds: new Map(),
-      existingTerminalContexts: [
+    const restore = plan(chip(terminal), [terminal], {
+      terminalContexts: [
         {
           id: "existing",
           threadId,

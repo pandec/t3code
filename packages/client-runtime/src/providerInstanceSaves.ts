@@ -1,4 +1,8 @@
-import type { ProviderInstanceConfig } from "@t3tools/contracts/providerInstance";
+import type {
+  ProviderInstanceConfig,
+  ProviderInstanceConfigMap,
+  ProviderInstanceId,
+} from "@t3tools/contracts/providerInstance";
 import * as Equal from "effect/Equal";
 
 import type { ProviderInstanceRow } from "./providerInstanceSettings.ts";
@@ -87,4 +91,113 @@ export function savedProviderInstanceRow(
   return explicitInstance === undefined && !row.isDefault
     ? undefined
     : { ...row, explicitInstance };
+}
+
+type TrackedInstances = ReadonlyMap<ProviderInstanceId, ProviderInstanceSaves>;
+
+/** Reconcile unmounted editors too, including a reset that makes its row disappear. */
+export function observeProviderInstances(
+  stored: TrackedInstances,
+  streamed: ProviderInstanceConfigMap,
+) {
+  let changes: Map<ProviderInstanceId, ProviderInstanceSaves> | undefined;
+  let instances: Record<ProviderInstanceId, ProviderInstanceConfig> | undefined;
+  for (const [id, saves] of stored) {
+    const current = observeProviderInstance(saves, streamed[id]);
+    if (current !== saves) {
+      changes ??= new Map(stored);
+      if (current.reply || current.inFlight) changes.set(id, current);
+      else changes.delete(id);
+    }
+    if (current.reply) {
+      instances ??= { ...streamed };
+      if (current.reply.instance) instances[id] = current.reply.instance;
+      else delete instances[id];
+    }
+  }
+  return { saves: changes ?? stored, instances: instances ?? streamed };
+}
+
+type Fields = Readonly<Record<string, unknown>>;
+
+const asFields = (value: unknown): Fields | null =>
+  value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Fields) : null;
+
+function rebaseFields(
+  base: Fields,
+  next: Fields,
+  latest: Fields,
+  rebase: (key: string, base: unknown, next: unknown, latest: unknown) => unknown,
+): Fields {
+  const rebased: Record<string, unknown> = { ...latest };
+  for (const key of new Set([...Object.keys(base), ...Object.keys(next)])) {
+    if (Equal.equals(base[key], next[key])) continue;
+    const value = Equal.equals(base[key], latest[key])
+      ? next[key]
+      : rebase(key, base[key], next[key], latest[key]);
+    if (value === undefined) delete rebased[key];
+    else rebased[key] = value;
+  }
+  return rebased;
+}
+
+type Environment = NonNullable<ProviderInstanceConfig["environment"]>;
+
+function rebaseEnvironment(
+  base: Environment = [],
+  next: Environment = [],
+  latest: Environment = [],
+): Environment {
+  const changed = (from: Environment, to: Environment) =>
+    from.filter((entry) => !to.some((candidate) => Equal.equals(candidate, entry)));
+  const written = changed(next, base);
+  const replaced = new Set([...changed(base, next), ...written].map((entry) => entry.name));
+  return [...latest.filter((entry) => !replaced.has(entry.name)), ...written];
+}
+
+function rebaseConfigField(key: string, before: unknown, after: unknown, current: unknown) {
+  if (key !== "customModelIcons") return after;
+  // Icon changes are independent per slug, including clearing the last override.
+  const icons = new Map(Object.entries(asFields(current) ?? {}));
+  const base = new Map(Object.entries(asFields(before) ?? {}));
+  const next = new Map(Object.entries(asFields(after) ?? {}));
+  for (const slug of new Set([...base.keys(), ...next.keys()])) {
+    if (base.get(slug) === next.get(slug)) continue;
+    if (next.has(slug)) icons.set(slug, next.get(slug));
+    else icons.delete(slug);
+  }
+  return icons.size === 0 ? undefined : Object.fromEntries(icons);
+}
+
+/**
+ * An edit made against `base`, carried over to `latest`. A save replaces the whole instance, so one
+ * made before the previous save landed must bring that save's changes along.
+ */
+export function rebaseProviderInstance(
+  base: ProviderInstanceConfig,
+  next: ProviderInstanceConfig,
+  latest: ProviderInstanceConfig,
+): ProviderInstanceConfig {
+  if (Equal.equals(base, latest)) return next;
+  return rebaseFields({ ...base }, { ...next }, { ...latest }, (key, before, after, current) => {
+    if (key === "environment") {
+      return rebaseEnvironment(
+        before as Environment | undefined,
+        after as Environment | undefined,
+        current as Environment | undefined,
+      );
+    }
+    if (key === "usageSource" && base.usageSource && next.usageSource) {
+      const source = latest.usageSource;
+      if (source?.kind !== next.usageSource.kind) return source;
+      // The key and its redaction flag form one field. URL edits keep the server's copy.
+      return base.usageSource.managementUrl !== next.usageSource.managementUrl
+        ? { ...source, managementUrl: next.usageSource.managementUrl }
+        : { ...next.usageSource, managementUrl: source.managementUrl };
+    }
+    const fields = [before ?? {}, after ?? {}, current ?? {}].map(asFields);
+    return key === "config" && fields.every((value) => value !== null)
+      ? rebaseFields(fields[0]!, fields[1]!, fields[2]!, rebaseConfigField)
+      : after;
+  }) as unknown as ProviderInstanceConfig;
 }

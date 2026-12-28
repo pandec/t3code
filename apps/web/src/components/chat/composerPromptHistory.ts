@@ -8,7 +8,6 @@ import {
 import {
   ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
   collectComposerContextReferences,
-  replaceComposerContextReferences,
 } from "@t3tools/shared/composerContextReferences";
 import {
   indexOfStandaloneTerminalLabel,
@@ -121,7 +120,7 @@ function stripInlineTerminalLabels(prompt: string, headers: ReadonlyArray<string
 
 export function recallableComposerPrompt(
   messageText: string,
-  keptContextIds: ReadonlySet<string> = new Set(),
+  keptContextIds: ReadonlySet<string> | "all" = new Set(),
 ): string {
   let prompt = trimMessageText(messageText);
   if (prompt.startsWith(CLAUDE_ULTRATHINK_PREFIX)) {
@@ -154,13 +153,15 @@ export function recallableComposerPrompt(
   }
   prompt = stripInlineTerminalLabels(prompt.slice(0, end), terminalHeaders);
 
-  // Chips without a record the draft can hold would render as unavailable.
-  for (const reference of collectComposerContextReferences(prompt).toReversed()) {
-    if (keptContextIds.has(reference.contextId)) continue;
-    let { start, end } = reference;
-    if (prompt[end] === " ") end += 1;
-    else if (prompt[start - 1] === " ") start -= 1;
-    prompt = prompt.slice(0, start) + prompt.slice(end);
+  // Rewind rebuilds the chips separately. History only keeps mentions the draft can hold.
+  if (keptContextIds !== "all") {
+    for (const reference of collectComposerContextReferences(prompt).toReversed()) {
+      if (keptContextIds.has(reference.contextId)) continue;
+      let { start, end } = reference;
+      if (prompt[end] === " ") end += 1;
+      else if (prompt[start - 1] === " ") start -= 1;
+      prompt = prompt.slice(0, start) + prompt.slice(end);
+    }
   }
 
   const trimmed = trimMessageText(prompt);
@@ -173,27 +174,16 @@ export function recallableComposerPrompt(
   return trimmed;
 }
 
-/**
- * A sent message's text as the composer can hold it, with the mention records its chips need.
- * `attachmentChips` maps the context ids of attachments put back in the draft to their new chips.
- */
 function recallComposerMessage(
   message: Pick<ComposerPromptHistoryMessage, "text" | "context">,
-  attachmentChips: ReadonlyMap<string, string> = new Map(),
 ): Pick<ComposerPromptHistoryEntry, "prompt" | "mentions"> {
   const records = message.context?.records ?? [];
   const threadRecords = records.filter(isThreadContextRecord);
   const environmentRecords = records.filter(isEnvironmentContextRecord);
   const prompt = restoreTrailingTokenSpace(
-    replaceComposerContextReferences(
-      recallableComposerPrompt(
-        message.text,
-        new Set([
-          ...[...threadRecords, ...environmentRecords].map((record) => record.contextId),
-          ...attachmentChips.keys(),
-        ]),
-      ),
-      (occurrence) => attachmentChips.get(occurrence.contextId) ?? occurrence.source,
+    recallableComposerPrompt(
+      message.text,
+      new Set([...threadRecords, ...environmentRecords].map((record) => record.contextId)),
     ),
     collectComposerPromptInlineTokens,
   );

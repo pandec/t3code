@@ -67,6 +67,7 @@ const run = (id: string, ordinal: number, status: OrchestrationV2Run["status"]) 
   ordinal,
   status,
   requestedAt: at("2026-10-01T00:00:00.000Z"),
+  completedAt: null,
   checkpointId: null,
 });
 const thread = {
@@ -191,18 +192,35 @@ describe("evaluateWorktreeSwitch", () => {
   it("fails on a failed final checkpoint; a missing one (no Git) still switches", () => {
     const checkpointId = CheckpointId.make("checkpoint-1");
     const runs = [{ ...run("run-1", 1, "completed"), checkpointId }];
-    assert.deepEqual(evaluate({ runs, checkpoints: [{ id: checkpointId, status: "error" }] }), {
+    const root = { id: checkpointId, runId: pendingSwitch.runId };
+    assert.deepEqual(evaluate({ runs, checkpoints: [{ ...root, status: "error" }] }), {
       type: "fail",
       detail: WORKTREE_SWITCH_DETAIL.checkpointFailed,
     });
-    assert.equal(
-      evaluate({ runs, checkpoints: [{ id: checkpointId, status: "missing" }] }).type,
-      "switch",
-    );
+    assert.equal(evaluate({ runs, checkpoints: [{ ...root, status: "missing" }] }).type, "switch");
     // A capture that failed for good before writing a checkpoint.
     assert.deepEqual(
       evaluate({ runs: [{ ...run("run-1", 1, "completed"), checkpointCaptureFailed: true }] }),
       { type: "fail", detail: WORKTREE_SWITCH_DETAIL.checkpointFailed },
+    );
+  });
+
+  it("only tolerates confirmed size failures for this run, across every captured folder", () => {
+    const checkpointId = CheckpointId.make("root");
+    const runs = [{ ...run("run-1", 1, "completed"), checkpointId }];
+    const root = { id: checkpointId, runId: pendingSwitch.runId, status: "error" as const };
+    const repository = { ...root, id: CheckpointId.make("repository") };
+    const skipped = { ...root, captureSizeLimitExceeded: true as const };
+    const evaluateWith = (
+      checkpoints: Parameters<typeof evaluateWorktreeSwitch>[0]["checkpoints"],
+    ) => evaluate({ runs, checkpoints }).type;
+    assert.equal(evaluateWith([skipped, repository]), "fail");
+    assert.equal(evaluateWith([root, { ...repository, captureSizeLimitExceeded: true }]), "fail");
+    assert.equal(evaluateWith([{ ...skipped, runId: RunId.make("previous") }]), "fail");
+    assert.equal(evaluateWith([{ ...skipped, id: repository.id }]), "fail");
+    assert.equal(
+      evaluateWith([skipped, { ...repository, runId: RunId.make("previous") }]),
+      "switch",
     );
   });
 });
@@ -393,7 +411,7 @@ const completeRun = (
   threadId: ThreadId,
   active: OrchestrationV2Run,
   name: string,
-  checkpointStatus?: "ready" | "error",
+  checkpointStatus?: "ready" | "error" | "size-limit",
 ) =>
   Effect.gen(function* () {
     const eventSink = yield* EventSink.EventSinkV2;
@@ -419,7 +437,8 @@ const completeRun = (
                 ordinalWithinScope: 0,
                 appRunOrdinal: active.ordinal,
                 ref: CheckpointRef.make(`refs/t3/${name}`),
-                status: checkpointStatus,
+                status: checkpointStatus === "size-limit" ? "error" : checkpointStatus,
+                ...(checkpointStatus === "size-limit" ? { captureSizeLimitExceeded: true } : {}),
                 files: [],
                 capturedAt: now,
               },
@@ -483,7 +502,7 @@ it.layer(TestLayer)("deferred worktree switch on the orchestrator", (it) => {
       yield* scheduler.reconcilePending;
       assert.isNull((yield* threadState(threadId)).worktreePath);
 
-      yield* completeRun(threadId, active, "restart");
+      yield* completeRun(threadId, active, "restart", "size-limit");
       // A fresh scheduler (as after a server restart) finds the request from
       // the projection alone and applies it.
       yield* Effect.scoped(

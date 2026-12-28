@@ -175,7 +175,11 @@ export function planBulkArchive<T extends Parameters<typeof archiveDiscardedQueu
 }
 
 export interface ThreadSnoozeShell extends QueuedThreadShell {
-  readonly source?: Pick<EnvironmentThreadShell["source"], "pendingRuntimeRequest">;
+  readonly source?: Pick<
+    EnvironmentThreadShell["source"],
+    "pendingRuntimeRequest" | "latestRunPermissionDenied"
+  >;
+  readonly lastVisitedAt?: string | null | undefined;
   readonly snoozedUntil?: string | null;
   readonly snoozedAt?: string | null;
   /** Fork: the run an "until it's done" snooze waits on. */
@@ -253,11 +257,21 @@ function untilDoneWorkContinues(
 export function canSnoozeUntilDone(
   shell: Pick<
     ThreadSnoozeShell,
-    "latestRun" | "latestTurn" | "pendingBackgroundTasks" | "hasPendingUserInput" | "source"
+    | "latestRun"
+    | "latestTurn"
+    | "pendingBackgroundTasks"
+    | "hasPendingUserInput"
+    | "source"
+    | "lastVisitedAt"
   >,
 ): boolean {
-  // A pending question blocks the work an "until it's done" snooze waits on.
-  if (shell.hasPendingUserInput || shell.source?.pendingRuntimeRequest != null) return false;
+  if (
+    shell.hasPendingUserInput ||
+    shell.source?.pendingRuntimeRequest != null ||
+    hasUnseenPermissionDenial(shell)
+  ) {
+    return false;
+  }
   const latestRunId = runIdOf(latestRunOf(shell));
   return (
     latestRunId !== null && untilDoneWorkContinues({ ...shell, snoozedUntilRunId: latestRunId })
@@ -288,6 +302,7 @@ function runEndedAfterSnooze(shell: ThreadSnoozeShell): string | null {
  * until its timer. Fork: an "until it's done" snooze also wakes when its work ends.
  */
 function threadRaisedHandWhileSnoozed(shell: ThreadSnoozeShell): boolean {
+  if (hasUnseenPermissionDenial(shell) && isUntilDoneSnooze(shell)) return true;
   const request = shell.source?.pendingRuntimeRequest;
   if (shell.hasPendingApprovals || (request != null && request.kind !== "user_input")) return true;
   const questionAt = pendingQuestionAt(shell);
@@ -422,7 +437,7 @@ export function threadWokeAt(
  * while threadWokeAt is non-null; the sidebar colors such wakes like Done.
  */
 export function threadWokeOnFinishedWork(shell: ThreadSnoozeShell): boolean {
-  return isUntilDoneSnooze(shell);
+  return isUntilDoneSnooze(shell) && !hasUnseenPermissionDenial(shell);
 }
 
 const HOUR_MS = 60 * 60 * 1_000;
@@ -792,4 +807,15 @@ export function hasUnseenRunFailure(
   const lastVisitedAtMs = Date.parse(thread.lastVisitedAt);
   if (Number.isNaN(failedAtMs) || Number.isNaN(lastVisitedAtMs)) return true;
   return failedAtMs > lastVisitedAtMs;
+}
+
+/** The latest run ended on tool calls the provider blocked, and the user has not opened it since. */
+export function hasUnseenPermissionDenial(thread: {
+  readonly latestRun?: Pick<SettlementRunLike, "completedAt"> | null;
+  readonly lastVisitedAt?: string | null | undefined;
+  readonly source?: Pick<EnvironmentThreadShell["source"], "latestRunPermissionDenied"> | undefined;
+}): boolean {
+  if (thread.source?.latestRunPermissionDenied !== true) return false;
+  const endedAtMs = Date.parse(thread.latestRun?.completedAt ?? "");
+  return !(Date.parse(thread.lastVisitedAt ?? "") >= endedAtMs);
 }

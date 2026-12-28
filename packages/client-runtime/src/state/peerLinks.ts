@@ -3,7 +3,6 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
   isMovedThreadId,
   linkOriginIsFenced,
-  startedAsSideChat,
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
 import type { PeerLinkSummary, PeerLinkThreadInput } from "@t3tools/contracts/peerLink";
@@ -324,14 +323,6 @@ export const threadCanMoveNow = (
   !threadRuntimeIsActive(thread.runtime) &&
   thread.source.handoffBlocked !== true &&
   !thread.pendingBackgroundTasks.some((task) => task.kind === "subagent");
-
-/**
- * Fork: a fork that shows its source's history cannot move, since a move carries only the
- * thread's own messages; the server refuses it too. Side chats show only their own rows.
- */
-export const threadHandoffInheritsForkHistory = (
-  thread: Pick<OrchestrationV2ThreadShell, "forkedFrom" | "lineage">,
-): boolean => thread.forkedFrom?.type === "run" && !startedAsSideChat(thread.lineage);
 
 /**
  * The machine a move starts on before the user picks: `preferred` while it can take the thread,

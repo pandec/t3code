@@ -308,6 +308,48 @@ describe("beginQueuedRunEdit", () => {
     expect(recovered.context).toBeUndefined();
   });
 
+  it("appends an annotation to an occupied draft after its screenshot download fails", async () => {
+    const threadKey = "env-exit:thread-annotation";
+    const runId = RunId.make("run-1");
+    const runs = queuedRuns(runId);
+    const screenshot = record(image("shot"), 0);
+    const annotation = {
+      version: 1,
+      kind: "preview-annotation",
+      contextId: ComposerContextId.make("annotation"),
+      label: "Button",
+      annotationId: "button",
+      pageUrl: "https://example.com",
+      pageTitle: null,
+      comment: "Keep the cart",
+      targetSummary: "Button",
+      styleChanges: [],
+    } as const;
+    const chip = formatComposerContextReference(annotation);
+    setComposerDraftText(threadKey, "other work");
+    beginQueuedRunEdit(
+      threadKey,
+      {
+        ...edit([image("shot")]),
+        originalText: chip,
+        context: {
+          version: 1,
+          records: [{ ...annotation, screenshotContextId: screenshot.contextId }, screenshot],
+        },
+      },
+      runs,
+    );
+    setComposerDraftText(queuedEditDraftKey(threadKey, runId), `fix ${chip}`);
+    const notice = nextComposerError(threadKey);
+    appAtomRegistry.set(runs, [{ id: runId, status: "running" }]);
+    await notice;
+
+    const recovered = getComposerDraftSnapshot(threadKey);
+    expect(recovered.text).toBe(`other work\n\nfix ${chip}`);
+    expect(recovered.context?.records).toEqual([annotation]);
+    expect(recovered.attachments).toEqual([]);
+  });
+
   it("does not bring back a saved file whose chip the edit removed", async () => {
     const threadKey = "env-exit:thread-unchipped-file";
     const runId = RunId.make("run-1");

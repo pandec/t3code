@@ -1,7 +1,7 @@
 /**
  * Fork: an agent-requested worktree switch applies once its run completes and held background
  * work ends. New work, a stopped run, a checkout change, or an archive (even pending) cancels it;
- * a failed final checkpoint records an error. Pure: shared with `ThreadWorktreeSwitchScheduler`.
+ * a final checkpoint failure other than the size limit records an error.
  */
 import type { CommandId } from "@t3tools/contracts/baseSchemas";
 import type {
@@ -163,7 +163,7 @@ export function evaluateWorktreeSwitch(input: {
     return { type: "cancel", detail: WORKTREE_SWITCH_DETAIL.failed };
   }
   if (target.status !== "completed") return { type: "wait", detail: "The turn has not finished." };
-  if (finalCheckpointFailed(target, input.checkpoints)) {
+  if (finalCheckpointFailed(target, input.checkpoints, "keep")) {
     return { type: "fail", detail: WORKTREE_SWITCH_DETAIL.checkpointFailed };
   }
   if (backgroundWorkHoldsCompletion(input.pendingBackgroundTasks)) {

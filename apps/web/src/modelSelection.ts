@@ -95,6 +95,7 @@ export interface AppModelOption {
   isLegacy?: boolean;
   /** Per-model icon override for custom models (a model icon id). */
   icon?: string;
+  notice?: string;
   isUnavailable?: boolean;
 }
 
@@ -133,6 +134,7 @@ function toAppModelOption(
   if (model.badge) option.badge = model.badge;
   if (model.isDefault) option.isDefault = true;
   if (model.isLegacy) option.isLegacy = true;
+  if (model.notice) option.notice = model.notice;
   return option;
 }
 

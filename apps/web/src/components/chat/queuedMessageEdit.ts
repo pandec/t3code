@@ -1,4 +1,4 @@
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
   ChatAttachment,
   ChatFileAttachment,
@@ -8,12 +8,12 @@ import type {
   ComposerContextId,
   ComposerContextRecord,
   OrchestrationMessageContext,
+  ResponseContextRecord,
 } from "@t3tools/contracts/composerContext";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import * as Equal from "effect/Equal";
 import {
   composerDraftHasUserContent,
-  composerFileDedupKey,
   composerTargetKey,
   useComposerDraftStore,
   type ComposerFileAttachment,
@@ -23,7 +23,13 @@ import {
 import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import { getMessages, msg } from "gt-react";
 import { randomUUID } from "~/lib/utils";
-import { applyMessageContextRestore, planMessageContextRestore } from "./messageContextRestore";
+import {
+  applyMessageContextRestore,
+  draftContextRecords,
+  planMessageContextRestore,
+  type HydratedMessageContext,
+} from "./messageContextRestore";
+import { restoreDraftAttachments } from "./restoreDraftAttachments";
 import { movePendingKeys } from "./pendingKeys";
 import {
   countPreparingComposerImages,
@@ -34,6 +40,10 @@ import {
   attachmentContextRecord,
   isSameComposerContextPayload,
 } from "../../lib/composerContextRecords";
+import {
+  replaceComposerContextReferences,
+  toKindScopedComposerContextId,
+} from "@t3tools/shared/composerContextReferences";
 
 export function isQueuedImageAttachment(
   attachment: ChatAttachment,
@@ -107,20 +117,20 @@ export function recoverQueuedMessageEdit(input: {
   readonly editTarget: ComposerThreadTarget;
   readonly threadTarget: ComposerThreadTarget;
   readonly originalText: string;
-  readonly originalReplyContextId?: ComposerContextId | undefined;
+  readonly originalReplyTo?: ResponseContextRecord | null;
+  readonly originalContextRecords?: ReadonlyArray<ComposerContextRecord>;
   /** True when the edit dropped one of the message's saved attachments. */
   readonly removedSavedAttachments?: boolean;
   /** The queued message's model, staged so a resend uses it. */
-  readonly modelSelection?: ModelSelection;
+  readonly modelSelection?: ModelSelection | undefined;
   /** The model the edit opened with; a different pick in the edit draft wins. */
   readonly originalModelSelection?: ModelSelection;
   /** The queued message's own context, which the edit's original chips still point at. */
   readonly original?: {
     readonly context: OrchestrationMessageContext | undefined;
+    readonly originalPreviewAnnotations: HydratedMessageContext["originalPreviewAnnotations"];
     /** Saved attachment id to the draft id its downloaded copy will get. */
     readonly savedAttachmentLocalIds: ReadonlyMap<string, string>;
-    readonly threadId: ThreadId;
-    readonly environmentId: EnvironmentId;
   };
 }): { readonly outcome: "kept" | "keys" | "clean"; readonly skippedAttachmentCount: number } {
   const store = useComposerDraftStore.getState();
@@ -135,16 +145,12 @@ export function recoverQueuedMessageEdit(input: {
   const hasPreparingImages = countPreparingComposerImages(editKey) > 0;
   const dirty =
     hasPreparingImages ||
+    modelChanged ||
+    input.removedSavedAttachments === true ||
+    !Equal.equals(edit?.replyTo ?? null, input.originalReplyTo ?? null) ||
+    !Equal.equals(edit ? draftContextRecords(edit) : [], input.originalContextRecords ?? []) ||
     (edit !== null &&
-      (edit.prompt !== input.originalText ||
-        edit.replyTo?.contextId !== input.originalReplyContextId ||
-        edit.images.length > 0 ||
-        edit.files.length > 0 ||
-        edit.terminalContexts.length > 0 ||
-        edit.previewAnnotations.length > 0 ||
-        edit.reviewComments.length > 0 ||
-        modelChanged ||
-        input.removedSavedAttachments === true));
+      (edit.prompt !== input.originalText || edit.images.length > 0 || edit.files.length > 0));
   // An edit emptied to nothing has nothing to append, so it leaves like an unchanged one.
   const hasContent =
     hasPreparingImages ||
@@ -166,20 +172,14 @@ export function recoverQueuedMessageEdit(input: {
     return { outcome: "kept", skippedAttachmentCount: 0 };
   }
   const destination = store.getComposerDraft(input.threadTarget);
-  const restoredContext =
-    input.original === undefined
-      ? null
-      : planMessageContextRestore({
-          text: edit.prompt,
-          records: input.original.context?.records ?? [],
-          threadId: input.original.threadId,
-          environmentId: input.original.environmentId,
-          attachmentLocalIds: input.original.savedAttachmentLocalIds,
-          existingTerminalContexts: [
-            ...(destination?.terminalContexts ?? []),
-            ...edit.terminalContexts,
-          ],
-        });
+  const restoredContext = planMessageContextRestore({
+    text: edit.prompt,
+    records: input.original?.context?.records ?? [],
+    attachmentLocalIds: input.original?.savedAttachmentLocalIds ?? new Map(),
+    source: edit,
+    originalPreviewAnnotations: input.original?.originalPreviewAnnotations ?? new Map(),
+    destination,
+  });
   // A draft holds one reply: the thread draft's wins, and a different one from the edit
   // stays as a quote of that response.
   const destinationReply = destination?.replyTo ?? null;
@@ -189,7 +189,7 @@ export function recoverQueuedMessageEdit(input: {
     destinationReply.contextId !== edit.replyTo.contextId
       ? serializeAssistantCitation(edit.replyTo.citation)
       : "";
-  const editText = [replyQuote, restoredContext?.text ?? edit.prompt]
+  const editText = [replyQuote, restoredContext.text]
     .filter((part) => part.trim().length > 0)
     .join(" ");
   const prompt = [destination?.prompt ?? "", editText]
@@ -204,32 +204,7 @@ export function recoverQueuedMessageEdit(input: {
   if (edit.replyTo !== null && destinationReply === null) {
     store.setReplyTo(input.threadTarget, edit.replyTo);
   }
-  if (edit.terminalContexts.length > 0) {
-    store.addTerminalContexts(input.threadTarget, [...edit.terminalContexts], {
-      appendReference: false,
-    });
-  }
-  if (edit.previewAnnotations.length > 0) {
-    store.setPreviewAnnotations(input.threadTarget, [
-      ...(destination?.previewAnnotations ?? []),
-      ...edit.previewAnnotations,
-    ]);
-  }
-  if (edit.reviewComments.length > 0) {
-    store.setReviewComments(input.threadTarget, [
-      ...(destination?.reviewComments ?? []),
-      ...edit.reviewComments,
-    ]);
-  }
-  if (edit.threadContexts.length > 0) {
-    store.addThreadContexts(input.threadTarget, edit.threadContexts, { appendReference: false });
-  }
-  if (edit.environmentContexts.length > 0) {
-    store.addEnvironmentContexts(input.threadTarget, edit.environmentContexts, {
-      appendReference: false,
-    });
-  }
-  if (restoredContext !== null) applyMessageContextRestore(input.threadTarget, restoredContext);
+  applyMessageContextRestore(input.threadTarget, restoredContext);
   if (modelChanged) {
     store.setModelSelection(input.threadTarget, editModelSelection, {
       explicit: true,
@@ -238,17 +213,8 @@ export function recoverQueuedMessageEdit(input: {
   } else if (input.modelSelection !== undefined) {
     store.setModelSelection(input.threadTarget, input.modelSelection, { replaceOptions: true });
   }
-  // Files the thread draft already holds stay behind as duplicates; anything
-  // else left is reported.
   const leftover = store.getComposerDraft(input.editTarget);
-  const destinationFileIds = new Set(destination?.files.map((file) => file.id));
-  const destinationFileKeys = new Set(destination?.files.map(composerFileDedupKey));
-  const skippedAttachmentCount =
-    (leftover?.images.length ?? 0) +
-    (leftover?.files.filter(
-      (file) =>
-        !destinationFileIds.has(file.id) && !destinationFileKeys.has(composerFileDedupKey(file)),
-    ).length ?? 0);
+  const skippedAttachmentCount = (leftover?.images.length ?? 0) + (leftover?.files.length ?? 0);
   discardQueuedEditDraft(input.editTarget);
   return { outcome: "kept", skippedAttachmentCount };
 }
@@ -287,11 +253,28 @@ export async function restoreQueuedEditAttachments(input: {
       files.push({ ...attachment, type: "file" });
     }
   }
-  const store = useComposerDraftStore.getState();
-  const accepted =
-    store.addImages(input.target, images, { allowDuplicates: true, allowOverflow: true }).length +
-    store.addFiles(input.target, files, { allowDuplicates: true, allowOverflow: true }).addedIds
-      .length;
+  const accepted = restoreDraftAttachments(input.target, images, files);
+  if (accepted < input.attachments.length && input.localIds) {
+    // A failed download must not leave an unavailable chip in the rescued text.
+    const store = useComposerDraftStore.getState();
+    const draft = store.getComposerDraft(input.target);
+    const present = new Set([...images, ...files].map((attachment) => attachment.id));
+    const missing = new Set<string>();
+    for (const attachment of input.attachments) {
+      const id = input.localIds.get(attachment.id);
+      if (id && !present.has(id) && (attachment.type === "image" || attachment.type === "file")) {
+        missing.add(toKindScopedComposerContextId(attachment.type, id));
+      }
+    }
+    if (draft && missing.size > 0) {
+      store.setPrompt(
+        input.target,
+        replaceComposerContextReferences(draft.prompt, (chip) =>
+          missing.has(chip.contextId) ? chip.label : chip.source,
+        ),
+      );
+    }
+  }
   return { skippedAttachmentCount: input.attachments.length - accepted };
 }
 

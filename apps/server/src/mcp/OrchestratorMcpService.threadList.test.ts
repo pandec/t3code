@@ -101,21 +101,23 @@ const layer = OrchestratorMcpService.layer.pipe(
                 threads: sorted.slice(cursor, cursor + limit),
               });
             },
-            getShellSnapshot: (options) =>
-              Effect.succeed({
-                schemaVersion: 1,
-                snapshotSequence: 1,
-                threads:
-                  options?.threadIds === undefined
-                    ? inProject(options?.projectId)
-                    : threads.filter((thread) => options.threadIds?.includes(thread.id)),
-                archivedThreads: [],
-              }),
+            readShellSnapshot: (options) =>
+              Effect.succeed(
+                Effect.succeed({
+                  schemaVersion: 1,
+                  snapshotSequence: 1,
+                  threads:
+                    options?.threadIds === undefined
+                      ? inProject(options?.projectId)
+                      : threads.filter((thread) => options.threadIds?.includes(thread.id)),
+                  archivedThreads: [],
+                }),
+              ),
           }),
         ),
         Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
         Layer.provide(ServerSettings.layerTest()),
-        Layer.provide(CommandReceiptStore.layer.pipe(Layer.provide(SqlitePersistence.layerMemory))),
+        Layer.provide(CommandReceiptStore.layer),
       ),
       Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
       Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({
@@ -133,6 +135,7 @@ const layer = OrchestratorMcpService.layer.pipe(
       ServerSettings.layerTest(),
     ),
   ),
+  Layer.provide(SqlitePersistence.layerMemory.pipe(Layer.provide(NodeServices.layer))),
   Layer.provide(NodeCrypto.layer),
 );
 
@@ -182,5 +185,19 @@ it.effect("lists until-done snoozes, which have no wake time, as snoozed", () =>
     expect(snoozed.threads.map((thread) => [thread.threadId, thread.snoozed])).toEqual([
       ["thread:c-until-done", true],
     ]);
+    const agentRow = OrchestratorMcpService.threadListRowFor(
+      {
+        thread: {
+          threadId: ThreadId.make("thread:c-awake"),
+          providerSessionId: "session:list",
+          providerInstanceId: ProviderInstanceId.make("codex"),
+        },
+      },
+      projectC,
+      snoozed.threads[0]!,
+    );
+    expect(agentRow).toMatchObject({ snoozed: true, snoozedUntil: null });
+    const awake = yield* service.listThreads(scope, { projectId: projectC, snoozed: false });
+    expect(awake.threads.map((thread) => thread.threadId)).toEqual(["thread:c-awake"]);
   }).pipe(Effect.provide(layer)),
 );

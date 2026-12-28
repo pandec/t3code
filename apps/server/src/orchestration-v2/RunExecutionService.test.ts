@@ -195,6 +195,7 @@ it("selects only live background items from non-completed settled prior runs", (
 
 const makeRecordingVoiceReply = Effect.gen(function* () {
   const calls = yield* Ref.make<ReadonlyArray<string>>([]);
+  const staged = yield* Ref.make(true);
   const record = (entry: string) => Ref.update(calls, (current) => [...current, entry]);
   const service: AgentVoiceReply.AgentVoiceReplyShape = {
     available: Effect.succeed(true),
@@ -202,7 +203,8 @@ const makeRecordingVoiceReply = Effect.gen(function* () {
     finalizeAttempt: (input) =>
       Effect.gen(function* () {
         yield* record(`finalize:${input.attemptId}:${input.completed}`);
-        if (!input.completed) {
+        const hadRecording = yield* Ref.getAndSet(staged, false);
+        if (!hadRecording || !input.completed) {
           return { events: [], committed: Effect.void, abandoned: Effect.void };
         }
         const messageId = MessageId.make(`voice-reply:${input.attemptId}`);
@@ -309,10 +311,10 @@ it.effect("discards a staged voice reply when the guarded terminal write fails",
   Effect.gen(function* () {
     const voice = yield* makeRecordingVoiceReply;
     const cancellations: Array<ReadonlyArray<string> | undefined> = [];
-    yield* captureRootRunTermination({
+    const { observed } = yield* captureRootRunTermination({
       key: "voice-reply-guard-failed",
       shouldFinalizeRun: () => Effect.succeed(true),
-      // Only the completed write fails; the failure finalization that follows commits.
+      // Recovery keeps the provider terminal, but the first write consumed the recording.
       beforeTerminalWrite: (request) => {
         cancellations.push(request.cancelUnsettledEffects?.effectTypes);
         return cancellations.length === 1
@@ -322,10 +324,14 @@ it.effect("discards a staged voice reply when the guarded terminal write fails",
       events: (ids) => Stream.make(rootTerminalEvent(ids, "completed")),
       agentVoiceReply: voice.service,
     });
-    const calls = yield* Ref.get(voice.calls);
-    assert.deepEqual(cancellations, [undefined, ["provider-turn.steer"]]);
-    assert.include(calls, "abandoned");
-    assert.notInclude(calls, "committed");
+    const ids = backgroundScenarioIds("voice-reply-guard-failed");
+    assert.deepEqual(cancellations, [undefined, undefined]);
+    assert.deepEqual(observed, ["run:completed", "pull-requests-refreshed"]);
+    assert.deepEqual(yield* Ref.get(voice.calls), [
+      `finalize:${ids.attemptId}:true`,
+      "abandoned",
+      `finalize:${ids.attemptId}:true`,
+    ]);
   }),
 );
 
@@ -489,12 +495,18 @@ it.effect("leaves a transferred child's open tool call to the run that took it o
 it.effect("ends the open tool calls of a stream that ends without a root terminal", () =>
   Effect.gen(function* () {
     const voice = yield* makeRecordingVoiceReply;
+    const cancellations: Array<ReadonlyArray<string> | undefined> = [];
     const { written, observed } = yield* captureRootRunTermination({
       key: "stream-end-without-terminal:tool-calls",
       shouldFinalizeRun: () => Effect.succeed(true),
+      beforeTerminalWrite: (request) => {
+        cancellations.push(request.cancelUnsettledEffects?.effectTypes);
+        return Effect.succeed(true);
+      },
       events: (ids) => Stream.make(backgroundTurnItemEvent(ids, "dynamic_tool", "running", 1)),
       agentVoiceReply: voice.service,
     });
+    assert.deepEqual(cancellations, [["provider-turn.steer"]]);
     assert.deepEqual(observed, ["run:failed", "pull-requests-refreshed"]);
     assert.deepEqual(
       written.map((item) => `${item.type}:${item.status}`),

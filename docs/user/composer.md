@@ -64,7 +64,8 @@ Mobile caches a few recently active threads so they open instantly and can be re
 
 ## Custom models and defaults
 
-- **Remembered defaults**: T3 Code remembers your last provider, model, and options for new threads. A project's configured model overrides this. Leaving reasoning level or service tier unset uses the provider's default.
+- **New thread model**: New threads use the project's default model, or the environment's if the project has none or its provider is turned off. Set either in **Settings → Threads** on web or desktop. With no default set, web and desktop reuse the current thread's model or your last pick, and mobile reuses the last model you picked for a new thread. If there is nothing to reuse, T3 Code chooses a model automatically.
+- **Remembered options**: T3 Code remembers the options you last used with a model. Leaving reasoning level or service tier unset uses the provider's default.
 - **Custom models**: Add unlisted models under **Models** on a provider's page in **Settings → Providers** (not supported for Antigravity, which uses its account catalog).
 - **Rename a built-in model across all clients**: Add an entry in the server's `userdata/settings.json`:
 
@@ -201,11 +202,13 @@ How the queue runs:
 
 - **Batching**: When the active turn ends, the waiting messages go in together: the first starts the next turn and the rest join it as steers, in order. A message queued with a different model starts its own turn, and the messages behind it join that turn. If the agent can't steer, queued messages run one turn each.
 - **Steer delay**: A steer waits a few seconds in the queue (default 5; set per device in **Settings → Extras** on web and desktop or **Settings → General** on mobile, 0 to steer immediately). Until then you can edit it, remove it, or press **Steer** to send it at once; on web and desktop, `Enter` in an empty composer sends the newest waiting steer. Editing a waiting steer pauses it; saving or cancelling starts a fresh wait.
-- **Pickup**: Most agents only read new input between steps, so a steer can wait until a long command finishes. Claude moves a running foreground subagent to the background so the steer arrives right away. Until the agent picks it up, the message shows **Waiting for the agent to pick this up** on every device.
-- **Editing**: The original stays in the queue, highlighted, until you save (checkmark) or choose **Cancel** on its row; your earlier draft returns afterwards. The message being edited and those behind it don't start until then. If an editing device sleeps or disconnects, the queue continues after about two minutes. If the message starts or is removed meanwhile, your changes are appended to the composer with the message's model, attachments, and context.
+- **Pickup**: Most agents only read new input between steps, so a steer can wait until a long command finishes. Claude can move eligible shell commands and subagents to the background to pick up a steer sooner. Until the agent picks it up, the message shows **Waiting for the agent to pick this up** on every device.
+- **Editing**: The original stays in the queue, highlighted, until you save (checkmark) or choose **Cancel** on its row; your earlier draft returns afterwards. The message being edited and those behind it don't start until then. If an editing device sleeps or disconnects, the queue continues after about two minutes. If the message starts or is removed meanwhile, T3 Code appends your changes to any existing draft, including the model, attachments, and context chips. Recovery keeps all files, even if the combined draft exceeds the 100-file limit. Remove extra files or split the message before sending.
 - **Mobile**: A pending task isn't sent while you confirm whether to delete it.
 
-If you stop the agent or the server restarts, queued messages pause in order. Click **Resume** in an empty composer (or send a new message that doesn't steer a running turn) to continue. When the provider supports native continuation, **Resume** continues without sending a new prompt.
+If you stop the agent, the server restarts, or you use **Edit from here** on a turn that hit a usage limit, queued messages pause in order. Click **Resume** in an empty composer (or send a new message that doesn't steer a running turn) to continue. When the provider supports native continuation, **Resume** continues without sending a new prompt.
+
+If a restart interrupts `/compact` and [**Continue threads after restarts**](./updating.md#continue-threads-after-restarts) is on, T3 Code retries the compaction. After a successful retry, T3 Code sends only the messages the restart paused for that compaction, in order. Messages you had already paused stay paused.
 
 ## Commands and skills
 

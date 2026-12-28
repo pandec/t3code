@@ -15,6 +15,7 @@ import { resolveWorktreeCleanup } from "@t3tools/shared/projectSettings";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
@@ -49,9 +50,6 @@ import {
 } from "./worktreeInUse.ts";
 import { isFilesystemRoot, managedWorktreesDirectories } from "./worktreesDirectory.ts";
 
-/** Sequences upstream's cleanup does not check: their state is lost with the checkout. */
-const PAUSED_SEQUENCES = ["CHERRY_PICK_HEAD", "REVERT_HEAD", "sequencer"];
-
 const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const refuse = (reason: string, cause?: unknown) =>
   new DeletedThreadWorktreeError({
@@ -85,17 +83,7 @@ const make = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-
-  const hasPausedSequence = Effect.fnUntraced(function* (cwd: string) {
-    const { stdout } = yield* git.execute({
-      operation: "DeletedThreadWorktreeRemoval.pausedSequence",
-      cwd,
-      args: ["rev-parse", ...PAUSED_SEQUENCES.flatMap((name) => ["--git-path", name])],
-    });
-    for (const state of stdout.trimEnd().split(/\r?\n/))
-      if (yield* fs.exists(path.resolve(cwd, state))) return true;
-    return false;
-  });
+  const removalScope = yield* Effect.scope;
 
   /** A symlinked parent (a linked drive) is fine, a symlinked worktree directory is not. */
   const isSymlinked = Effect.fnUntraced(function* (checkout: string) {
@@ -249,7 +237,6 @@ const make = Effect.gen(function* () {
           const reason = yield* locationReason(checkout);
           if (reason !== null) return reason;
           if (!Equal.equals(yield* readRules, rules)) return "settings changed since check";
-          if (yield* hasPausedSequence(checkout)) return "a Git operation is paused";
           return yield* verdict.recheck;
         }).pipe(
           Effect.catch((error) => Effect.succeed(error.message)),
@@ -265,7 +252,8 @@ const make = Effect.gen(function* () {
         };
       });
 
-      yield* withWorkspaceLease(
+      // A disconnect may interrupt the caller, but only server shutdown may cut the removal short.
+      const removal = yield* withWorkspaceLease(
         worktreePath,
         Effect.gen(function* () {
           for (const target of footprint)
@@ -344,7 +332,8 @@ const make = Effect.gen(function* () {
           }
           yield* gitManager.invalidateStatus(input.cwd);
         }).pipe(Effect.scoped),
-      );
+      ).pipe(Effect.forkIn(removalScope));
+      yield* Fiber.join(removal);
     },
     Effect.mapError((cause) =>
       cause._tag === "DeletedThreadWorktreeError"

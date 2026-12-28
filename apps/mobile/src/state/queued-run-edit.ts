@@ -23,6 +23,7 @@ import { markdownMathRanges } from "@t3tools/shared/markdownMath";
 import { collectComposerModelMentions } from "@t3tools/client-runtime/composer-model-mentions";
 import {
   makeQueuedRunEditStore,
+  withoutRemovedScreenshots,
   type QueuedRunsAtom,
 } from "@t3tools/client-runtime/queued-run-edit";
 
@@ -131,6 +132,19 @@ export function rebindQueuedEditContext(
   };
 }
 
+function removeQueuedDraftAttachment(draftKey: string, attachmentId: string): void {
+  removeComposerDraftAttachment(draftKey, attachmentId);
+  // An annotation can still reference its screenshot after the image chip is gone.
+  const { context } = getComposerDraftSnapshot(draftKey);
+  if (!context) return;
+  const kept = context.records.filter(
+    (record) => !("attachmentId" in record) || record.attachmentId !== attachmentId,
+  );
+  if (kept.length !== context.records.length) {
+    setComposerDraftContext(draftKey, { version: 1, records: withoutRemovedScreenshots(kept) });
+  }
+}
+
 /**
  * Fork: a changed edit is appended to the thread's draft even when that draft
  * has other work, with its kept saved attachments downloaded back, its context and
@@ -209,7 +223,7 @@ function restoreQueuedRunEdit(
     saved.forEach((attachment, index) => {
       const localId = savedLocalIds.get(attachment.id);
       if (results[index]?.status === "rejected" && localId !== undefined) {
-        removeComposerDraftAttachment(threadKey, localId);
+        removeQueuedDraftAttachment(threadKey, localId);
       }
     });
     return saved.length - downloaded.length;
@@ -319,7 +333,7 @@ export function removeQueuedRunEditAttachment(threadKey: string, attachmentId: s
   const edit = getQueuedRunEdit(threadKey);
   if (edit === null) return;
   // Its chip goes too, or the saved message keeps a reference to an attachment it no longer has.
-  removeComposerDraftAttachment(queuedEditDraftKey(threadKey, edit.runId), attachmentId);
+  removeQueuedDraftAttachment(queuedEditDraftKey(threadKey, edit.runId), attachmentId);
   queuedRunEdits.update(threadKey, (edit) => ({
     ...edit,
     removedExistingAttachment: true,
@@ -401,8 +415,10 @@ export function resolveQueuedEditPayload(input: {
       "id" in attachment && attachment.id ? [attachment.id] : [],
     ),
   );
-  const records = (rebound?.records ?? []).filter(
-    (record) => !("attachmentId" in record) || liveIds.has(record.attachmentId),
+  const records = withoutRemovedScreenshots(
+    (rebound?.records ?? []).filter(
+      (record) => !("attachmentId" in record) || liveIds.has(record.attachmentId),
+    ),
   );
   // An omitted context keeps the message's old records, so clearing the last one is sent explicitly.
   const clearsRecords = records.length === 0 && (input.edit.context?.records.length ?? 0) > 0;

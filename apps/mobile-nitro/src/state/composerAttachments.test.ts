@@ -7,10 +7,16 @@ import {
   ProjectId,
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
-import { ChatAttachmentId } from "@t3tools/contracts/chatAttachment";
+import {
+  ChatAttachmentId,
+  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
+} from "@t3tools/contracts/chatAttachment";
 import { ComposerContextId } from "@t3tools/contracts/composerContext";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
+import {
+  formatComposerContextReference,
+  threadContextRecord,
+} from "@t3tools/shared/composerContextReferences";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Atom from "effect/reactivity/Atom";
@@ -20,10 +26,13 @@ import { expect, it, vi } from "vite-plus/test";
 import {
   addPastedImages,
   addPastedTextAttachment,
+  attachmentSendBlockReason,
   clearDraftAttachments,
   draftImportsPending,
   moveDraftAttachments,
+  pickDraftAttachments,
   readDraftAttachments,
+  removeDraftAttachment,
   restoreDraftAttachments,
   takeDraftAttachments,
   uploadAttachmentsForSend,
@@ -53,23 +62,28 @@ const {
 
 vi.mock("app-t3uikit", () => ({
   T3UIKit: vi.fn(function () {
-    return { importAttachmentFiles };
+    return { importAttachmentFiles, pickDocuments: importAttachmentFiles };
   }),
 }));
 vi.mock("nitro-ui-core", () => ({ Platform: { OS: "ios" } }));
 vi.mock("./preferences.ts", () => ({
   readPreferences: () => ({ resizeImageAttachments: true }),
 }));
-vi.mock("../platform/native.ts", () => ({
-  randomUUID: () => "id",
-  t3Platform: () => ({
-    readCacheFile: async () => undefined,
-    writeCacheFile: async () => {},
-    uploadCacheFile,
-    cancelUpload: () => {},
-    removeCacheFiles: async () => {},
-  }),
-}));
+vi.mock("../platform/native.ts", () => {
+  let uuid = 0;
+  return {
+    randomUUID: () => `00000000-0000-4000-8000-${String(++uuid).padStart(12, "0")}`,
+    t3Platform: () => ({
+      readDocumentFile: async () => undefined,
+      readCacheFile: async () => undefined,
+      writeDocumentFile: async () => {},
+      writeCacheFile: async () => {},
+      uploadCacheFile,
+      cancelUpload: () => {},
+      removeCacheFiles: async () => {},
+    }),
+  };
+});
 vi.mock("../ui/uikit.ts", () => ({ showAlert: async () => {} }));
 vi.mock("../i18n/messages.ts", () => ({ m: String }));
 vi.mock("../connection/runtime.ts", () => ({ connectionAtomRuntime: {} }));
@@ -276,20 +290,58 @@ it("keeps a moved draft's text ahead of a picture still being copied when it mov
   ]);
 });
 
-it("lands a paste still being written in the draft its queued edit moved to", async () => {
+it("keeps in-flight imports from both drafts through rescue and blocks an oversized send", async () => {
   const { environmentId } = environment("paste-moved", "reconnecting", {
     environment: { capabilities: { fileAttachments: { maxUploadBytes: 1_000_000 } } },
   });
-  const paste = addPastedTextAttachment({ key: "moved-edit", environmentId, text: "a long paste" });
+  const files = Array.from({ length: PROVIDER_SEND_TURN_MAX_ATTACHMENTS }, (_, index) => ({
+    id: `file-${index}`,
+    kind: "file" as const,
+    path: `composer-attachments/${index}.txt`,
+    name: `${index}.txt`,
+    mimeType: "text/plain",
+    sizeBytes: 1,
+    width: 0,
+    height: 0,
+    thumbnailPath: "",
+  }));
+  const key = "moved-thread";
+  const editKey = "moved-edit";
+  restoreDraftAttachments(key, environmentId, files.slice(1));
+  restoreDraftAttachments(editKey, environmentId, files.slice(0, 2));
+  const threadPaste = addPastedTextAttachment({ key, environmentId, text: "thread paste" });
+  const editPaste = addPastedTextAttachment({ key: editKey, environmentId, text: "edit paste" });
+  importAttachmentFiles.mockResolvedValueOnce({
+    attachments: [{ ...files[0]!, path: "composer-attachments/picked.txt", name: "picked.txt" }],
+    failedNames: [],
+  });
+  const pick = pickDraftAttachments({
+    key: editKey,
+    environmentId,
+    source: "files",
+    readExistingCount: () => 0,
+  });
 
-  moveDraftAttachments("moved-edit", "moved-thread", environmentId);
-  expect(draftImportsPending("moved-edit")).toBe(false);
-  expect(draftImportsPending("moved-thread")).toBe(true);
-  await paste;
+  moveDraftAttachments(editKey, key, environmentId, { allowOverflow: true });
+  expect(draftImportsPending(editKey)).toBe(false);
+  expect(draftImportsPending(key)).toBe(true);
+  await Promise.all([threadPaste, editPaste, pick]);
 
-  expect(readDraftAttachments("moved-edit")).toEqual([]);
-  expect(readDraftAttachments("moved-thread")).toHaveLength(1);
-  expect(draftImportsPending("moved-thread")).toBe(false);
+  expect(readDraftAttachments(editKey)).toEqual([]);
+  expect(draftImportsPending(key)).toBe(false);
+  const merged = readDraftAttachments(key);
+  expect(merged.slice(0, files.length)).toEqual([...files.slice(1), files[0]]);
+  expect(merged.slice(files.length).map(({ name }) => name)).toEqual([
+    "pasted-text.txt",
+    "pasted-text.txt",
+    "picked.txt",
+  ]);
+  expect(new Set(merged.map(({ id }) => id)).size).toBe(merged.length);
+  expect(attachmentSendBlockReason(environmentId, merged, {})).not.toBeNull();
+  await addPastedTextAttachment({ key, environmentId, text: "ordinary paste" });
+  expect(readDraftAttachments(key)).toEqual(merged);
+  for (const file of merged.slice(files.length)) removeDraftAttachment(key, environmentId, file.id);
+  expect(attachmentSendBlockReason(environmentId, readDraftAttachments(key), {})).toBeNull();
 });
 
 it("keeps a new chat queued when its upload hits a temporary server error", async () => {
@@ -450,7 +502,7 @@ vi.mock("./threads.ts", () => ({
 const runId = RunId.make("queued");
 let saved: EditQueuedRunInput | undefined;
 
-it("saves without the queued file after deleting its last inline chip", async () => {
+it("saves without the queued file and mention whose chips were deleted", async () => {
   const { beginQueuedRunEdit, composerDraftKey, saveQueuedRunEdit } =
     await import("./threadRun.ts");
   const { environmentId } = environment("backspace", "connected", {
@@ -474,13 +526,14 @@ it("saves without the queued file after deleting its last inline chip", async ()
     mimeType: file.mimeType,
     sizeBytes: file.sizeBytes,
   } as const;
-  const originalText = "Summarize " + formatComposerContextReference(record);
+  const mention = threadContextRecord({ ...ref, threadId: ThreadId.make("other") }, "Other");
+  const originalText = `Summarize ${[record, mention].map(formatComposerContextReference).join(" ")}`;
   beginQueuedRunEdit(ref, {
     runId,
     messageId: MessageId.make("message"),
     originalText,
     existingAttachments: [file],
-    context: { version: 1, records: [record] },
+    context: { version: 1, records: [record, mention] },
     modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
     followsThreadSelection: true,
   });

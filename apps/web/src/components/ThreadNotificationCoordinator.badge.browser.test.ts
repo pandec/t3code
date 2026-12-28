@@ -1,5 +1,5 @@
 import type { AnyRouter } from "@tanstack/react-router";
-import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Atom from "effect/reactivity/Atom";
@@ -103,8 +103,10 @@ vi.mock(import("../threadNotifications"), async (original) => ({
   setNotificationBadge: state.badge,
 }));
 
+import { useRightPanelStore } from "../rightPanelStore";
 import { useUiStateStore } from "../uiStateStore";
 import { startThreadNotifications } from "./ThreadNotificationCoordinator";
+import { useThreadSplitStore } from "./thread-split/threadSplitStore";
 
 let registry: AtomRegistry.AtomRegistry;
 const shellAtom = Atom.family((_id: string) => Atom.make<unknown>(null));
@@ -333,6 +335,29 @@ it.each(["hasPendingApprovals"] as const)(
     expect(TestNotification.sent.map(({ title }) => title)).toEqual([title, title]);
   },
 );
+
+it("asks for input once when a blocked run leaves an awaited monitor behind", async () => {
+  await using app = setup();
+  state.onlyWhenNeeded = true;
+  app.start();
+  const blocked = {
+    ...toV2ThreadShell({
+      ...thread,
+      latestTurn: { turnId: "turn", state: "completed", completedAt: "2026-09-13T07:00:01.000Z" },
+    }),
+    latestRunPermissionDenied: true,
+    pendingBackgroundTasks: [{ taskId: "watch", kind: "monitor", awaited: true }],
+  };
+  state.shells.set("one", { status: "live", snapshot: Option.some({ threads: [blocked] }) });
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
+  expect(TestNotification.sent[0]?.title).toBe("Input needed");
+  state.shells.set("one", {
+    status: "live",
+    snapshot: Option.some({ threads: [{ ...blocked, pendingBackgroundTasks: [] }] }),
+  });
+  await getMessages();
+  expect(TestNotification.sent).toHaveLength(1);
+});
 
 it.each([false])(
   "presents one completion when a monitor ends with a final wake (disconnected: %s)",
@@ -598,31 +623,41 @@ it("notifies like the sidebar when the filtered project has not loaded", async (
   expect(TestNotification.sent.map(({ title }) => title)).toEqual(["Thread completed"]);
 });
 
-it("notifies when a side chat finishes", async () => {
-  await using app = setup();
-  const sideChat = (latestTurn: (typeof thread)["latestTurn"], hasPendingApprovals = false) => ({
-    status: "live",
-    snapshot: Option.some({
-      threads: [
-        toV2ThreadShell({ ...thread, id: "parent" }),
-        {
-          ...toV2ThreadShell({
-            ...thread,
-            id: "side-chat",
-            title: "Side question",
-            latestTurn,
-            hasPendingApprovals,
-          }),
-          lineage: {
-            rootThreadId: "parent",
-            parentThreadId: "parent",
-            relationshipToParent: "fork",
-            sideChat: true,
-          },
+const sideChat = (latestTurn: (typeof thread)["latestTurn"], hasPendingApprovals = false) => ({
+  status: "live",
+  snapshot: Option.some({
+    threads: [
+      toV2ThreadShell({ ...thread, id: "parent" }),
+      {
+        ...toV2ThreadShell({
+          ...thread,
+          id: "side-chat",
+          title: "Side question",
+          latestTurn,
+          hasPendingApprovals,
+        }),
+        lineage: {
+          rootThreadId: "parent",
+          parentThreadId: "parent",
+          relationshipToParent: "fork",
+          sideChat: true,
         },
-      ],
-    }),
-  });
+      },
+    ],
+  }),
+});
+
+it.each(["primary", "secondary"])("opens a finished side chat in the %s pane", async (pane) => {
+  await using app = setup();
+  const split = useThreadSplitStore.getState();
+  await using cleanup = new AsyncDisposableStack();
+  cleanup.defer(() => useThreadSplitStore.setState(split));
+  const parentRef = { environmentId: EnvironmentId.make("one"), threadId: ThreadId.make("parent") };
+  cleanup.defer(() => useRightPanelStore.getState().removeThread(parentRef));
+  if (pane === "secondary") {
+    split.openSecondaryThread({ ...parentRef, threadId: ThreadId.make("other") });
+    split.setSplitMounted(true);
+  }
   state.shells.set("one", sideChat(thread.latestTurn));
   app.start();
   // Its requests notify through the parent, so only the result is its own.
@@ -635,8 +670,74 @@ it("notifies when a side chat finishes", async () => {
   expect(TestNotification.sent[0]?.title).toBe("Thread completed");
   expect(TestNotification.sent[0]?.options.body).toBe("Side question");
   TestNotification.sent[0]!.dispatchEvent(new Event("click"));
-  expect(state.navigate).toHaveBeenCalledWith({
-    to: "/$environmentId/$threadId",
-    params: { environmentId: EnvironmentId.make("one"), threadId: "parent" },
-  });
+  if (pane === "secondary") {
+    expect(useThreadSplitStore.getState().secondaryRef).toEqual(parentRef);
+    expect(state.navigate).not.toHaveBeenCalled();
+  } else {
+    expect(state.navigate).toHaveBeenCalledWith({
+      to: "/$environmentId/$threadId",
+      params: parentRef,
+    });
+  }
 });
+
+it.each([
+  ["completed", "Thread completed"],
+  ["error", "Thread failed"],
+])("notifies once when a finished side chat's follow-up is %s offline", async (result, title) => {
+  await using app = setup();
+  const firstTurn = { turnId: "first", state: result, completedAt: "2026-09-13T07:00:01.000Z" };
+  const first = sideChat(firstTurn);
+  const followUp = sideChat({
+    turnId: "follow-up",
+    state: result,
+    completedAt: "2026-09-13T07:05:00.000Z",
+  });
+  state.shells.set("one", sideChat(firstTurn, true));
+  app.start();
+  // Closing a request that hid the first result must not announce it.
+  state.shells.set("one", first);
+  state.shells.set("one", { ...first, status: "cached" });
+  state.shells.set("one", followUp);
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
+  state.shells.set("one", { ...followUp, status: "cached" });
+  state.shells.set("one", followUp);
+  expect(TestNotification.sent.map((sent) => sent.title)).toEqual([title]);
+});
+
+it.each(["macOS notification", "toast"])(
+  "closes a side chat's %s when its parent opens with it in the panel",
+  async (surface) => {
+    await using app = setup();
+    using _bridge = stubGlobal("desktopBridge", {
+      getClientPlatform: () => "darwin",
+      onNotificationBadgeClear: () => () => {},
+      revealWindow: async () => {},
+    });
+    const parentRef = {
+      environmentId: EnvironmentId.make("one"),
+      threadId: ThreadId.make("parent"),
+    };
+    useRightPanelStore.getState().openThread(parentRef, ThreadId.make("side-chat"));
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(() => useRightPanelStore.getState().removeThread(parentRef));
+    state.inApp = true;
+    focused = surface === "toast";
+    state.toast.mockReturnValue("side-chat-toast");
+    state.shells.set("one", sideChat(thread.latestTurn));
+    app.start();
+    app.openThread("one", "elsewhere");
+    state.shells.set(
+      "one",
+      sideChat({ turnId: "turn", state: "completed", completedAt: "2026-09-13T07:00:01.000Z" }),
+    );
+    const sent = () => (surface === "toast" ? state.toast.mock.calls : TestNotification.sent);
+    await vi.waitFor(() => expect(sent()).toHaveLength(1));
+
+    focused = true;
+    window.dispatchEvent(new Event("focus"));
+    app.openThread("one", "parent");
+    if (surface === "toast") expect(state.closeToast).toHaveBeenCalledWith("side-chat-toast");
+    else expect(TestNotification.sent[0]!.close).toHaveBeenCalledOnce();
+  },
+);

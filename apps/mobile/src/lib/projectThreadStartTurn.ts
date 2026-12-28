@@ -2,7 +2,7 @@ import { CommandId, MessageId, ThreadId, type ProjectId } from "@t3tools/contrac
 import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import type { OrchestrationMessageContext } from "@t3tools/contracts/composerContext";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
-import type { MessageInputOrigin } from "@t3tools/contracts/orchestrationV2";
+import type { MessageInputOrigin, ThreadGroup } from "@t3tools/contracts/orchestrationV2";
 import type { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import {
   deriveThreadTitleSeed,
@@ -38,6 +38,8 @@ export interface ProjectThreadStartTurnSpec {
   readonly worktreeRepositories?: ReadonlyArray<string>;
   /** Fork: custom group the created thread joins; null or absent is Active. */
   readonly customGroupId?: string | null;
+  /** The group the new thread starts in. */
+  readonly group?: ThreadGroup;
 }
 
 export function buildProjectThreadStartTurnInput(
@@ -76,6 +78,7 @@ export function buildProjectThreadStartTurnInput(
         worktreePath: isWorktree ? null : spec.worktreePath,
         createdAt: spec.createdAt,
         ...(spec.customGroupId == null ? {} : { customGroupId: spec.customGroupId }),
+        ...(spec.group ? { group: spec.group } : {}),
       },
       ...(isWorktree
         ? {

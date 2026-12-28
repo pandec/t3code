@@ -4,16 +4,20 @@ import type { SidebarProjectAccentColor } from "@t3tools/contracts/settings";
 import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-grouping";
 import { projectSearchPathTerm } from "@t3tools/shared/paletteSearch";
 import { mSource, T, useGT } from "gt-react";
+import { MessageSquareDashedIcon } from "lucide-react";
 import { Fragment } from "react";
 
 import type { MessageResolver } from "../i18n/messages";
 import type { SidebarProjectSnapshot } from "../sidebarProjectGrouping";
+import type { Project } from "../types";
 import {
   buildCommandPaletteProjectMetadata,
   buildProjectActionItems,
+  type CommandPaletteActionItem,
   type CommandPaletteItemPin,
   type CommandPaletteProject,
   ITEM_ICON_CLASS,
+  newThreadNoProjectIndex,
 } from "./CommandPalette.logic";
 import { EnvironmentMachineIcon } from "./EnvironmentMachineIcon";
 import { ProjectFavicon } from "./ProjectFavicon";
@@ -26,8 +30,9 @@ export interface CommandPaletteProjectLocation {
   readonly machine: EnvironmentMachineKind;
 }
 
+export const NEW_THREAD_NO_PROJECT_VALUE = "new-thread-in:no-project";
+
 interface ProjectItemsInput {
-  readonly projects: ReadonlyArray<CommandPaletteProject>;
   readonly projectGroupByTargetKey: ReadonlyMap<string, SidebarProjectSnapshot>;
   readonly locationByEnvironmentId: ReadonlyMap<EnvironmentId, CommandPaletteProjectLocation>;
   readonly runProject: (project: CommandPaletteProject) => Promise<void>;
@@ -52,7 +57,7 @@ function projectFaviconIcon(input: ProjectItemsInput) {
 
 /** Projects as root search results; a grouped project matches on every member. */
 export function buildProjectSearchItems(
-  input: ProjectItemsInput,
+  input: ProjectItemsInput & { readonly projects: ReadonlyArray<CommandPaletteProject> },
   resolve: MessageResolver = mSource,
 ) {
   const membersOf = (project: CommandPaletteProject) =>
@@ -102,23 +107,38 @@ export function buildProjectSearchItems(
   });
 }
 
-/**
- * Projects as targets of the "New thread in..." submenu, or of one group in
- * the fork's "New thread in group..." submenu when `customGroupId` is set.
- */
+/** Projects to start a thread in or move one to, with the "No project" row in its place. */
 export function buildNewThreadInProjectItems(
   input: ProjectItemsInput & {
-    readonly currentProjectKey: string | null;
-    readonly customGroupId: string | null;
+    readonly customGroupId?: string | null;
     readonly disabledReason?: (project: CommandPaletteProject) => string | null;
+    readonly searchScope: "group" | "project";
+    readonly entries: ReadonlyArray<{
+      readonly group: Pick<SidebarProjectSnapshot, "displayName" | "pinned">;
+      readonly targetProject: Project;
+      readonly isPreferred: boolean;
+    }>;
+    readonly isScratch: (project: Project) => boolean;
+    readonly currentProjectKey: string | null;
+    readonly noProject: Pick<CommandPaletteActionItem, "title" | "shortcutCommand" | "run"> | null;
   },
-) {
-  return buildProjectActionItems({
-    projects: input.projects,
+): CommandPaletteActionItem[] {
+  const entries = input.entries.map((entry) => ({
+    ...entry,
+    isScratch: input.isScratch(entry.targetProject),
+    pinned: entry.group.pinned,
+  }));
+  const items = buildProjectActionItems({
+    projects: entries
+      .filter((entry) => !entry.isScratch)
+      .map(({ group, targetProject }) => ({ ...targetProject, displayName: group.displayName })),
     valuePrefix:
-      input.customGroupId === null ? "new-thread-in" : `new-thread-in-group:${input.customGroupId}`,
+      input.customGroupId == null ? "new-thread-in" : `new-thread-in-group:${input.customGroupId}`,
     searchTerms: (project) => {
-      const group = input.projectGroupByTargetKey.get(`${project.environmentId}:${project.id}`);
+      const group =
+        input.searchScope === "group"
+          ? input.projectGroupByTargetKey.get(`${project.environmentId}:${project.id}`)
+          : undefined;
       const location = input.locationByEnvironmentId.get(project.environmentId);
       return [
         ...(group?.memberProjects.flatMap((member) => {
@@ -140,6 +160,14 @@ export function buildNewThreadInProjectItems(
     runProject: input.runProject,
     ...(input.disabledReason ? { disabledReason: input.disabledReason } : {}),
     ...(input.pin ? { pin: input.pin } : {}),
+  });
+  if (input.noProject === null) return items;
+  return items.toSpliced(newThreadNoProjectIndex(entries), 0, {
+    kind: "action",
+    value: NEW_THREAD_NO_PROJECT_VALUE,
+    searchTerms: ["no project", "without project", "none"],
+    icon: <MessageSquareDashedIcon className={ITEM_ICON_CLASS} />,
+    ...input.noProject,
   });
 }
 

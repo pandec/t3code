@@ -31,6 +31,7 @@ import { isUsageLimitsCommand } from "@t3tools/shared/usageLimits";
 import { isSkillReloadCommand } from "@t3tools/client-runtime/providerSkills";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts/chatAttachment";
 import type {
   ComposerContextRecord,
   ResponseContextRecord,
@@ -725,6 +726,19 @@ export function useComposerSend(input: ComposerSendInput) {
         };
       }
     }
+    if (
+      sendCtx &&
+      !answeringQuestion &&
+      sendCtx.images.length + sendCtx.files.length > PROVIDER_SEND_TURN_MAX_ATTACHMENTS
+    ) {
+      setThreadError(
+        activeThread.id,
+        m(
+          msg`A message can have at most ${{ max: PROVIDER_SEND_TURN_MAX_ATTACHMENTS }} attachments.`,
+        ),
+      );
+      return;
+    }
     const startDraftAttachmentUploads = (
       attachments: ReadonlyArray<ComposerImageAttachment | ComposerFileAttachment>,
     ) => {
@@ -820,6 +834,9 @@ export function useComposerSend(input: ComposerSendInput) {
       const sendsDraft = hasSendableContent && !sendCtx.answeringPendingUserInput;
       sendInFlightRef.current = true;
       if (capabilities.supportsAttachmentUploads) startDraftAttachmentUploads(snapshot.attachments);
+      const inputOrigin = useComposerDraftStore
+        .getState()
+        .getComposerDraft(composerDraftTarget)?.inputOrigin;
       const wasFollowUpDraft = sendsDraft && isFollowUpDraft(composerDraftTarget);
       // Cleared at send, like a regular message, so nothing in it can change or vanish mid-start.
       if (sendsDraft) {
@@ -875,7 +892,11 @@ export function useComposerSend(input: ComposerSendInput) {
           const hadNewDraft = composerDraftHasUserContent(
             useComposerDraftStore.getState().getComposerDraft(composerDraftTarget),
           );
-          restoreComposerDraft(composerDraftTarget, { ...snapshot, draftText: promptAtSend });
+          restoreComposerDraft(
+            composerDraftTarget,
+            { ...snapshot, draftText: promptAtSend },
+            inputOrigin,
+          );
           if (wasFollowUpDraft && !hadNewDraft) markFollowUpDraft(composerDraftTarget);
         }
         for (const image of snapshot.images) {
@@ -1807,11 +1828,14 @@ export function useComposerSend(input: ComposerSendInput) {
     // a reload during the /compact request must not lose the prompt.
     let sentDraftCleared = false;
     const wasFollowUpDraft = isFollowUpDraft(composerDraftTarget);
-    const messageSent = Promise.withResolvers<void>();
+    let markMessageSent!: () => void;
+    const messageSent = new Promise<void>((resolve) => {
+      markMessageSent = resolve;
+    });
     const clearSentDraft = () => {
       if (sentDraftCleared) return;
       sentDraftCleared = true;
-      clearComposerDraftContent(composerDraftTarget, { keepSavedUntil: messageSent.promise });
+      clearComposerDraftContent(composerDraftTarget, { keepSavedUntil: messageSent });
       // The optimistic row owns the draft's blob previews once the draft lets go of them. After
       // leaving the thread during an upload, its previews were already released and the
       // message is never shown, so tracking them would keep them alive past the thread.
@@ -2016,7 +2040,7 @@ export function useComposerSend(input: ComposerSendInput) {
       if (queuedBehindOutbox || sentFromOutbox) {
         clearSentDraft();
         // The row is the saved copy now; keeping the draft's too would show the message twice.
-        messageSent.resolve();
+        markMessageSent();
         dropSentKeepFullHistory();
       }
       let settingsLeftForDrain = false;
@@ -2062,7 +2086,7 @@ export function useComposerSend(input: ComposerSendInput) {
                 createdAt: messageCreatedAt,
                 // An outbox row fails fast instead: the drain sends it once a session returns.
                 waitForSession: !sentFromOutbox,
-                onSent: messageSent.resolve,
+                onSent: markMessageSent,
               },
             });
       const startPromise =
@@ -2356,7 +2380,7 @@ export function useComposerSend(input: ComposerSendInput) {
         }
       }
     }
-    messageSent.resolve();
+    markMessageSent();
     sendInFlightRef.current = false;
     setSetupQueueSendThreadKey((current) => (current === activeThreadKey ? null : current));
     if (!turnStartSucceeded) {
@@ -2368,8 +2392,33 @@ export function useComposerSend(input: ComposerSendInput) {
   };
 
   const onSendLatest = useStableCallback(onSend);
+  const notSentToastId = `chat-send-draft-not-sent:${draftId}`;
+  // Auto balance can move a draft to another machine, and so to another key, while it stays open.
+  const isStillOpen = () => currentRouteThreadKeyRef.current !== null;
   const reportDraftChangedBeforeSend = () => {
-    if (currentRouteThreadKeyRef.current !== routeThreadKey || !activeThread) return;
+    const draft = draftId && useComposerDraftStore.getState().getDraftSession(draftId);
+    // A second send can start the thread while the first one still waits.
+    if (!draft || draft.promotedTo) return;
+    if (!isStillOpen() || !activeThread) {
+      toastManager.add({
+        id: notSentToastId,
+        ...stackedThreadToast({
+          type: "warning",
+          title: m(msg("Message not sent")),
+          description: m(msg("Your new draft was kept.")),
+          timeout: 0,
+          actionProps: {
+            children: m(msg("Open draft")),
+            onClick: () => {
+              void openDraftInActivePane(() =>
+                router.navigate({ to: "/draft/$draftId", params: { draftId } }),
+              );
+            },
+          },
+        }),
+      });
+      return;
+    }
     setThreadError(
       activeThread.id,
       m(msg("Draft changed while preparing this message. Review it and send again.")),
@@ -2406,18 +2455,20 @@ export function useComposerSend(input: ComposerSendInput) {
     if (refresh === null) return onSend(...args);
     const { result, draftReady } = await waitBeforeSend(refresh);
     if (!draftReady) return;
-    if (result === "changed") return reportDraftChangedBeforeSend();
+    if (result === "changed" || !isStillOpen()) return reportDraftChangedBeforeSend();
     if (result) return onSendLatest(...args);
   };
   const sendWithEnvironmentRefreshLatest = useStableCallback(sendWithEnvironmentRefresh);
   const onSendWithRouting = async (...args: Parameters<typeof onSend>) => {
     args[0]?.preventDefault();
+    toastManager.close(notSentToastId);
     const workspaceDefault =
       draftId && !sendInFlightRef.current ? readPendingWorkspaceDefault(draftId) : null;
     if (workspaceDefault === null) return sendWithEnvironmentRefresh(...args);
     const { result, draftReady, sameRoute } = await waitBeforeSend(workspaceDefault);
     if (result === "moved") reportDraftChangedBeforeSend();
-    if (result === false || result === "moved" || !draftReady || !sameRoute) return;
+    if (result === false || result === "moved" || !draftReady) return;
+    if (!sameRoute) return reportDraftChangedBeforeSend();
     return sendWithEnvironmentRefreshLatest(...args);
   };
   // No load-balancing refresh: it bails once the draft is no longer displayed, which is the

@@ -6,7 +6,7 @@ import {
   type ActiveOrder,
   toSortableTimestamp,
 } from "./threadSort.ts";
-import { effectiveSnoozed } from "./threadSettled.ts";
+import { effectiveSnoozed, hasUnseenPermissionDenial } from "./threadSettled.ts";
 
 type WorkingThreadInput = Pick<
   EnvironmentThreadShell,
@@ -20,12 +20,17 @@ type WorkingThreadInput = Pick<
   | "runtime"
   | "remoteWorking"
 > & {
+  readonly lastVisitedAt?: string | null | undefined;
+  readonly source?: Pick<
+    EnvironmentThreadShell["source"],
+    "pendingRuntimeRequest" | "latestRunPermissionDenied"
+  >;
   readonly pendingBackgroundTasks?: EnvironmentThreadShell["pendingBackgroundTasks"] | undefined;
 };
 
 /** Threads busy with work that does not need the user fold into the Working
     section: a running run, or one stopped with background work still running.
-    Approvals, questions (its own or a subagent's), plan prompts, and failures
+    Approvals, questions, plan prompts, unseen permission denials, and failures
     stay in the inbox. */
 export function isThreadWorking(thread: WorkingThreadInput): boolean {
   if ((thread.pendingGuestMessageCount ?? 0) > 0) return false;
@@ -35,7 +40,7 @@ export function isThreadWorking(thread: WorkingThreadInput): boolean {
 /** Like `isThreadWorking`, but a pending guest request does not pause the run itself. */
 export function isThreadRunWorking(thread: WorkingThreadInput): boolean {
   if (thread.hasPendingApprovals || thread.hasPendingUserInput) return false;
-  if (thread.pendingSubagentRequest != null) return false;
+  if (thread.pendingSubagentRequest != null || hasUnseenPermissionDenial(thread)) return false;
   // Fork: work left running after the turn (a command, or a linked environment's
   // task) keeps a thread that did not fail working, unless a plan awaits the user.
   const lingering =
@@ -370,6 +375,7 @@ export function createInboxReturnTracker() {
             thread.pendingSubagentRequest != null ||
             (thread.pendingGuestMessageCount ?? 0) > 0 ||
             (thread.interactionMode === "plan" && thread.hasActionableProposedPlan) ||
+            hasUnseenPermissionDenial(thread) ||
             thread.runtime?.lastError != null ||
             thread.latestRun?.status === "failed";
           const moved =
@@ -512,6 +518,7 @@ function hasUnseenFailure(
 }
 
 type AttentionThreadInput = ThreadKeyInput &
+  Pick<WorkingThreadInput, "source"> &
   Pick<
     EnvironmentThreadShell,
     | "hasPendingApprovals"
@@ -526,7 +533,7 @@ interface Attention {
   readonly approval: boolean;
   readonly input: boolean;
   readonly guests: number;
-  readonly failedRunId: string | null;
+  readonly unseenRunId: string | null;
 }
 
 function attentionOf(thread: AttentionThreadInput): Attention | null {
@@ -534,9 +541,12 @@ function attentionOf(thread: AttentionThreadInput): Attention | null {
     approval: thread.hasPendingApprovals || thread.pendingSubagentRequest === "approval",
     input: thread.hasPendingUserInput || thread.pendingSubagentRequest === "user_input",
     guests: thread.pendingGuestMessageCount ?? 0,
-    failedRunId: hasUnseenFailure(thread) ? (thread.latestRun?.runId ?? null) : null,
+    unseenRunId:
+      hasUnseenFailure(thread) || hasUnseenPermissionDenial(thread)
+        ? (thread.latestRun?.runId ?? null)
+        : null,
   };
-  return attention.approval || attention.input || attention.guests > 0 || attention.failedRunId
+  return attention.approval || attention.input || attention.guests > 0 || attention.unseenRunId
     ? attention
     : null;
 }
@@ -548,13 +558,13 @@ function asksAnew(previous: Attention | undefined, next: Attention): boolean {
     (next.approval && !previous.approval) ||
     (next.input && !previous.input) ||
     next.guests > previous.guests ||
-    (next.failedRunId !== null && next.failedRunId !== previous.failedRunId)
+    (next.unseenRunId !== null && next.unseenRunId !== previous.unseenRunId)
   );
 }
 
 /**
  * A folded group hides its threads, except bolted ones and one that started
- * needing the user (approval, question, guest request, unseen failure) since the
+ * needing the user (approval, question, guest request, unseen failure or denial) since the
  * fold was last toggled. Keep one at module scope; `observe` live shells and
  * `acknowledge` a fold on every toggle. Fold keys are the caller's.
  */

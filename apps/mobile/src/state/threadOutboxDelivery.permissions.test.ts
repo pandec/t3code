@@ -16,7 +16,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { threadOutboxRetryDelayMs, type QueuedThreadMessage } from "./thread-outbox-model";
 
-const state = vi.hoisted(() => ({
+const state = await vi.hoisted(async () => ({
   draftText: "Keep this draft separate",
   cleanups: [] as Array<() => void>,
   delivery: null as {
@@ -64,7 +64,7 @@ const state = vi.hoisted(() => ({
     shellThreadFamilies: false,
     providers: [{ instanceId: "codex", driver: "codex", models: [] }],
     environment: { capabilities: {} },
-    settings: { projectSettingsOverrides: {}, defaultThreadGroupId: null, threadGroups: [] },
+    settings: (await import("@t3tools/contracts/settings")).DEFAULT_SERVER_SETTINGS,
   },
 }));
 vi.mock("react-native", () => ({ Alert: { alert: vi.fn() } }));
@@ -470,6 +470,39 @@ describe("queued task launches", () => {
       },
     });
 
+  it.each([false, true])(
+    "uses only the active group system at launch (threadGroupsEnabled=%s)",
+    async (threadGroupsEnabled) => {
+      const previous = state.config.settings;
+      state.cleanups.push(() => {
+        state.config.settings = previous;
+      });
+      state.config.settings = {
+        ...previous,
+        threadGroupsEnabled,
+        projectSettingsOverrides: { [ProjectId.make("project")]: { defaultThreadGroupId: "work" } },
+        threadGroups: [
+          {
+            id: "work",
+            name: "Work",
+            orderKey: "a",
+            revision: "0000000000000001:a",
+            deleted: false,
+          },
+        ],
+      };
+      const group = { id: "team", name: "Renamed" };
+      appAtomRegistry.set(state.threadShells, [{ ...state.thread, group }]);
+      setOperateGrant("secondary", true);
+      await state.manager.enqueue(queuedTask({ group: { ...group, name: "Old name" } }));
+      await runDrain();
+
+      const created = state.start.mock.calls[0]?.[0].input.bootstrap.createThread;
+      expect(created.group).toEqual(threadGroupsEnabled ? group : undefined);
+      expect(created.customGroupId).toBe(threadGroupsEnabled ? undefined : "work");
+    },
+  );
+
   it("deletes an unsent task when the host reconnects while confirmation is open", async () => {
     const queued = queuedTask();
     const environment = {
@@ -533,6 +566,21 @@ describe("queued task launches", () => {
     vi.advanceTimersByTime(threadOutboxRetryDelayMs(1));
     await settled.promise.finally(release);
   }
+
+  it("retries only local cleanup when removal fails after a successful launch", async () => {
+    setOperateGrant("secondary", true);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    state.cleanups.push(() => vi.useRealTimers());
+    await state.manager.enqueue(queuedTask());
+    state.removeStoredMessage.mockRejectedValueOnce(new Error("disk full"));
+    await runDrain();
+    expect(remaining()).toHaveLength(1);
+    await fireRetry();
+
+    expect(state.start).toHaveBeenCalledOnce();
+    expect(remaining()).toEqual([]);
+    expect(state.draftText).toBe("Keep this draft separate");
+  });
 
   it("resends an unedited launch instead of handing its text back", async () => {
     await loseLaunchReply(queuedTask());

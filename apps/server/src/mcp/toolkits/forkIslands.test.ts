@@ -55,6 +55,8 @@ import * as SourceControlRepositoryService from "../../sourceControl/SourceContr
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
 import * as AgentVoiceReply from "../../voice/AgentVoiceReply.ts";
 import * as ProjectCloneTracker from "../../project/ProjectCloneTracker.ts";
+import * as SqlitePersistence from "../../persistence/Sqlite.ts";
+import * as LaunchNotices from "../LaunchNotices.ts";
 import * as McpHttpServer from "../McpHttpServer.ts";
 import * as McpSignIn from "../../mcpApps/McpSignIn.ts";
 import * as WorkspaceFolders from "../../workspace/WorkspaceFolders.ts";
@@ -106,6 +108,8 @@ const StubServicesLive = Layer.mergeAll(
   Layer.mock(ServerSecretStore.ServerSecretStore)({}),
   Layer.mock(SourceControlRepositoryService.SourceControlRepositoryService)({}),
   Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
+  Layer.mock(LaunchNotices.LaunchNotices)({}),
+  SqlitePersistence.layerMemory.pipe(Layer.provide(NodeServices.layer)),
   Layer.mock(ThreadSearch.ThreadSearch)({}),
   Layer.mock(ThreadArchiveScheduler.ThreadArchiveScheduler)({}),
   Layer.mock(PeerForwarding.PeerForwarding)({}),

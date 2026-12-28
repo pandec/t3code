@@ -131,6 +131,8 @@ interface CommandPaletteVirtualizedResultsProps extends Omit<
   "groups" | "highlightedItemValue"
 > {
   highlight: PaletteHighlight;
+  /** Shows the first row as active until the user highlights one, matching what Enter runs. */
+  highlightsFirstRow: boolean;
   rows: ReadonlyArray<CommandPaletteRow>;
   listRef: RefObject<LegendListRef | null>;
   onHoverItem?: (value: string) => void;
@@ -160,6 +162,7 @@ export function CommandPaletteVirtualizedResults(props: CommandPaletteVirtualize
     keybindings: props.keybindings,
     accentTintIntensityPercent: props.accentTintIntensityPercent,
     pendingItemValue: props.pendingItemValue,
+    highlightsFirstRow: props.highlightsFirstRow,
   };
 
   if (props.rows.length === 0) {
@@ -194,6 +197,7 @@ export function CommandPaletteVirtualizedResults(props: CommandPaletteVirtualize
                   keybindings={props.keybindings}
                   accentTintIntensityPercent={props.accentTintIntensityPercent}
                   highlight={props.highlight}
+                  isDefault={props.highlightsFirstRow && row.itemIndex === 0}
                   isPending={props.pendingItemValue === row.item.value}
                   onHoverItem={onHoverItem}
                   onExecuteItem={onExecuteItem}
@@ -376,10 +380,8 @@ const CommandPaletteResultRow = memo(function CommandPaletteResultRow(props: {
           );
         }
       }}
-      // Base UI reports no hover on the row it already highlights, which can differ from the active row.
-      onMouseMove={() => {
-        if (!props.isActive) props.onHoverItem?.(props.item.value);
-      }}
+      // Base UI reports no hover on the row it already highlights, even if the user never chose it.
+      onMouseMove={() => props.onHoverItem?.(props.item.value)}
       onMouseDown={(event) => {
         event.preventDefault();
       }}
@@ -418,10 +420,14 @@ const CommandPaletteResultRow = memo(function CommandPaletteResultRow(props: {
 
 function HighlightableResultRow({
   highlight,
+  isDefault,
   ...row
 }: Omit<ComponentProps<typeof CommandPaletteResultRow>, "isActive"> & {
   highlight: PaletteHighlight;
+  isDefault: boolean;
 }) {
-  const isActive = useStore(highlight, ({ value }) => value === row.item.value);
+  const isActive = useStore(highlight, ({ value }) =>
+    value === null ? isDefault : value === row.item.value,
+  );
   return <CommandPaletteResultRow {...row} isActive={isActive} />;
 }

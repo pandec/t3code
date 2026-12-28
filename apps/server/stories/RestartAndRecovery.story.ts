@@ -134,6 +134,71 @@ describe("Spec: Server Restart Continuation & Recovery", () => {
     },
   );
 
+  const compactThread = (thread: ReturnType<typeof Thread.ref>) => [
+    Story.call(Provider.compactThread, { threadId: thread, text: "/compact" }),
+    Story.succeed(Provider.compactThread),
+    Story.emit(Provider.turnRunning(thread)),
+  ];
+
+  it.effect("[#30206] finishes a restarted /compact before draining its queue in order", () => {
+    const thread = Thread.ref("restart-compact");
+    const compaction = compactThread(thread);
+    return autoContinueStory(
+      Story.runningTurn(thread, "hello"),
+      Story.emit(Provider.turnCompleted(thread)),
+      Story.when(Thread.send(thread, "/compact")),
+      compaction,
+      Story.when(Thread.queue(thread, "first")),
+      // Agent messages keep their own turn instead of batching into the user's first message.
+      Story.when(Thread.queue(thread, "second", { createdBy: "agent", creationSource: "server" })),
+      Story.reconcile("startup"),
+      compaction,
+      Story.advance("1 second"),
+      Story.reconcile("startup"),
+      compaction,
+      Story.projection(thread, (p) => {
+        assert.lengthOf(
+          p.runs.filter((run) => run.status === "queued" && run.queueHeld),
+          2,
+        );
+      }),
+      Story.emit(Provider.turnCompleted(thread)),
+      Story.turnStarts(thread, "first"),
+      Story.emit(Provider.turnCompleted(thread)),
+      Story.turnStarts(thread, "second"),
+    );
+  });
+
+  it.effect("a retried /compact leaves an earlier Stop hold in place", () => {
+    const thread = Thread.ref("restart-compact-held");
+    const compaction = compactThread(thread);
+    return autoContinueStory(
+      Story.runningTurn(thread, "hello"),
+      Story.when(Thread.queue(thread, "held", { createdBy: "agent", creationSource: "server" })),
+      Story.when(Thread.stop(thread)),
+      Story.turnInterrupts(thread),
+      Story.runs(thread, ["interrupted", "queued:held"]),
+      Story.when(Thread.send(thread, "/compact", { createdBy: "agent", creationSource: "mcp" })),
+      compaction,
+      Story.when(Thread.queue(thread, "next", { createdBy: "agent", creationSource: "provider" })),
+      Story.runs(thread, ["interrupted", "queued:held", "running", "queued"]),
+      Story.reconcile("startup"),
+      compaction,
+      Story.emit(Provider.turnCompleted(thread)),
+      Story.turnStarts(thread, "next"),
+      Story.emit(Provider.turnCompleted(thread)),
+      Story.projection(thread, ({ runs, messages }) => {
+        const queued = runs.filter((run) => run.status === "queued");
+        assert.lengthOf(queued, 1);
+        assert.isTrue(queued[0]?.queueHeld);
+        assert.equal(
+          queued[0]?.userMessageId,
+          messages.find((message) => message.text === "held")?.id,
+        );
+      }),
+    );
+  });
+
   it.effect("does not continue a run the user already asked to stop before the restart", () => {
     const t1 = Thread.ref("restart-after-stop");
     return autoContinueStory(

@@ -82,25 +82,40 @@ function untilDoneWorkContinues(
 }
 
 /**
- * Whether the thread waits on the user: a pending request, or a wait the agent marked as needing
- * the user (`needsUserAction`), which has no card. Either is a question to "until it's done".
+ * Pending requests, unseen permission denials, and waits marked as needing the user
+ * all wake "until it's done", even while subagents keep working.
  */
-export function untilDoneAsksUser(
+export function untilDoneBlocker(
   projection: Pick<
     OrchestrationV2ThreadProjection,
     "thread" | "runs" | "providerThreads" | "turnItems" | "runtimeRequests"
   >,
-): boolean {
-  if (projection.runtimeRequests.some((request) => request.status === "pending")) return true;
+): string | null {
+  const pending = projection.runtimeRequests.find((request) => request.status === "pending");
+  if (pending) {
+    return pending.kind === "user_input" ? "has a pending question" : "has a pending approval";
+  }
+  const latestRun = latestUnheldRun(projection.runs);
+  if (
+    latestRun?.status === "completed" &&
+    latestRun.permissionDenied === true &&
+    (projection.thread.lastVisitedAt == null ||
+      latestRun.completedAt == null ||
+      DateTime.isLessThan(projection.thread.lastVisitedAt, latestRun.completedAt))
+  ) {
+    return "has an unseen permission denial";
+  }
   return backgroundWorkNeedsUserAction(
     derivePendingBackgroundWork({
-      latestRun: latestUnheldRun(projection.runs),
+      latestRun,
       providerThreads: projection.providerThreads,
       turnItems: projection.turnItems,
       activeProviderThreadId: projection.thread.activeProviderThreadId,
       runs: projection.runs,
     }),
-  );
+  )
+    ? "has background work waiting for user action"
+    : null;
 }
 
 /**
@@ -123,7 +138,7 @@ export function snoozeUntilDoneAwaitedRunId(projection: UntilDoneProjection): Ru
 export function snoozeUntilDoneHolds(projection: UntilDoneProjection): boolean {
   return (
     isSnoozedUntilDone(projection.thread) &&
-    !untilDoneAsksUser(projection) &&
+    untilDoneBlocker(projection) === null &&
     untilDoneWorkContinues(projection, projection.thread.snoozedUntilRunId)
   );
 }
@@ -143,7 +158,7 @@ export function delegatedCompletionContinuesUntilDone(
   const parentRunId = command.delegatedCompletion?.parentRunId;
   if (parentRunId === undefined || !isSnoozedUntilDone(projection.thread)) return false;
   if (projection.thread.snoozedUntilRunId !== parentRunId) return false;
-  if (untilDoneAsksUser(projection)) return false;
+  if (untilDoneBlocker(projection) !== null) return false;
   const latestRun = latestUnheldRun(projection.runs);
   return latestRun?.id === parentRunId && latestRun.status !== "failed";
 }
@@ -157,10 +172,9 @@ export function isWakeMessageDispatch(
   command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
 ): boolean {
   return (
-    command.createdBy !== "user" &&
-    (command.notification !== undefined ||
-      command.delegatedCompletion !== undefined ||
-      command.restartContinuationOfRunId !== undefined)
+    command.restartContinuationOfRunId !== undefined ||
+    (command.createdBy !== "user" &&
+      (command.notification !== undefined || command.delegatedCompletion !== undefined))
   );
 }
 

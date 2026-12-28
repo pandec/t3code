@@ -1,6 +1,9 @@
 import { EnvironmentId, MessageId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts/chatAttachment";
-import { ComposerContextId } from "@t3tools/contracts/composerContext";
+import {
+  ComposerContextId,
+  type ReviewCommentContextRecord,
+} from "@t3tools/contracts/composerContext";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import {
@@ -14,7 +17,7 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import {
   composerTargetKey,
-  DraftId,
+  queuedRunEditDraftId,
   useComposerDraftStore,
   type ComposerFileAttachment,
   type ComposerImageAttachment,
@@ -27,6 +30,11 @@ import {
   movedPreparingImageThread,
 } from "./preparingComposerImages";
 import {
+  backfillResumedQueuedEditDraft,
+  draftContextRecords,
+  hydrateMessageContext,
+} from "./messageContextRestore";
+import {
   prepareQueuedEditAttachments,
   recoverQueuedMessageEdit,
   restoreQueuedEditAttachments,
@@ -34,7 +42,7 @@ import {
 
 const environmentId = EnvironmentId.make("remote-environment");
 const threadTarget = scopeThreadRef(environmentId, ThreadId.make("thread:edit"));
-const editTarget = DraftId.make("queued-edit:test");
+const editTarget = queuedRunEditDraftId(threadTarget, "test");
 const originalModelSelection = {
   instanceId: ProviderInstanceId.make("codex"),
   model: "original-model",
@@ -80,6 +88,21 @@ const uploadedFile = {
   sizeBytes: file.sizeBytes,
 };
 
+const comment = (id: string): ReviewCommentContextRecord => ({
+  version: 1,
+  kind: "review-comment",
+  contextId: ComposerContextId.make(`review-comment_${id}`),
+  label: "app.ts L4",
+  sectionId: "file:src/app.ts",
+  sectionTitle: "File comment",
+  filePath: "src/app.ts",
+  startIndex: 3,
+  endIndex: 3,
+  rangeLabel: "L4",
+  text: id,
+  diff: "const x = 1;",
+});
+
 describe("queued message file edits", () => {
   beforeEach(() => {
     useComposerDraftStore.setState({ draftsByThreadKey: {}, draftThreadsByThreadKey: {} });
@@ -112,7 +135,8 @@ describe("queued message file edits", () => {
     const atLimit = Array.from({ length: PROVIDER_SEND_TURN_MAX_ATTACHMENTS }, (_, index) => ({
       ...file,
       id: `file:existing-${index}`,
-      name: `existing-${index}.pdf`,
+      // Two different files can have identical metadata. Their chips must both survive.
+      name: index === 0 ? file.name : `existing-${index}.pdf`,
     }));
     store.addFiles(threadTarget, atLimit);
     store.addFiles(editTarget, [file]);
@@ -153,7 +177,7 @@ describe("queued message file edits", () => {
         editTarget,
         threadTarget,
         originalText: "Original message",
-        originalReplyContextId: reply.contextId,
+        originalReplyTo: reply,
         modelSelection,
       }).outcome,
     ).toBe("kept");
@@ -182,7 +206,7 @@ describe("queued message file edits", () => {
         editTarget,
         threadTarget,
         originalText: "Original message",
-        originalReplyContextId: reply.contextId,
+        originalReplyTo: reply,
       }).outcome,
     ).toBe("kept");
     const draft = store.getComposerDraft(threadTarget);
@@ -217,18 +241,25 @@ describe("queued message file edits", () => {
     };
     const chips = [terminalRecord, imageRecord].map(formatComposerContextReference).join(" ");
     store.setPrompt(threadTarget, "Separate draft");
+    const context = { version: 1 as const, records: [terminalRecord, imageRecord] };
+    const loaded = hydrateMessageContext({
+      threadId: threadTarget.threadId,
+      sentText: `Original ${chips}`,
+      context,
+    });
     store.setPrompt(editTarget, `Edited ${chips}`);
+    store.setTerminalContexts(editTarget, loaded.terminalContexts);
     const savedAttachmentLocalIds = new Map([["saved:image", "local:image"]]);
     expect(
       recoverQueuedMessageEdit({
         editTarget,
         threadTarget,
-        originalText: `Original ${chips}`,
+        originalText: loaded.text,
+        originalContextRecords: draftContextRecords(loaded),
         original: {
-          context: { version: 1, records: [terminalRecord, imageRecord] },
+          context,
           savedAttachmentLocalIds,
-          threadId: threadTarget.threadId,
-          environmentId,
+          originalPreviewAnnotations: loaded.originalPreviewAnnotations,
         },
       }).outcome,
     ).toBe("kept");
@@ -269,6 +300,12 @@ describe("queued message file edits", () => {
       mimeType: "text/plain",
       sizeBytes: 5,
     });
+    const missing = formatComposerContextReference({
+      kind: "file",
+      contextId: toKindScopedComposerContextId("file", "local:b"),
+      label: "b.txt",
+    });
+    useComposerDraftStore.getState().setPrompt(threadTarget, `Check ${missing}`);
     const result = await restoreQueuedEditAttachments({
       attachments: [saved("a"), saved("b"), saved("c")],
       target: threadTarget,
@@ -285,6 +322,7 @@ describe("queued message file edits", () => {
     const draft = useComposerDraftStore.getState().getComposerDraft(threadTarget);
     expect(draft?.files.map((entry) => entry.id)).toEqual(["local:a", "local:c"]);
     expect(result.skippedAttachmentCount).toBe(1);
+    expect(draft?.prompt).toBe("Check b.txt");
   });
 
   it("keeps the mentions and reply of a kept edit in the thread draft", () => {
@@ -320,7 +358,7 @@ describe("queued message file edits", () => {
         editTarget,
         threadTarget,
         originalText: "Original message",
-        originalReplyContextId: reply.contextId,
+        originalReplyTo: reply,
       }).outcome,
     ).toBe("kept");
     store.clearComposerContent(threadTarget);
@@ -366,17 +404,75 @@ describe("queued message file edits", () => {
     const store = useComposerDraftStore.getState();
     store.setPrompt(threadTarget, "Separate draft");
     store.setPrompt(editTarget, "Original message");
-    store.setReplyTo(editTarget, reply);
+    store.setReplyTo(editTarget, structuredClone(reply));
     expect(
       recoverQueuedMessageEdit({
         editTarget,
         threadTarget,
         originalText: "Original message",
-        originalReplyContextId: reply.contextId,
+        originalReplyTo: reply,
       }).outcome,
     ).toBe("clean");
     expect(store.getComposerDraft(threadTarget)?.prompt).toBe("Separate draft");
     expect(store.getComposerDraft(editTarget)).toBeNull();
+  });
+
+  it.each([
+    { edit: "untouched", text: "note", result: "clean" },
+    { edit: "changed", text: "Edited note", result: "kept" },
+  ])("reports $result when the only comment of a queued edit is $edit", ({ text, result }) => {
+    const store = useComposerDraftStore.getState();
+    const record = comment("note");
+    const loaded = hydrateMessageContext({
+      threadId: threadTarget.threadId,
+      sentText: `${formatComposerContextReference(record)} check this`,
+      context: { version: 1, records: [record] },
+    });
+    store.setPrompt(threadTarget, "Separate draft");
+    store.setReviewComments(threadTarget, [
+      { ...loaded.reviewComments[0]!, text: "Existing note" },
+    ]);
+    store.setPrompt(editTarget, loaded.text);
+    store.setReviewComments(
+      editTarget,
+      loaded.reviewComments.map((entry) => ({ ...entry, text })),
+    );
+    expect(
+      recoverQueuedMessageEdit({
+        editTarget,
+        threadTarget,
+        originalText: loaded.text,
+        originalContextRecords: draftContextRecords(loaded),
+      }).outcome,
+    ).toBe(result);
+    const draft = store.getComposerDraft(threadTarget)!;
+    expect(draft.reviewComments.map((entry) => entry.text)).toEqual(
+      result === "kept" ? ["Existing note", text] : ["Existing note"],
+    );
+    expect(collectComposerContextReferences(draft.prompt).map((chip) => chip.contextId)).toEqual(
+      draft.reviewComments.map((entry) =>
+        toKindScopedComposerContextId("review-comment", entry.id),
+      ),
+    );
+  });
+
+  it("loads the records an older saved edit lacks, except those whose chip was deleted", () => {
+    const store = useComposerDraftStore.getState();
+    const records = [comment("kept"), comment("deleted")];
+    const [keptChip, deletedChip] = records.map(formatComposerContextReference);
+    store.setPrompt(editTarget, `${keptChip} edited`);
+    backfillResumedQueuedEditDraft(
+      editTarget,
+      hydrateMessageContext({
+        threadId: threadTarget.threadId,
+        sentText: `${keptChip} ${deletedChip} original`,
+        context: { version: 1, records },
+      }),
+    );
+    expect(store.getComposerDraft(editTarget)).toMatchObject({
+      prompt: `${keptChip} edited`,
+      reviewComments: [{ text: "kept" }],
+    });
   });
 
   it.each([

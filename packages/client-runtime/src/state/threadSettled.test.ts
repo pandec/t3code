@@ -1,15 +1,54 @@
 import { CommandId, EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2PendingBackgroundTask } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { ThreadRuntimeSummary } from "./models.ts";
+import { presentThreadShell, type ThreadRuntimeSummary } from "./models.ts";
+import { v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 import {
   archiveDiscardedQueuedMessages,
+  canSnoozeUntilDone,
   discardExceedsConfirmed,
+  effectiveSnoozed,
   planBulkArchive,
   resolveArchiveToggleAction,
+  threadWokeAt,
+  threadWokeOnFinishedWork,
 } from "./threadSettled.ts";
+import { resolveThreadListRowStatus } from "./threadStatus.ts";
+
+it("wakes until-done for an unseen permission denial while a subagent runs", () => {
+  const completedAt = "2026-10-04T10:00:00.000Z";
+  const clock = { now: "2026-10-04T10:05:00.000Z" };
+  const runId = RunId.make("denied");
+  const shell = presentThreadShell(EnvironmentId.make("env"), {
+    ...v2ThreadShell,
+    status: "completed",
+    latestRunId: runId,
+    latestRunCompletedAt: DateTime.makeUnsafe(completedAt),
+    latestRunPermissionDenied: true,
+    pendingBackgroundTasks: [{ kind: "subagent", taskId: "agent-1" }],
+    snoozedUntilRunId: runId,
+    snoozedAt: DateTime.makeUnsafe("2026-10-04T09:00:00.000Z"),
+    lastVisitedAt: DateTime.makeUnsafe("2026-10-04T09:30:00.000Z"),
+    updatedAt: DateTime.makeUnsafe(clock.now),
+  });
+  expect(canSnoozeUntilDone(shell)).toBe(false);
+  expect(effectiveSnoozed(shell, clock)).toBe(false);
+  expect(threadWokeAt(shell, clock)).toBe(completedAt);
+  expect(threadWokeOnFinishedWork(shell)).toBe(false);
+  expect(resolveThreadListRowStatus(shell)).toBe("action");
+
+  const seen = { ...shell, lastVisitedAt: completedAt };
+  expect(canSnoozeUntilDone(seen)).toBe(true);
+  expect(effectiveSnoozed(seen, clock)).toBe(true);
+  expect(threadWokeAt(seen, clock)).toBeNull();
+
+  const timed = { ...shell, snoozedUntilRunId: null, snoozedUntil: "2026-10-04T11:00:00.000Z" };
+  expect(effectiveSnoozed(timed, clock)).toBe(true);
+  expect(threadWokeAt(timed, clock)).toBeNull();
+});
 
 function runtime(status: ThreadRuntimeSummary["status"]): ThreadRuntimeSummary {
   return {

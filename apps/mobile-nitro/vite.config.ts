@@ -2,6 +2,7 @@ import "vite-plus/test/config";
 import { defineConfig } from "vite-plus";
 
 import { testWorkerLimit } from "../../packages/shared/src/testing/workerLimit.ts";
+import { localTestWorkerLimit } from "../../scripts/lib/vitest-shared.ts";
 
 export default defineConfig({
   run: {
@@ -18,6 +19,7 @@ export default defineConfig({
   },
   test: {
     ...testWorkerLimit(),
+    ...localTestWorkerLimit,
     environment: "node",
     setupFiles: [
       "../../packages/shared/src/testing/i18n.ts",

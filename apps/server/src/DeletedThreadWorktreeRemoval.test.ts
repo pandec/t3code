@@ -7,8 +7,11 @@ import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@t3tools/contracts/settings";
 import type { TerminalSummary } from "@t3tools/contracts/terminal";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
@@ -34,8 +37,9 @@ import * as Settings from "./serverSettings.ts";
 import * as StorageCleanup from "./storageCleanup.ts";
 import * as TerminalManager from "./terminal/Manager.ts";
 import * as GitVcsDriver from "./vcs/GitVcsDriver.ts";
+import { REMOVAL_MARK } from "./vcs/worktreeRemoval.ts";
 import * as TaskFolders from "./workspace/TaskFolders.ts";
-import { reserveWorkspace } from "./workspace/workspaceLease.ts";
+import { reserveWorkspace, withWorkspaceLease } from "./workspace/workspaceLease.ts";
 
 const projectId = ProjectId.make("project");
 const at = DateTime.makeUnsafe("2026-06-01T12:00:00.000Z");
@@ -180,14 +184,13 @@ const makeFixture = Effect.gen(function* () {
     // Never activated: automatic sweeps stay parked.
     Layer.succeed(ServerActivation, Effect.never),
   );
-  const service = yield* DeletedThreadWorktreeRemoval.DeletedThreadWorktreeRemoval.pipe(
-    Effect.provide(
-      DeletedThreadWorktreeRemoval.layer.pipe(
-        Layer.provide(StorageCleanup.layer),
-        Layer.provide(dependencies),
-      ),
+  const services = yield* Layer.build(
+    DeletedThreadWorktreeRemoval.layer.pipe(
+      Layer.provide(StorageCleanup.layer),
+      Layer.provide(dependencies),
     ),
   );
+  const service = Context.get(services, DeletedThreadWorktreeRemoval.DeletedThreadWorktreeRemoval);
   const input = {
     threadId: deleted.id,
     cwd: repo,
@@ -237,6 +240,27 @@ it.effect("removes a clean confirmed worktree and nothing else", () =>
     assert.isTrue(yield* fixture.fs.exists(`${fixture.repo}/tracked.txt`));
     const { stdout } = yield* fixture.command(fixture.repo, ["branch", "--list", "feature"]);
     assert.include(stdout, "feature");
+  }).pipe(Effect.provide(TestLayer)),
+);
+
+it.effect("restores local files only after confirming the branch on retry", () =>
+  Effect.gen(function* () {
+    const { state, deleted, remove, command, worktree, fs } = yield* makeFixture;
+    const { stdout } = yield* command(worktree, ["rev-parse", "--absolute-git-dir"]);
+    const aside = `${worktree}.removing-abc123`;
+    yield* fs.makeDirectory(aside);
+    yield* fs.rename(`${worktree}/tracked.txt`, `${aside}/tracked.txt`);
+    yield* fs.writeFileString(`${aside}/.env`, "SECRET=1");
+    yield* fs.writeFileString(`${stdout.trim()}/${REMOVAL_MARK}`, aside);
+
+    state.deleted = { ...deleted, branch: "other" };
+    assert.include((yield* Effect.flip(remove)).reason, "Repository or branch changed");
+    assert.isTrue(yield* fs.exists(`${aside}/tracked.txt`));
+    state.deleted = deleted;
+    assert.include((yield* Effect.flip(remove)).reason, ".env");
+    assert.strictEqual(yield* fs.readFileString(`${worktree}/.env`), "SECRET=1");
+    assert.isTrue(yield* fs.exists(`${worktree}/tracked.txt`));
+    assert.isFalse(yield* fs.exists(aside));
   }).pipe(Effect.provide(TestLayer)),
 );
 
@@ -364,7 +388,7 @@ const guards: ReadonlyArray<
   ],
   [
     "a paused cherry-pick",
-    "paused",
+    "Repository or branch changed",
     ({ command, fs, worktree }) =>
       command(worktree, ["rev-parse", "--absolute-git-dir"]).pipe(
         Effect.flatMap(({ stdout }) =>
@@ -414,10 +438,14 @@ it.effect("deletes only inside this instance's managed worktree folders", () =>
   }).pipe(Effect.provide(TestLayer)),
 );
 
-it.effect("removes a task folder whole, or reports the checkout that stays", () =>
+it.effect("reports kept checkouts and finishes task folder removal after disconnect", () =>
   Effect.gen(function* () {
     const fixture = yield* makeFixture;
     const { state, worktree, repo, fs } = fixture;
+    const { stdout } = yield* fixture.command(worktree, ["rev-parse", "--absolute-git-dir"]);
+    const sequencer = `${stdout.trim()}/sequencer`;
+    const started = yield* Deferred.make<void>();
+    const proceed = yield* Deferred.make<void>();
     const commands: unknown[] = [];
     let kept: ReadonlyArray<{ readonly path: string; readonly reason: string }> = [
       { path: worktree, reason: "has uncommitted changes (1 file)" },
@@ -446,9 +474,16 @@ it.effect("removes a task folder whole, or reports the checkout that stays", () 
             yield* fs.writeFileString(`${worktree}/.env`, "SECRET=1");
             assert.include(yield* inspected.recheck!, ".env");
             yield* fs.remove(`${worktree}/.env`);
+            yield* fs.makeDirectory(sequencer);
+            assert.strictEqual(yield* inspected.recheck!, "repository or branch changed");
+            yield* fs.remove(sequencer, { recursive: true });
             assert.isNull(yield* inspected.recheck!);
           }
-          if (kept.length === 0) yield* fs.remove(worktree, { recursive: true });
+          if (kept.length === 0) {
+            yield* Deferred.succeed(started, undefined);
+            yield* Deferred.await(proceed);
+            yield* fs.remove(worktree, { recursive: true });
+          }
           return { removed: [], kept };
         }).pipe(Effect.orDie),
     };
@@ -465,7 +500,12 @@ it.effect("removes a task folder whole, or reports the checkout that stays", () 
     kept = [];
     // A link below full access started this thread, so the project's commands stay off.
     state.deleted = { ...state.deleted, linkOrigin: { sessionId: "link", label: "Link" } };
-    yield* fixture.remove;
+    const request = yield* fixture.remove.pipe(Effect.forkScoped);
+    yield* Deferred.await(started);
+    yield* Fiber.interrupt(request);
+    assert.isFalse(yield* reserveWorkspace(worktree, "claim"));
+    yield* Deferred.succeed(proceed, undefined);
+    yield* withWorkspaceLease(worktree, Effect.void);
     assert.deepEqual(commands, ["permitted", "request-not-permitted"]);
     assert.isFalse(yield* fs.exists(worktree));
   }).pipe(Effect.provide(TestLayer)),

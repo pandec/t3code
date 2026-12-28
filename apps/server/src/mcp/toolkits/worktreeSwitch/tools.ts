@@ -23,7 +23,7 @@ const dependencies = [
 
 const SwitchWorktree = Tool.make("switch_worktree", {
   description:
-    "For Codex: when the user asks to work in a new worktree, create the worktree and use this tool to move the current thread there. Pass its absolute path. The move happens AFTER your current turn and final checkpoint finish. Your cwd does NOT change during this turn: finish your response after requesting the move. T3's checkout display and the next turn will use the target, preserving this conversation. You can pass the project checkout path to return there. A later call replaces the pending target. Failed/interrupted turns, new work, archiving, or concurrent checkout changes cancel the move. Use worktree_switch_status to inspect the request.",
+    "Codex: move this thread to an existing checkout or back to the project root by absolute path. For a new worktree from the root use `t3_worktree_handoff`. From another worktree, create the new one first with `git worktree add`. Finish your response after requesting the switch. The cwd changes only after this turn and its final checkpoint. A later call replaces the target. Failure, interruption, new work, archiving or concurrent checkout changes cancel the move. Check `worktree_switch_status`.",
   parameters: Schema.Struct({
     path: TrimmedNonEmptyString.annotate({
       description: "Absolute path of an existing checkout of this thread's repository.",

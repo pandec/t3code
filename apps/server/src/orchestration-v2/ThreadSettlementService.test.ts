@@ -578,15 +578,25 @@ describe("isSnoozed", () => {
     expect(
       ThreadSettlementService.isSnoozed(shell({ ...untilDone, status: "running" }), NOW_MS),
     ).toBe(true);
+    const working = shell({
+      ...untilDone,
+      ...ended,
+      pendingBackgroundTasks: [{ taskId: "agent", description: "Agent", kind: "subagent" }],
+    });
+    expect(ThreadSettlementService.isSnoozed(working, NOW_MS)).toBe(true);
+    const denied = { ...working, latestRunPermissionDenied: true, lastVisitedAt: at(-2 * DAY_MS) };
+    expect(ThreadSettlementService.isSnoozed(denied, NOW_MS)).toBe(false);
     expect(
       ThreadSettlementService.isSnoozed(
-        shell({
-          ...untilDone,
-          ...ended,
-          pendingBackgroundTasks: [{ taskId: "agent", description: "Agent", kind: "subagent" }],
-        }),
+        { ...denied, lastVisitedAt: ended.latestRunCompletedAt },
         NOW_MS,
       ),
+    ).toBe(true);
+    expect(
+      ThreadSettlementService.isSnoozed({ ...working, hasUnseenPermissionDenial: true }, NOW_MS),
+    ).toBe(false);
+    expect(
+      ThreadSettlementService.isSnoozed({ ...denied, ...snoozed, snoozedUntilRunId: null }, NOW_MS),
     ).toBe(true);
     expect(ThreadSettlementService.isSnoozed(shell({ ...untilDone, ...ended }), NOW_MS)).toBe(
       false,

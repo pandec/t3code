@@ -22,6 +22,7 @@ import {
 } from "@t3tools/client-runtime/state/attachments";
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import { mergeSavedDraftAttachments } from "@t3tools/client-runtime/state/saved-drafts";
 import { nextPastedTextFileName } from "@t3tools/client-runtime/text-paste";
 import { VoiceTranscriptionError } from "@t3tools/client-runtime/voice-input";
 import { filePreviewKind } from "@t3tools/shared/filePreview";
@@ -98,6 +99,7 @@ interface PendingImport {
   readonly key: string;
   /** Set once the import moved to another draft. */
   readonly movedTo?: EnvironmentId;
+  readonly allowOverflow?: boolean;
   /** What it brings in; "other" work edits the draft it started in and never leaves it. */
   readonly kind: "paste" | "pick" | "other";
 }
@@ -111,8 +113,8 @@ const draftImportsPendingAtom = Atom.family((key: string) =>
 interface ImportTarget<Input extends { readonly environmentId?: EnvironmentId }> {
   readonly key: string;
   readonly environmentId: Input["environmentId"] | EnvironmentId;
-  /** Limits that counted a queued message's own attachments no longer apply. */
-  readonly moved: boolean;
+  /** A move replaces the original draft's limit. A rescue keeps all files until send. */
+  readonly limit: number | undefined;
 }
 
 // A picker can dismiss before its files have been copied into the draft.
@@ -145,7 +147,11 @@ function trackImport<
             : {
                 key: pending.key,
                 environmentId: pending.movedTo ?? input.environmentId,
-                moved: pending.movedTo !== undefined,
+                limit: pending.allowOverflow
+                  ? Number.POSITIVE_INFINITY
+                  : pending.movedTo !== undefined
+                    ? PROVIDER_SEND_TURN_MAX_ATTACHMENTS
+                    : undefined,
               };
         },
         addition,
@@ -166,16 +172,25 @@ function cancelDraftImports(key: string): void {
 }
 
 /** Sends attachments still being imported into `from` to `to`, and cancels its other work. */
-export function moveDraftImports(from: string, to: string, environmentId: EnvironmentId): void {
-  appAtomRegistry.update(pendingImportsAtom, (imports) =>
-    imports.flatMap((pending) =>
-      pending.key !== from
-        ? [pending]
-        : pending.kind === "other"
-          ? []
-          : [{ ...pending, key: to, movedTo: environmentId }],
-    ),
-  );
+function moveDraftImports(
+  from: string,
+  to: string,
+  environmentId: EnvironmentId,
+  allowOverflow: boolean,
+): void {
+  appAtomRegistry.update(pendingImportsAtom, (imports) => {
+    // Both drafts may already have files in flight. Only those imports can exceed the send cap.
+    const rescue =
+      allowOverflow &&
+      (readDraftAttachments(from).length > 0 ||
+        imports.some((pending) => pending.key === from && pending.kind !== "other"));
+    return imports.flatMap((pending) => {
+      if (pending.key === from && pending.kind === "other") return [];
+      const target =
+        pending.key === from ? { ...pending, key: to, movedTo: environmentId } : pending;
+      return [rescue && target.key === to ? { ...target, allowOverflow: true } : target];
+    });
+  });
 }
 
 /** Holds the draft's send until `run` settles, like an attachment import. */
@@ -485,11 +500,16 @@ clearWhenEnvironmentRemoved((environmentId) => {
 });
 
 /** Moves `from`'s attachments, and those still being imported, behind `to`'s, keeping their files and uploads. */
-export function moveDraftAttachments(from: string, to: string, environmentId: EnvironmentId): void {
-  moveDraftImports(from, to, environmentId);
+export function moveDraftAttachments(
+  from: string,
+  to: string,
+  environmentId: EnvironmentId,
+  options?: { readonly allowOverflow?: boolean },
+): void {
+  moveDraftImports(from, to, environmentId, options?.allowOverflow === true);
   const attachments = readDraftAttachments(from);
   if (attachments.length === 0) return;
-  setDraft(to, environmentId, [...readDraftAttachments(to), ...attachments]);
+  setDraft(to, environmentId, mergeSavedDraftAttachments(readDraftAttachments(to), attachments));
   setDraft(from, environmentId, EMPTY);
 }
 
@@ -851,8 +871,7 @@ async function importPastedImages(
     accepted.push({ ...picked, name, kind, id: randomUUID() });
   }
   const current = readDraftAttachments(target.key);
-  const limit = target.moved ? PROVIDER_SEND_TURN_MAX_ATTACHMENTS : draftLimit;
-  const available = Math.max(0, limit - current.length);
+  const available = Math.max(0, (target.limit ?? draftLimit) - current.length);
   const kept = accepted.slice(0, available);
   if (accepted.length > available) {
     rejected.push(...accepted.slice(available));
@@ -914,10 +933,7 @@ async function importPastedText(
   }
   const target = readTarget();
   const current = target === null ? EMPTY : readDraftAttachments(target.key);
-  if (
-    target === null ||
-    current.length >= (target.moved ? PROVIDER_SEND_TURN_MAX_ATTACHMENTS : draftLimit)
-  ) {
+  if (target === null || current.length >= (target.limit ?? draftLimit)) {
     void t3Platform()
       .removeCacheFiles(path)
       .catch(() => undefined);
@@ -1053,9 +1069,8 @@ async function importPickedAttachments(
   if (target === null) return discardAttachmentFiles(result.attachments);
   const current = readDraftAttachments(target.key);
   const available =
-    PROVIDER_SEND_TURN_MAX_ATTACHMENTS -
-    current.length -
-    (target.moved ? 0 : input.readExistingCount());
+    (target.limit ?? PROVIDER_SEND_TURN_MAX_ATTACHMENTS - input.readExistingCount()) -
+    current.length;
   const fileLimit = clampFileAttachmentUploadBytes(
     maxUploadBytes ?? PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   );
@@ -1139,12 +1154,14 @@ async function importSharedAttachments(
   for (const failed of result.failedNames) {
     warnings.push(mNow(msg`Could not read '${{ name: failed }}'.`));
   }
+  const current = readDraftAttachments(target.key);
+  const available = (target.limit ?? PROVIDER_SEND_TURN_MAX_ATTACHMENTS) - current.length;
   const accepted: DraftAttachment[] = [];
   const rejected: PickedAttachment[] = [];
   for (const picked of result.attachments) {
     const kind = picked.kind === "image" || picked.kind === "video" ? picked.kind : "file";
     const problem =
-      accepted.length >= remaining
+      accepted.length >= available
         ? mNow(ATTACHMENT_LIMIT_MESSAGE)
         : picked.sizeBytes <= 0
           ? mNow(msg`'${{ name: picked.name }}' is empty or could not be read.`)
@@ -1166,11 +1183,7 @@ async function importSharedAttachments(
   }
   discardAttachmentFiles(rejected);
   if (accepted.length > 0) {
-    setDraft(
-      target.key,
-      target.environmentId,
-      insertInAddedOrder(readDraftAttachments(target.key), accepted, addition),
-    );
+    setDraft(target.key, target.environmentId, insertInAddedOrder(current, accepted, addition));
   }
   return { addedCount: accepted.length, warnings };
 }

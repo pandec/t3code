@@ -244,7 +244,7 @@ const itemBase = (input: {
   id: input.id,
   threadId: input.threadId,
   runId: input.runId,
-  nodeId: null,
+  nodeId: NodeId.make(`node:${input.id}`),
   providerThreadId: input.providerThreadId ?? null,
   providerTurnId: null,
   nativeItemRef: null,
@@ -523,11 +523,35 @@ describe("RunExecutionService provider event routing", () => {
     const itemId = TurnItemId.make("turn-item:inherited");
     const initial = makeProviderEventRoutingState({
       identity,
-      inheritedBackgroundTurnItems: [{ id: itemId, runId: prior }],
+      inheritedBackgroundTurnItems: [
+        { id: itemId, runId: prior, nodeId: NodeId.make(`node:${itemId}`) },
+      ],
       providerTurnId: null,
     });
     const inherited = { id: itemId, threadId: identity.threadId, runId: prior };
     const running = itemUpdated(subagentItem({ ...inherited, status: "running" }));
+
+    const nodeCompleted = (id: string, runId = prior): Event => ({
+      type: "node.updated",
+      driver,
+      node: {
+        id: NodeId.make(id),
+        threadId: identity.threadId,
+        runId,
+        parentNodeId: null,
+        rootNodeId: NodeId.make("node:inherited:root"),
+        kind: "tool_call",
+        status: "completed",
+        countsForRun: true,
+        providerThreadId: identity.providerThreadId,
+        providerTurnId: null,
+        nativeItemRef: null,
+        runtimeRequestId: null,
+        checkpointScopeId: null,
+        startedAt: at,
+        completedAt: at,
+      },
+    });
 
     const [runningAccepted, afterRunning] = route(running, identity, initial);
     assert.isTrue(runningAccepted);
@@ -578,10 +602,20 @@ describe("RunExecutionService provider event routing", () => {
       ),
     );
 
+    const [nodeAccepted, afterNode] = route(
+      nodeCompleted(`node:${itemId}`),
+      identity,
+      afterRunning,
+    );
+    assert.isTrue(nodeAccepted, "the item's node must not stay running after the item ends");
+    assert.isFalse(accepts(nodeCompleted("node:unlisted"), identity, afterRunning));
+    const otherRun = RunId.make("run:inherited:other");
+    assert.isFalse(accepts(nodeCompleted(`node:${itemId}`, otherRun), identity, afterRunning));
+
     const [terminalAccepted, afterTerminal] = route(
       itemUpdated(subagentItem({ ...inherited, status: "completed" })),
       identity,
-      afterRunning,
+      afterNode,
     );
     assert.isTrue(terminalAccepted);
     assert.isFalse(
@@ -713,9 +747,24 @@ describe("RunExecutionService provider event routing", () => {
     });
 
     assert.deepEqual(selected, [
-      { id: live.id, runId: interrupted.id, turnItem: live },
-      { id: failedItem.id, runId: failed.id, turnItem: failedItem },
-      { id: cancelledItem.id, runId: cancelled.id, turnItem: cancelledItem },
+      {
+        id: live.id,
+        runId: interrupted.id,
+        nodeId: live.nodeId,
+        turnItem: live,
+      },
+      {
+        id: failedItem.id,
+        runId: failed.id,
+        nodeId: failedItem.nodeId,
+        turnItem: failedItem,
+      },
+      {
+        id: cancelledItem.id,
+        runId: cancelled.id,
+        nodeId: cancelledItem.nodeId,
+        turnItem: cancelledItem,
+      },
     ]);
   });
 });

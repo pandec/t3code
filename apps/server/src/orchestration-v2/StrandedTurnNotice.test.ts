@@ -68,6 +68,7 @@ function liveProjection(status: "running" | "waiting"): Projection {
     thread: {
       id: threadId,
       projectId: ProjectId.make("stranded-project"),
+      lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
       providerInstanceId: instanceId,
       archivedAt: null,
       deletedAt: null,

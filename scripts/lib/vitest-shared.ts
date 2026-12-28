@@ -5,9 +5,10 @@
  * a single run with `VITEST_MAX_WORKERS`, which wins over this value and `fileParallelism`.
  */
 const LOCAL_MAX_WORKERS = 4;
+export const localTestWorkerLimit = process.env.CI ? {} : { maxWorkers: LOCAL_MAX_WORKERS };
 
 export const sharedTestDefaults = {
   hookTimeout: 60_000,
   testTimeout: 60_000,
-  ...(process.env.CI ? {} : { maxWorkers: LOCAL_MAX_WORKERS }),
+  ...localTestWorkerLimit,
 } as const;

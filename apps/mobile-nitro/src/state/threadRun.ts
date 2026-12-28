@@ -3,7 +3,7 @@ import type { ThreadStructure } from "@t3tools/client-runtime/state/models";
 import {
   makeQueuedRunEditStore,
   makeQueuedRunsAtom,
-  resolveQueuedEditExit,
+  withoutRemovedScreenshots,
 } from "@t3tools/client-runtime/queued-run-edit";
 import { resumeThread } from "@t3tools/client-runtime/state/resume-thread";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
@@ -54,12 +54,13 @@ import {
   draftImportsPending,
   draftPastePending,
   moveDraftAttachments,
-  moveDraftImports,
   readDraftAttachments,
   uploadAttachmentsForSend,
 } from "./composerAttachments.ts";
 import {
+  appendComposerDraft,
   clearComposerDraft,
+  composerDraftContext,
   composerDraftsAtom,
   composerDraftsReadyAtom,
   isEmptyComposerDraft,
@@ -262,6 +263,7 @@ export interface QueuedRunEdit {
   readonly originalText: string;
   /** Includes files whose chips the user deleted; read `keptQueuedEditAttachments` instead. */
   readonly existingAttachments: ReadonlyArray<ChatAttachment>;
+  readonly removedExistingAttachment?: true;
   readonly context?: OrchestrationMessageContext | undefined;
   readonly modelSelection: ModelSelection;
   readonly followsThreadSelection: boolean;
@@ -358,40 +360,30 @@ function discardEditDraft(ref: ThreadRef, runId: RunId) {
   clearDraftAttachments(editKey, ref.environmentId);
 }
 
-/**
- * The run started or was removed elsewhere. A changed edit moves into the thread's own draft when
- * that is empty and is dropped otherwise; the message keeps its own attachments either way.
- */
+/** The run left the queue. Append changed content, leaving the message's own files with it. */
 function exitQueuedRunEdit(ref: ThreadRef, edit: QueuedRunEdit) {
   const key = threadKey(ref);
   // Dictation begun in the edit would otherwise land in the thread's draft, and send it if queued.
   globalVoiceSession.cancel(key);
   const editKey = queuedEditDraftKey(key, edit.runId);
   const draft = readComposerDraft(editKey);
-  const attachments = readDraftAttachments(editKey);
-  const threadDraft = readComposerDraft(key);
-  // The started message keeps its own attachments, so their chips must not follow the edit back.
-  const recoveredText = withoutAttachmentChips(draft.text, edit);
-  const pasting = draftPastePending(editKey);
-  const threadDraftEmpty =
-    isEmptyComposerDraft(threadDraft) &&
-    readDraftAttachments(key).length === 0 &&
-    !draftImportsPending(key);
-  const exit = resolveQueuedEditExit({
-    editChanged: draft.text !== edit.originalText || attachments.length > 0 || pasting,
-    // A cleared edit has nothing to put back, so it can only be discarded.
-    threadDraftEmpty:
-      (recoveredText.trim() !== "" || attachments.length > 0 || pasting) && threadDraftEmpty,
+  const changed =
+    draft.text !== edit.originalText ||
+    edit.removedExistingAttachment ||
+    readDraftAttachments(editKey).length > 0 ||
+    draftPastePending(editKey);
+  Atom.batch(() => {
+    if (changed) {
+      const text = withoutAttachmentChips(draft.text, edit);
+      if (text.trim() !== "") {
+        const records = composerDraftContext(editKey, text);
+        appendComposerDraft(key, text, withoutRemovedScreenshots(records));
+      }
+    }
+    clearComposerDraft(editKey);
+    // An open picker alone does not change the edit, but its eventual selection still belongs here.
+    moveDraftAttachments(editKey, key, ref.environmentId, { allowOverflow: true });
   });
-  if (exit !== "kept") {
-    // An open picker is no change yet, but what the user picks in it should still arrive.
-    if (exit === "clean" && threadDraftEmpty) moveDraftImports(editKey, key, ref.environmentId);
-    discardEditDraft(ref, edit.runId);
-    return;
-  }
-  setComposerDraftText(editKey, recoveredText);
-  moveComposerDraft(editKey, key);
-  moveDraftAttachments(editKey, key, ref.environmentId);
 }
 
 const unsentDraftKeysAtom = Atom.make((get) => {
@@ -497,6 +489,7 @@ export function removeQueuedRunEditAttachment(ref: ThreadRef, attachmentId: stri
   );
   queuedRunEdits.update(threadKey(ref), (edit) => ({
     ...edit,
+    removedExistingAttachment: true,
     existingAttachments: edit.existingAttachments.filter(
       (attachment) => attachment.id !== attachmentId,
     ),
@@ -538,10 +531,10 @@ export async function saveQueuedRunEdit(
   );
   if (uploaded._tag === "Failed") return finish(false) ? uploaded.message : null;
   const attachments = [...keptAttachments, ...uploaded.references];
-  // The composer draft holds the mentions; the message's attachment records stay on edit.context.
+  // The composer sends the mentions its text still names, so only attachment records come from here.
   const keptRecords = (edit.context?.records ?? []).filter(
     (record) =>
-      !("attachmentId" in record) ||
+      "attachmentId" in record &&
       attachments.some((attachment) => attachment.id === record.attachmentId),
   );
   const recordsChanged =
@@ -560,13 +553,13 @@ export async function saveQueuedRunEdit(
           ? {
               context: {
                 version: 1,
-                records: [
+                records: withoutRemovedScreenshots([
                   ...new Map(
                     [...keptRecords, ...addedRecords].map(
                       (record) => [record.contextId, record] as const,
                     ),
                   ).values(),
-                ],
+                ]),
               },
             }
           : {}),

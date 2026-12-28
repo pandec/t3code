@@ -48,6 +48,7 @@ import {
 import { activeSortKeys, sortSettledThreads } from "@t3tools/client-runtime/state/thread-sort";
 import {
   pinnedThreadsByGroup,
+  threadGroupDestinations,
   threadGroupPinTargets,
 } from "@t3tools/client-runtime/state/thread-groups";
 import {
@@ -173,6 +174,7 @@ import {
   useQuietThreadShells,
   readEnvironmentThreadGroupsEnabled,
 } from "../state/entities";
+import { usePagePanelRef } from "../state/pagePanel";
 import { environmentPresentations } from "../state/presentation";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import { environmentProjects, projectIconFallbacksByKeyAtom } from "../state/projects";
@@ -249,7 +251,6 @@ import {
   isSidebarNestedLinkClick,
   isTrailingDoubleClick,
   planSidebarGroupMove,
-  threadGroupDestinations,
   planSidebarThreadDrop,
   resolveAdjacentThreadId,
   resolveSidebarSweepKeys,
@@ -833,6 +834,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRevealSta
   );
   // oxlint-disable-next-line typescript/no-unnecessary-template-expression -- The React Compiler needs a primitive key to cache the sorting strategy and row callbacks.
   const routeThreadKey = routeThreadRef ? `${scopedThreadKey(routeThreadRef)}` : null;
+  const pagePanelRef = usePagePanelRef();
+  const shortcutPanelRef = routeThreadRef ?? pagePanelRef;
 
   // A selection made under one scope can hold threads the next scope hides.
   // The viewport outlives the scope and does not anchor, so a new list starts at the top.
@@ -1292,8 +1295,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRevealSta
     ? filterSearchableThreads(searchableThreads)
     : searchableThreads;
   const searchProjectTitleOf = (thread: EnvironmentThreadShell) => {
-    const project = projectByKey.get(`${thread.environmentId}:${thread.projectId}`);
-    return project && !project.isScratch ? project.title : null;
+    const key = `${thread.environmentId}:${thread.projectId}` as const;
+    const project = projectByKey.get(key);
+    return project && !project.isScratch
+      ? (projectDisplayNameByKey.get(key) ?? project.title)
+      : null;
   };
   const searchEnvironmentLabelOf =
     environmentLabelById.size > 1
@@ -3465,7 +3471,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRevealSta
           capture
             ? threadTraversalDirectionFromCommand(candidate) !== null
             : threadJumpIndexFromCommand(candidate) !== null,
-        readContext: () => threadShortcutContext(secondaryRef ?? routeThreadRef),
+        readContext: () => threadShortcutContext(secondaryRef ?? shortcutPanelRef),
       });
       const navigateToRowKey = (targetRowKey: string | null) => {
         if (!targetRowKey) return false;
@@ -3516,14 +3522,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRevealSta
     openThreadFromSidebar,
     orderedRowKeys,
     routeRowKey,
-    routeThreadRef,
+    shortcutPanelRef,
     threadByKey,
     threads,
   ]);
 
   const showJumpHints = useThreadJumpHintsVisible(
     keybindings,
-    focusedSecondaryRef ?? routeThreadRef,
+    focusedSecondaryRef ?? shortcutPanelRef,
   );
   const draftJumpLabelById = showJumpHints
     ? new Map(

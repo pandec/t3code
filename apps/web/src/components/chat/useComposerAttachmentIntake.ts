@@ -45,6 +45,10 @@ import {
   formatAttachmentSize,
   uploadTooLargeMessage,
 } from "@t3tools/client-runtime/state/attachments";
+import {
+  collectComposerContextReferences,
+  toKindScopedComposerContextId,
+} from "@t3tools/shared/composerContextReferences";
 import { fileContextReference, imageContextReference } from "~/lib/composerContextRecords";
 import { isMacPlatform, randomUUID } from "~/lib/utils";
 import type { IndirectUploadRoute } from "@t3tools/client-runtime/connection";
@@ -124,7 +128,7 @@ export function useComposerAttachmentIntake(input: {
   readonly removeComposerImageFromDraft: (imageId: string) => void;
   readonly insertAttachmentReferences: (
     references: ReadonlyArray<ComposerContextReference>,
-    selection?: { start: number; end: number },
+    selection?: { start: number; end: number; keepsCaret?: boolean },
     pendingInsertion?: ComposerAttachmentInsertion,
     focus?: boolean,
   ) => boolean;
@@ -235,15 +239,19 @@ export function useComposerAttachmentIntake(input: {
     const attachmentLimitError = m(
       msg`You can attach up to ${{ max: PROVIDER_SEND_TURN_MAX_ATTACHMENTS }} files per message.`,
     );
+    // Where each attachment sat in the selection, by id.
+    const selectionIndexes = new Map<string, number>();
     const fileAttachment = (file: File): ComposerFileAttachment => {
       const mimeType = composerFileAttachmentMimeType(file);
       const attachmentFile =
         file.type === mimeType
           ? file
           : new File([file], file.name, { type: mimeType, lastModified: file.lastModified });
+      const id = randomUUID();
+      selectionIndexes.set(id, files.indexOf(file));
       return {
         type: "file",
-        id: randomUUID(),
+        id,
         name: attachmentFile.name.trim() ? attachmentFile.name : "file",
         mimeType,
         sizeBytes: attachmentFile.size,
@@ -350,28 +358,82 @@ export function useComposerAttachmentIntake(input: {
     setThreadError(threadId, error);
     let insertedAny = false;
     let stagedCount = 0;
-    const addFilesToDraft = (
-      files: ComposerFileAttachment[],
-      selection: { start: number; end: number } | undefined,
-      addOptions?: { readonly allowDuplicates?: boolean; readonly addition?: AttachmentAddition },
+    const selectionAddedIds: string[] = [];
+    const storeFiles = (
+      batch: ComposerFileAttachment[],
+      addOptions: { readonly allowDuplicates?: boolean; readonly addition: AttachmentAddition },
     ) => {
-      const { addedIds, committedIds } = addComposerFilesToDraft(files, addOptions);
-      const storedIds = new Set(addedIds);
-      const storedFiles = files.filter((file) => storedIds.has(file.id));
+      const { addedIds, committedIds } = addComposerFilesToDraft(batch, addOptions);
       stagedCount += committedIds.length;
+      selectionAddedIds.push(...addedIds);
+      const storedIds = new Set(addedIds);
+      return batch.filter((file) => storedIds.has(file.id));
+    };
+    // Inserting a chip through the prompt resets the editor's document, so no captured position
+    // survives a later attachment. Its chip in the prompt marks the place instead.
+    const beforeFirstChip = (ids: ReadonlySet<string>) => {
+      if (ids.size === 0) return undefined;
+      const contextIds = new Set(
+        [...ids].flatMap((id) => [
+          toKindScopedComposerContextId("file", id),
+          toKindScopedComposerContextId("image", id),
+        ]),
+      );
+      const chip = collectComposerContextReferences(promptRef.current).find(({ contextId }) =>
+        contextIds.has(contextId),
+      );
+      return chip && { start: chip.start, end: chip.start, keepsCaret: true };
+    };
+    const insertFileReferences = (
+      storedFiles: ComposerFileAttachment[],
+      later: ReadonlySet<string>,
+      selection?: { start: number; end: number },
+    ) => {
       if (storedFiles.length > 0) {
         insertedAny =
           insertAttachmentReferences(
             storedFiles.map(fileContextReference),
-            selection,
+            beforeFirstChip(later) ?? selection,
             undefined,
             options?.focus,
           ) || insertedAny;
       }
-      return storedFiles;
+    };
+    // The rest of the selection is already in the draft, so each file goes ahead of what followed
+    // it. Files with the same place are stored together.
+    const addLateFiles = (
+      batch: ComposerFileAttachment[],
+      lateOptions: {
+        readonly allowDuplicates?: boolean;
+        readonly selection?: { start: number; end: number } | undefined;
+        readonly insertChips: boolean;
+      },
+    ) => {
+      const groups: { later: Set<string>; files: ComposerFileAttachment[] }[] = [];
+      for (const file of batch) {
+        const index = selectionIndexes.get(file.id) ?? files.length;
+        const following = selectionAddedIds.filter(
+          (id) => (selectionIndexes.get(id) ?? files.length) > index,
+        );
+        const later = new Set([...addition.later, ...following]);
+        const group = groups.at(-1);
+        if (group?.later.size === later.size) group.files.push(file);
+        else groups.push({ later, files: [file] });
+      }
+      return groups.flatMap((group) => {
+        const storedFiles = storeFiles(group.files, {
+          ...(lateOptions.allowDuplicates ? { allowDuplicates: true } : {}),
+          addition: { ...addition, later: group.later },
+        });
+        if (lateOptions.insertChips) {
+          insertFileReferences(storedFiles, group.later, lateOptions.selection);
+        }
+        return storedFiles;
+      });
     };
     if (acceptedFiles.length > 0) {
-      const storedFiles = addFilesToDraft(acceptedFiles, options?.selection, { addition });
+      const storedFiles = storeFiles(acceptedFiles, { addition });
+      insertFileReferences(storedFiles, addition.later, options?.selection);
       if (options?.source?._tag === "pasted-text" && storedFiles.length > 0) {
         const attached = storedFiles[0]!;
         toastManager.add({
@@ -420,9 +482,7 @@ export function useComposerAttachmentIntake(input: {
           }
           if (drop) continue;
           // Another paste may have taken the last slot during the read.
-          if (
-            addFilesToDraft([file], undefined, { allowDuplicates: true, addition }).length === 0
-          ) {
+          if (addLateFiles([file], { allowDuplicates: true, insertChips: true }).length === 0) {
             setThreadError(threadId, attachmentLimitError);
             storedAll = false;
           }
@@ -467,13 +527,14 @@ export function useComposerAttachmentIntake(input: {
         if (uploads.length > 0 && fallbackResult.draftLeft) {
           // The draft store appends the chips to this draft's own prompt. The editor shows
           // another draft, so nothing is inserted there.
-          stagedCount += addComposerFilesToDraft(uploads).committedIds.length;
+          addLateFiles(uploads, { insertChips: false });
         } else if (uploads.length > 0) {
           // The paste-time range is stale once the prompt changed during path conversion.
-          addFilesToDraft(
-            uploads,
-            insertedAny || promptRef.current !== promptBeforeInsert ? undefined : selection,
-          );
+          addLateFiles(uploads, {
+            selection:
+              insertedAny || promptRef.current !== promptBeforeInsert ? undefined : selection,
+            insertChips: true,
+          });
         }
         if (failure !== undefined) {
           setThreadError(threadId, failure);
@@ -555,6 +616,16 @@ export function useComposerAttachmentIntake(input: {
       rememberComposerImageSource(file, result.file);
       compressed.push({ id, file: result.file });
     }
+    // Inserting into an open composition duplicates its text. The limit is for Android, which can keep
+    // a word composing while idle and would block a held send.
+    if (
+      imageAttachmentsGetChips &&
+      compressed.some(({ id }) => isPreparingComposerImage(attachmentTargetKey, id))
+    )
+      await composerEditorRef.current?.waitForComposition(
+        AbortSignal.timeout(10_000),
+        attachmentTargetKey,
+      );
     pendingInsertion?.dispose();
     const movedThread = preparingImages.map(movedPreparingImageThread).find(Boolean);
     const completionTargetKey = movedThread ? composerTargetKey(movedThread) : attachmentTargetKey;
@@ -569,16 +640,12 @@ export function useComposerAttachmentIntake(input: {
         previewUrl: URL.createObjectURL(file),
         file,
       }));
-    const unrestoredImageNames: string[] = [];
     const draftStore = useComposerDraftStore.getState();
     const storedImageIds = joinPreparedImagesToDraft(
       () =>
         new Set(
           movedThread
-            ? draftStore.addImages(movedThread, nextImages, {
-                onCapacityExceeded: (image) => unrestoredImageNames.push(image.name),
-                addition,
-              })
+            ? draftStore.addImages(movedThread, nextImages, { allowOverflow: true, addition })
             : nextImages.length === 1 && nextImages[0]
               ? addComposerImage(nextImages[0], addition)
               : nextImages.length > 1
@@ -590,12 +657,18 @@ export function useComposerAttachmentIntake(input: {
       .filter(([id]) => isPreparingComposerImage(completionTargetKey, id))
       .map(([, message]) => message)
       .slice(-1);
-    // Keep the placeholders until the draft decides whether the recovered images fit,
-    // so a held send can be cancelled before the last placeholder disappears.
+    // Cancel a held send before removing the last placeholder. A duplicate took no extra slot.
+    const recovered = movedThread && draftStore.getComposerDraft(movedThread);
+    if (
+      recovered &&
+      recovered.images.length + recovered.files.length > PROVIDER_SEND_TURN_MAX_ATTACHMENTS
+    ) {
+      completionErrors.push(attachmentLimitError);
+    }
     const stillPreparingIds = removePreparingComposerImages(
       completionTargetKey,
       new Set(preparingImages.map((image) => image.id)),
-      { cancelSubmission: completionErrors.length > 0 || unrestoredImageNames.length > 0 },
+      { cancelSubmission: completionErrors.length > 0 },
     );
     if (questionAttachmentTarget && !movedThread)
       changeQuestionAttachmentPreparation(questionAttachmentTarget, -stillPreparingIds.size);
@@ -620,13 +693,6 @@ export function useComposerAttachmentIntake(input: {
     // now other work (a failed send, an overlapping paste) may have set a
     // thread error this call knows nothing about, and clearing it would
     // swallow that message.
-    if (unrestoredImageNames.length > 0) {
-      completionErrors.push(
-        m(
-          msg`${{ names: unrestoredImageNames.join(", ") }} could not be restored: the composer is at its ${{ limit: PROVIDER_SEND_TURN_MAX_ATTACHMENTS }}-attachment limit.`,
-        ),
-      );
-    }
     if (completionErrors.length > 0) {
       setThreadError(threadId, completionErrors.join("\n"));
     }

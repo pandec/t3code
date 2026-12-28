@@ -16,6 +16,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as ServerConfig from "../config.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import { REMOVAL_MARK } from "../vcs/worktreeRemoval.ts";
 import {
   ArchiveWorktreeRemoval,
   layer as archiveWorktreeRemovalLayer,
@@ -198,6 +199,23 @@ it.layer(TestLayer)("archive worktree removal", (it) => {
       );
       // Already gone: nothing left to remove.
       assert.isNull(yield* removal.remove({ threadId, worktreePath }));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("recovers a stopped removal before checking for local changes", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const removal = yield* ArchiveWorktreeRemoval;
+      const { worktreePath } = yield* setup("feature/interrupted");
+      const adminDir = yield* git(worktreePath, ["rev-parse", "--absolute-git-dir"]);
+      const aside = `${worktreePath}.removing-abc123`;
+      yield* fs.makeDirectory(aside);
+      yield* fs.rename(path.join(worktreePath, "README.md"), path.join(aside, "README.md"));
+      yield* fs.writeFileString(path.join(adminDir, REMOVAL_MARK), aside);
+      assert.isNull(yield* removal.remove({ threadId, worktreePath }));
+      assert.isFalse(yield* fs.exists(worktreePath));
+      assert.isFalse(yield* fs.exists(aside));
     }).pipe(Effect.scoped),
   );
 

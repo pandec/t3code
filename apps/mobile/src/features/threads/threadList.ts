@@ -5,6 +5,7 @@ import { threadGroupId, threadGroupSections } from "@t3tools/shared/threadGroups
 import { backgroundWorkLiveness } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import {
   adjacentGroupMembers,
+  placePinnedGroups,
   threadGroupIcons,
   groupRowsEqual,
   type ThreadGroupRow,
@@ -239,20 +240,23 @@ export function getThreadListOrderedSection(input: {
         threadKey({ environmentId: thread.environmentId, threadId: thread.id }),
       ) !== true,
   );
-  const threads = visible.filter((thread) => {
+  const pinned: EnvironmentThreadShell[] = [];
+  const active: EnvironmentThreadShell[] = [];
+  for (const thread of visible) {
     const snoozed = effectiveSnoozed(thread, { now: input.now });
     const settled =
       thread.settledOverride === "settled" &&
       queuedThreadKeys?.has(`${thread.environmentId}:${thread.id}`) !== true;
-    return (
-      resolveThreadListSection({ snoozed, settled, pinned: thread.pinnedAt != null }) ===
-      input.section
-    );
-  });
+    const section = resolveThreadListSection({ snoozed, settled, pinned: thread.pinnedAt != null });
+    if (section === "pinned") pinned.push(thread);
+    else if (section === "active") active.push(thread);
+  }
+  // Unpinned members follow their group into Pinned but have no move position of their own.
+  if (input.section === "active") placePinnedGroups(pinned, active);
   const ordered =
     input.section === "pinned"
-      ? sortSectionsReusingLast.pinned(threads)
-      : sortSectionsReusingLast.active(threads, visible);
+      ? sortSectionsReusingLast.pinned(pinned)
+      : sortSectionsReusingLast.active(active, visible);
   const pending =
     input.pendingOrder?.section === input.section
       ? reconcilePendingThreadOrder(input.pendingOrder, ordered)

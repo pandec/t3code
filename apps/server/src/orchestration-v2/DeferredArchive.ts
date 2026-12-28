@@ -47,35 +47,44 @@ export function formatArchiveThreadDetails(
 
 export type ArchiveRun = Pick<
   OrchestrationV2Run,
-  "id" | "ordinal" | "status" | "requestedAt" | "checkpointId"
+  "id" | "ordinal" | "status" | "requestedAt" | "completedAt" | "checkpointId"
 > &
   Partial<
     Pick<
       OrchestrationV2Run,
       | "startedAt"
-      | "completedAt"
       | "userMessageId"
+      | "permissionDenied"
       | "delegatedCompletion"
       | "restartContinuationOfRunId"
     >
   > & {
-    /** Set by `holdRunsAwaitingCapture`: the turn-end capture failed before writing a checkpoint. */
+    /** The turn-end capture failed or its outbox state could not be read. */
     readonly checkpointCaptureFailed?: true;
   };
-export type ArchiveCheckpoint = Pick<OrchestrationV2Checkpoint, "id" | "status">;
+export type ArchiveCheckpoint = Pick<
+  OrchestrationV2Checkpoint,
+  "id" | "runId" | "status" | "captureSizeLimitExceeded"
+>;
 
-/** Whether `run`'s final checkpoint capture failed; `missing` (no Git) still counts as captured. */
+/** Only actions keeping the checkout can tolerate no Git or a confirmed size refusal. */
 export function finalCheckpointFailed(
   run: ArchiveRun,
   checkpoints: ReadonlyArray<ArchiveCheckpoint>,
+  checkout: "keep" | "remove",
 ): boolean {
-  return (
-    run.checkpointCaptureFailed === true ||
-    (run.checkpointId !== null &&
-      checkpoints.some(
-        (checkpoint) => checkpoint.id === run.checkpointId && checkpoint.status === "error",
-      ))
-  );
+  if (run.checkpointCaptureFailed === true) return true;
+  if (run.checkpointId === null) return checkout === "remove" && run.status === "completed";
+  let foundRoot = false;
+  for (const checkpoint of checkpoints) {
+    if (checkpoint.runId !== run.id) continue;
+    if (checkpoint.id === run.checkpointId) foundRoot = true;
+    if (checkpoint.status === "ready") continue;
+    if (checkout === "remove") return true;
+    if (checkpoint.status === "missing") continue;
+    if (checkpoint.status !== "error" || checkpoint.captureSizeLimitExceeded !== true) return true;
+  }
+  return !foundRoot;
 }
 
 /**
@@ -103,6 +112,14 @@ function undeliveredCompletionPending(runs: ReadonlyArray<ArchiveRun>): boolean 
 
 type RestartContinuationRun = Pick<OrchestrationV2Run, "id" | "ordinal" | "status" | "completedAt">;
 
+function latestNonQueuedRun<R extends RestartContinuationRun>(runs: ReadonlyArray<R>) {
+  return runs.reduce<R | null>(
+    (current, run) =>
+      run.status !== "queued" && (current === null || runRanAfter(run, current)) ? run : current,
+    null,
+  );
+}
+
 /**
  * Whether restart recovery's continuation of the latest run (the outbox id
  * `ProviderRuntimeRecoveryService` enqueues, for the run `restartContinuationRun`
@@ -112,11 +129,7 @@ export function restartContinuationPending(
   outbox: Pick<EffectOutboxV2Shape, "get">,
   runs: ReadonlyArray<RestartContinuationRun>,
 ) {
-  const latest = runs.reduce<RestartContinuationRun | null>(
-    (current, run) =>
-      run.status !== "queued" && (current === null || runRanAfter(run, current)) ? run : current,
-    null,
-  );
+  const latest = latestNonQueuedRun(runs);
   if (latest === null) return Effect.succeed(false);
   return outbox
     .get(`effect:restart-continuation:${latest.id}`)
@@ -147,7 +160,7 @@ export function holdRunsAwaitingCapture<R extends ArchiveRun>(
             }
             return status === "failed" ? { ...run, checkpointCaptureFailed: true as const } : run;
           }),
-          Effect.orElseSucceed(() => run),
+          Effect.orElseSucceed(() => ({ ...run, checkpointCaptureFailed: true as const })),
         ),
   );
 }
@@ -178,6 +191,7 @@ export const ARCHIVE_CANCEL_DETAIL = {
   guestRequest: "A guest asked to send a message.",
   stopped: "The turn was stopped.",
   failed: "The turn failed or was interrupted.",
+  permissionDenied: "The provider blocked an action. Open the thread to review it.",
   checkpointFailed: "The final checkpoint failed. The thread was left unarchived.",
   workspace: "The thread changed workspace.",
   manual: "The thread was archived manually.",
@@ -332,7 +346,8 @@ export type DeferredArchiveDecision =
 
 /** Whether a pending request can archive now, must keep waiting, is void, or failed. */
 export function evaluateDeferredArchive(input: {
-  readonly thread: Pick<OrchestrationV2AppThread, "worktreePath">;
+  readonly thread: Pick<OrchestrationV2AppThread, "worktreePath"> &
+    Partial<Pick<OrchestrationV2AppThread, "lastVisitedAt">>;
   readonly request: OrchestrationV2ThreadArchiveRequest;
   readonly runs: ReadonlyArray<ArchiveRun>;
   readonly checkpoints: ReadonlyArray<ArchiveCheckpoint>;
@@ -353,6 +368,8 @@ export function evaluateDeferredArchive(input: {
     return { type: "wait", detail: "A restart continuation is waiting to resume the agent." };
   }
   const requestedAtMs = Date.parse(request.requestedAt);
+  const captureFailed = (run: ArchiveRun) =>
+    finalCheckpointFailed(run, input.checkpoints, request.removeWorktree ? "remove" : "keep");
   if (request.runId !== null) {
     const target = input.runs.find((run) => run.id === request.runId);
     // Runs created after the request, other than the wakes it moved to, are new
@@ -366,6 +383,9 @@ export function evaluateDeferredArchive(input: {
       return { type: "cancel", detail: ARCHIVE_CANCEL_DETAIL.newWork };
     }
     const awaited = awaitedRun(target, input.runs, request);
+    if (awaited === null && request.removeWorktree === true) {
+      return { type: "fail", detail: ARCHIVE_CANCEL_DETAIL.checkpointFailed };
+    }
     if (awaited !== null) {
       // Every awaited run counts, not only the latest wake: the run the archive
       // was scheduled during, and wakes before the current one.
@@ -389,14 +409,23 @@ export function evaluateDeferredArchive(input: {
       if (chainStopped || STOPPED_RUN_STATUSES.has(awaited.status)) {
         return { type: "cancel", detail: ARCHIVE_CANCEL_DETAIL.failed };
       }
+      if (
+        awaited.status === "completed" &&
+        awaited.permissionDenied === true &&
+        (input.thread.lastVisitedAt == null ||
+          awaited.completedAt == null ||
+          DateTime.isLessThan(input.thread.lastVisitedAt, awaited.completedAt))
+      ) {
+        return { type: "cancel", detail: ARCHIVE_CANCEL_DETAIL.permissionDenied };
+      }
       const chainCheckpointFailed = input.runs.some(
         (run) =>
           run.ordinal <= target.ordinal &&
           run.completedAt != null &&
           DateTime.toEpochMillis(run.completedAt) > requestedAtMs &&
-          finalCheckpointFailed(run, input.checkpoints),
+          captureFailed(run),
       );
-      if (chainCheckpointFailed || finalCheckpointFailed(awaited, input.checkpoints)) {
+      if (chainCheckpointFailed || captureFailed(awaited)) {
         return { type: "fail", detail: ARCHIVE_CANCEL_DETAIL.checkpointFailed };
       }
       if (awaited.status !== "completed") {
@@ -405,6 +434,16 @@ export function evaluateDeferredArchive(input: {
     }
   } else if (input.runs.some((run) => DateTime.toEpochMillis(run.requestedAt) > requestedAtMs)) {
     return { type: "cancel", detail: ARCHIVE_CANCEL_DETAIL.newWork };
+  } else {
+    // Background work can outlive the turn, leaving the request without a run id.
+    const latest = latestNonQueuedRun(input.runs);
+    const neverRan = latest === null && (request.latestRunOrdinal ?? 0) === 0;
+    if (
+      (request.removeWorktree && !neverRan && latest?.status !== "completed") ||
+      (latest !== null && captureFailed(latest))
+    ) {
+      return { type: "fail", detail: ARCHIVE_CANCEL_DETAIL.checkpointFailed };
+    }
   }
   if (backgroundWorkHoldsCompletion(input.pendingBackgroundTasks)) {
     return { type: "wait", detail: "Background work is still running." };

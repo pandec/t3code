@@ -1,4 +1,4 @@
-import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
   OrchestrationV2ThreadHistoryPage,
   OrchestrationV2ThreadStreamItem,
@@ -27,11 +27,7 @@ import { EnvironmentSupervisor } from "../connection/supervisor.ts";
 import type { LinkedThreadView } from "../linkedThread.ts";
 import type { RpcSession } from "../rpc/session.ts";
 import { v2MessageRow, v2Projection, v2ThreadId } from "./orchestrationV2TestFixtures.ts";
-import {
-  createPeerLinkEnvironmentAtoms,
-  linkThroughRoutes,
-  threadHandoffInheritsForkHistory,
-} from "./peerLinks.ts";
+import { createPeerLinkEnvironmentAtoms, linkThroughRoutes } from "./peerLinks.ts";
 
 // regression: #40544 earlier messages vanished when a linked thread's view opened again
 it.effect(
@@ -204,27 +200,5 @@ describe("linkThroughRoutes", () => {
         urls: ["https://open.example"],
       },
     ]);
-  });
-});
-
-describe("threadHandoffInheritsForkHistory", () => {
-  it("holds back a fork that shows its source's history, but not a side chat or a new thread", () => {
-    const source = ThreadId.make("thread-source");
-    const forkedFrom = { type: "run" as const, threadId: source, runId: RunId.make("run-1") };
-    const lineage = {
-      parentThreadId: source,
-      relationshipToParent: "fork" as const,
-      rootThreadId: source,
-    };
-    expect(threadHandoffInheritsForkHistory({ forkedFrom, lineage })).toBe(true);
-    expect(
-      threadHandoffInheritsForkHistory({ forkedFrom, lineage: { ...lineage, sideChat: true } }),
-    ).toBe(false);
-    expect(
-      threadHandoffInheritsForkHistory({
-        forkedFrom: null,
-        lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: source },
-      }),
-    ).toBe(false);
   });
 });

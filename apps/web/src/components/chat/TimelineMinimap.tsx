@@ -369,7 +369,12 @@ export const TimelineMinimap = memo(function TimelineMinimap({
   return (
     <>
       {createPortal(
-        <div className="pointer-events-none visible sticky bottom-0 z-40 h-0">{hitArea}</div>,
+        <div
+          data-timeline-minimap-portal
+          className="pointer-events-none visible sticky bottom-0 z-40 h-0"
+        >
+          {hitArea}
+        </div>,
         scrollNode,
       )}
       {/* macOS scroll bounce moves the hit targets with the messages. Paint both rails outside. */}

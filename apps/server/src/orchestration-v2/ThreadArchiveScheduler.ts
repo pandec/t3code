@@ -179,10 +179,21 @@ export const make = Effect.gen(function* () {
     const removal = worktreeRemovalRequest(thread);
     if (removal !== null) {
       tracked.delete(threadId);
+      // Recovery can resume a removal archived by an older server without a final snapshot.
+      const verified =
+        evaluateDeferredArchive({
+          thread,
+          request: removal,
+          runs: records.runs,
+          checkpoints,
+          pendingBackgroundTasks: [],
+        }).type === "archive";
       const error =
         thread.worktreePath !== removal.worktreePath || removal.worktreePath === null
           ? "The thread changed workspace before its worktree was removed."
-          : yield* worktreeRemoval.remove({ threadId, worktreePath: removal.worktreePath });
+          : !verified
+            ? "Could not verify the final checkpoint. The worktree was kept."
+            : yield* worktreeRemoval.remove({ threadId, worktreePath: removal.worktreePath });
       yield* threads.dispatch({
         type: "thread.archive.complete",
         commandId: yield* newCommandId("archive-complete", threadId),

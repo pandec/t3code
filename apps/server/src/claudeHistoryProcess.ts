@@ -1,4 +1,5 @@
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
@@ -33,6 +34,7 @@ export const runClaudeHistoryProcess = Effect.fn("runClaudeHistoryProcess")(func
   readonly sessionId: string;
   readonly options: object;
   readonly environment: NodeJS.ProcessEnv;
+  readonly timeout?: Duration.Input;
 }) {
   const executablePath = yield* HostProcess.ExecutablePath;
   const workerArguments = (yield* HostProcess.IsExecutable)
@@ -68,7 +70,7 @@ export const runClaudeHistoryProcess = Effect.fn("runClaudeHistoryProcess")(func
     // Complete session histories have no status-probe size limit; stderr stays bounded.
     input.method === "forkSession" ? undefined : { maxStdoutBytes: Number.POSITIVE_INFINITY },
   ).pipe(
-    Effect.timeout("30 seconds"),
+    Effect.timeout(input.timeout ?? "30 seconds"),
     Effect.mapError(
       (cause) =>
         new ClaudeHistoryProcessError({

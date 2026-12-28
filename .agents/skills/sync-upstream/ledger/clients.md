@@ -10,7 +10,6 @@ No watchpoint covers this area; the sync owner applies it while resolving confli
 - Snoozing or archiving the open thread leaves the reader on it: drop upstream's forward navigation (snooze) and new draft (archive).
 - The fork keeps its palette submenus, accents, actions and row spacing over upstream's palette; current-thread rows come from upstream's `CommandPaletteThreadActions`.
 - Linear links belong to upstream's issue tracker; the fork's Linear panel, link previews and API are removed.
-- Queued-edit recovery keeps the fork's append-and-rescue (`queuedMessageEdit.ts`) over upstream's discard-on-occupied-draft rules.
 
 ## Thread lists and sidebar
 

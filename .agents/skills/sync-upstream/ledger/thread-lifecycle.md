@@ -4,7 +4,7 @@
 
 - Timed snoozes follow upstream's wake rules, and settling clears every snooze. Automatic settling follows upstream: marks and queued automatic wakes give no extra protection, and a queued user message still blocks settling. The fork adds one condition, that the last run's checkpoint capture has finished.
 - The fork owns "Until it's done", beside upstream's "Indefinitely"; it is not one of upstream's configurable presets. It ignores upstream's `awaited` flag, as do "agents" drains: commands and monitors never hold them. Archive-when-done and worktree switches follow `awaited` like upstream.
-- Upstream's pending-question snooze covers timed snoozes only: until-done rejects any pending request and always wakes for a question. Upstream's cardless `needsUserAction` waits count as questions there (`untilDoneAsksUser`).
+- Upstream's pending-question snooze covers timed snoozes only: until-done rejects any pending request and always wakes for a question. Cardless `needsUserAction` waits and unseen permission denials also wake it, even while subagents keep working (`untilDoneBlocker`).
 
 ## Holds and PR watches
 
@@ -13,8 +13,11 @@
 - A Codex process exit ends its background commands at once.
 - An agent archiving its own thread stays on the fork's `ThreadArchiveScheduler` (persisted, cancellable, removes worktrees); upstream's in-memory `closeThread` serves settle only.
 - Upstream refuses sends to archived threads; the fork exempts plain user sends (`reopensArchivedThread`), which reopen the thread and its side chats atomically. Agent, scheduled and maintenance sends stay refused with `archivedThreadSendRefusal`, which MCP paths share.
+- For deferred archives and switches, the run’s `checkpoint-too-large` signal can come from another scope or an earlier capture. Require proof on the final checkpoint itself before allowing a size-only skip. Never use that exception for worktree removal.
 - Mobile bulk archive splits threads with `planBulkArchive` like the single archive toggle: ready ones archive, held ones archive when done, running ones stay out, a pending archive stays, and threads whose archive discards queued messages share one confirm. Route upstream edits of `archiveThreads` through it.
-- Only explicit resume or a non-steering user send releases a held queue; upstream's `releaseUnattendedHolds` is not adopted. Upstream's early steers (`steerWhenReadyRunId`) count as steering: they never release a held queue, inherit a hold, or set queue-tail model inheritance. Upstream's `preserveQueueHold` (answers to question cards) passes through the fork's `dispatchMessage` wrapper into `dispatchMessageCore`.
+- Keep upstream's general unattended queue release out of the fork. Route compaction recovery through `releaseCompactionRestartHolds` separately from user sends.
+- Treat upstream's early steers (`steerWhenReadyRunId`) as steering for queue holds and model inheritance.
+- Pass `preserveQueueHold` from question cards through the fork's `dispatchMessage` wrapper into `dispatchMessageCore`.
 
 ## Runs and projections
 

@@ -17,7 +17,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { mayBeSpLabWorktree } from "../labs/labWorktree.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
-import { isLinkedWorktree } from "../vcs/worktreeRemoval.ts";
+import { isLinkedWorktree, linkedAdminDir, undoStoppedRemoval } from "../vcs/worktreeRemoval.ts";
 import {
   canonicalWorkspacePath,
   reserveWorkspace,
@@ -270,6 +270,10 @@ const make = Effect.gen(function* () {
             return WORKTREE_KEPT_DETAIL.reopened;
           }
           if (!(yield* fs.exists(input.worktreePath))) return null;
+          const adminDir = yield* linkedAdminDir(input.worktreePath);
+          if (Option.isSome(adminDir)) {
+            yield* undoStoppedRemoval(input.worktreePath, adminDir.value);
+          }
           const reason =
             (yield* structuralBlocker(input.threadId, input.worktreePath)) ??
             (yield* stopBlockerNow(input.threadId, input.worktreePath));

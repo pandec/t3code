@@ -144,6 +144,7 @@ export type ModelEsque = {
   isLegacy?: boolean | undefined;
   /** Per-model icon override (a model icon id); see {@link getModelIconComponent}. */
   icon?: string | undefined;
+  notice?: string | undefined;
   isUnavailable?: boolean | undefined;
 };
 

@@ -6,7 +6,6 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   makeQueuedRunEditStore,
   makeQueuedRunsAtom,
-  resolveQueuedEditExit,
   type QueuedRunStatus,
 } from "./queuedRunEdit.ts";
 
@@ -29,13 +28,6 @@ function setup(initialRuns: ReadonlyArray<QueuedRunStatus> | null = queued()) {
     );
   return { registry, runs, store, exits, begin };
 }
-
-describe("resolveQueuedEditExit", () => {
-  it("keeps a changed edit only when the thread draft is empty", () => {
-    expect(resolveQueuedEditExit({ editChanged: true, threadDraftEmpty: true })).toBe("kept");
-    expect(resolveQueuedEditExit({ editChanged: true, threadDraftEmpty: false })).toBe("discarded");
-  });
-});
 
 describe("makeQueuedRunEditStore", () => {
   it("fires once when the edited run leaves the queue, with the latest edit", () => {

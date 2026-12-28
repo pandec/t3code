@@ -10,7 +10,7 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 
-import { mergeUsage, type EnvironmentUsage } from "./usageMerge.ts";
+import { mergeUsage, usageByComputer, type EnvironmentUsage } from "./usageMerge.ts";
 
 const decodeSummary = Schema.decodeUnknownSync(UsageSummary);
 
@@ -234,7 +234,7 @@ describe("mergeUsage", () => {
         summary([bucket({ model: "gpt-5.6-sol", costUsd: 4, records: 2 })], [source]),
       ),
       environment("env-b", {
-        ...summary([bucket({ model: "gpt-5.6-sol" })], [source]),
+        ...summary([bucket({ model: "gpt-5.6-sol", t3CostUsd: 6 })], [source]),
         readAt: "2026-08-07T01:00:00.000Z",
       }),
     ];
@@ -247,6 +247,11 @@ describe("mergeUsage", () => {
       expect(merged.providers[0]?.provider).toBe("claude");
       expect(merged.contributingEnvironments).toEqual(["env-b"]);
       expect(merged.duplicateSources).toEqual(["env-a: /home/theo/.claude"]);
+
+      const computers = usageByComputer(ordered, USAGE_CONTRACT_VERSION);
+      expect(computers).toHaveLength(1);
+      expect(computers[0]?.environmentIds.toSorted()).toEqual(["env-a", "env-b"]);
+      expect(computers[0]?.spend.get("claude")).toEqual({ usd: 10, t3Usd: 6 });
     }
   });
 
