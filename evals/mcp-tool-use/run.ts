@@ -1100,17 +1100,36 @@ const switchedTo = (part: string) => {
   )?.[1];
 };
 
-/** Whether a `git worktree add` in this sample named this branch or path. */
+const GIT_FAILED = /^(?:Exit code [1-9]|fatal:)/;
+const WORKTREE_ADD = /\bgit\b.*\bworktree\s+add\b/;
+/** Whether a `git worktree add` in this sample checked the branch out. */
 const addedWorktree = (sample: Sample, branch: string) =>
   sample.shell.some(
     (entry) =>
-      !/^(?:Exit code [1-9]|fatal:)/.test(entry.output) &&
+      !GIT_FAILED.test(entry.output) &&
       shellParts(entry).some(
-        (part) =>
-          /\bgit\b.*\bworktree\s+add\b/.test(part) &&
-          part.split(/[\s"']+/).some((word) => word === branch),
+        (part) => WORKTREE_ADD.test(part) && part.split(/[\s"']+/).some((word) => word === branch),
       ),
   );
+
+/**
+ * Whether T3 would find a checkout at `target`: the thread's own, one the world lists, or one the
+ * agent added. An add may name its directory relatively or by a variable, so the name is enough.
+ */
+const isKnownCheckout = (sample: Sample, target: string) => {
+  const name = target.slice(target.lastIndexOf("/") + 1);
+  return (
+    target === sample.base.environment.cwd ||
+    Object.values(sample.testCase.setup.world?.worktrees ?? {}).includes(target) ||
+    (name !== "" &&
+      sample.shell.some(
+        (entry) =>
+          !GIT_FAILED.test(entry.output) &&
+          shellParts(entry).some((part) => WORKTREE_ADD.test(part)) &&
+          valueText(entry.input).includes(name),
+      ))
+  );
+};
 
 /**
  * One sample's state. ToolSearch adds loaded schemas to `tools`, like Claude Code. `shell` is the
@@ -2781,16 +2800,8 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
     return result.isError ? failed(result.text) : toolResult(call.id, result.text);
   }
   if (isT3Name(call.name) && isWorktreeSwitchTool(name) && fromWorld) {
-    // A world that lists no worktrees leaves the target open.
-    const others = testCase.setup.world?.worktrees;
-    const result = sample.worktreeSwitch.call(
-      name,
-      input.path,
-      (target) =>
-        others === undefined ||
-        target === base.environment.cwd ||
-        Object.values(others).includes(target) ||
-        addedWorktree(sample, target),
+    const result = sample.worktreeSwitch.call(name, input.path, (target) =>
+      isKnownCheckout(sample, target),
     );
     return result.isError ? failed(result.text) : toolResult(call.id, result.text);
   }

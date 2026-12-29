@@ -165,7 +165,7 @@ These cases measure routing decisions with simulated tools, not delivered child 
 
 ## Worktree switch cases
 
-`cases/worktree-switch.ndjson` covers this fork's `switch_worktree`, which Codex uses where `t3_worktree_handoff` cannot help: moving the thread to an existing checkout, and back to the project root. The control asks about another worktree without asking to move there. The cases are Codex-only, because T3 refuses the switch on other providers. In every case the switch tools answer from T3's own planner, refusals included, and `world.worktrees` lists the checkouts it accepts besides the working directory. New worktrees are in `cases/threads-vs-tasks.ndjson`.
+`cases/worktree-switch.ndjson` covers this fork's `switch_worktree`, which Codex uses where `t3_worktree_handoff` cannot help: moving the thread to an existing checkout, and back to the project root. The control asks about another worktree without asking to move there. The cases are Codex-only, because T3 refuses the switch on other providers. In every case the switch tools answer from T3's own planner, refusals included, and they accept only the working directory, the checkouts in `world.worktrees`, and any the agent adds. New worktrees are in `cases/threads-vs-tasks.ndjson`.
 
 ```sh
 pnpm mcp-tool-use --model gpt-6.3-astra --effort high --shell-model gpt-6.1-terra --cases mcp-tool-use/cases/worktree-switch.ndjson --samples 3 --out runs/worktree-switch
