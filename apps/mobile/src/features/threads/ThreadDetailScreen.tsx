@@ -996,13 +996,11 @@ function ThreadDetailBody(
             : gt`Woke from snooze`,
       action: {
         label: statusPending
-          ? parked
-            ? "Unparking..."
-            : lifecycleSnoozed
-              ? gt`Waking...`
-              : settled
-                ? gt`Un-settling...`
-                : gt`Dismissing...`
+          ? lifecycleSnoozed
+            ? gt`Waking...`
+            : settled
+              ? gt`Un-settling...`
+              : gt`Dismissing...`
           : actionLabel,
         accessibilityLabel: actionLabel,
         disabled:
