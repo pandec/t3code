@@ -2,12 +2,13 @@ import { randomUUID } from "~/lib/utils";
 import { useEffect, useRef } from "react";
 import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { CustomThreadGroup } from "@t3tools/contracts/threadGroups";
 import {
   canSyncThreadGroups,
   customThreadGroupsMode,
   mergeThreadGroups,
   retryThreadGroupSync,
+  stampThreadGroupEdit,
+  type ThreadGroupEdit,
   threadGroupsSyncSignature,
   nextThreadGroupRevision,
   visibleThreadGroups,
@@ -16,11 +17,6 @@ import { useEnvironments } from "~/state/environments";
 import { serverEnvironment } from "~/state/server";
 import { useEnvironmentsWithScope } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
-
-/** `setColor` changes the color, null clears it, and without it the color stays. */
-export type ThreadGroupEdit = Omit<CustomThreadGroup, "revision"> & {
-  readonly setColor?: string | null;
-};
 
 type Target = ReturnType<typeof useThreadGroupCatalog>["targets"][number];
 const keepsColor = (environment: Target) =>
@@ -114,11 +110,7 @@ export function useThreadGroups() {
       Date.now(),
       randomUUID(),
     );
-    const patch = entries.map(({ setColor, ...entry }) => ({
-      ...entry,
-      revision,
-      ...(setColor === undefined ? {} : { color: { value: setColor, revision } }),
-    }));
+    const patch = entries.map((entry) => stampThreadGroupEdit(entry, revision));
     const setsColor = entries.some((entry) => entry.setColor !== undefined);
     latest.current = mergeThreadGroups(latest.current, patch);
     const results = await Promise.all(

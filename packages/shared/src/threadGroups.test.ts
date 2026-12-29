@@ -17,6 +17,7 @@ import {
   customThreadGroupsMode,
   defaultThreadGroupId,
   mergeThreadGroups,
+  stampThreadGroupEdit,
   threadGroupsSyncSignature,
   retryThreadGroupSync,
   nextThreadGroupRevision,
@@ -112,6 +113,22 @@ describe("thread group replication", () => {
         expect(settings.threadGroups).toEqual([expected]);
       }
     }
+  });
+
+  it("keeps a concurrent rename or removal when another client changes only the color", () => {
+    const stale = group("a", "0000000000000001:a");
+    const colored = stampThreadGroupEdit(
+      { ...stale, setColor: "#ff0000", colorOnlyFrom: stale.revision },
+      "0000000000000003:c",
+    );
+    for (const change of [{ name: "Renamed" }, { deleted: true }]) {
+      const changed = { ...stale, ...change, revision: "0000000000000002:b" };
+      const expected = [{ ...changed, color: colored.color }];
+      expect(mergeThreadGroups([changed], [colored])).toEqual(expected);
+      expect(mergeThreadGroups([colored], [changed])).toEqual(expected);
+    }
+    // The next edit is stamped past the color, whose revision can be ahead of the group's.
+    expect(nextThreadGroupRevision([colored], 0, "d")).toBe("0000000000000004:d");
   });
 
   it("stops pushing colors to servers that cannot keep them", () => {

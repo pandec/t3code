@@ -158,11 +158,28 @@ export function nextThreadGroupRevision(
   now: number,
   editId: string,
 ): string {
-  const latest = catalog.reduce(
-    (max, group) => Math.max(max, Number(group.revision.split(":")[0]) || 0),
-    0,
-  );
+  const latest = catalog
+    .flatMap((group) => [group.revision, ...(group.color ? [group.color.revision] : [])])
+    .reduce((max, revision) => Math.max(max, Number(revision.split(":")[0]) || 0), 0);
   return `${String(Math.max(now, latest + 1)).padStart(16, "0")}:${editId}`;
+}
+
+export type ThreadGroupEdit = Omit<CustomThreadGroup, "revision"> & {
+  /** Changes the color; null clears it. Without it the color stays. */
+  readonly setColor?: string | null;
+  /** The revision the edit started from, when it changes only the color. */
+  readonly colorOnlyFrom?: string;
+};
+
+/** A color-only edit keeps the group's revision, so it cannot undo a rename, move or removal that
+ * another client made meanwhile. */
+export function stampThreadGroupEdit(edit: ThreadGroupEdit, revision: string): CustomThreadGroup {
+  const { setColor, colorOnlyFrom, ...group } = edit;
+  return {
+    ...group,
+    revision: colorOnlyFrom ?? revision,
+    ...(setColor === undefined ? {} : { color: { value: setColor, revision } }),
+  };
 }
 
 export function threadGroupId(

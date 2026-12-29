@@ -1,5 +1,5 @@
 import { newThreadGroupOrderKey, planThreadGroupMove } from "./ThreadGroupsDialog.logic";
-import { threadGroupSections } from "@t3tools/shared/threadGroups";
+import { threadGroupSections, type ThreadGroupEdit } from "@t3tools/shared/threadGroups";
 import { randomUUID } from "~/lib/utils";
 import { cn } from "~/lib/utils";
 import { useEffect, useRef, useState } from "react";
@@ -16,7 +16,7 @@ import {
 import { restrictToParentElement, restrictToVerticalAxis } from "@dnd-kit/modifiers";
 import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { useThreadGroups, type ThreadGroupEdit } from "~/hooks/useThreadGroups";
+import { useThreadGroups } from "~/hooks/useThreadGroups";
 import { useThreadGroupsDialog } from "./threadGroupsDialogStore";
 import { ArrowDownIcon, ArrowUpIcon, GripVerticalIcon, TrashIcon } from "lucide-react";
 import { ProviderAccentColorPicker } from "../settings/ProviderAccentColorPicker";
@@ -239,7 +239,8 @@ function GroupRow(props: {
     const next = inputRef.current?.value.trim() ?? "";
     const name = next && next !== group.name ? next : null;
     submittedName.current = name;
-    return props.save([name === null ? planned : { ...planned, name }]).then((success) => {
+    const { colorOnlyFrom: _, ...renamed } = planned;
+    return props.save([name === null ? planned : { ...renamed, name }]).then((success) => {
       if (!success && submittedName.current === name) {
         submittedName.current = null;
         if (name !== null && inputRef.current?.value.trim() === name) {
@@ -294,7 +295,11 @@ function GroupRow(props: {
           displayName={group.name}
           value={group.color?.value ?? undefined}
           onCommit={(color) =>
-            void saveWithRename({ ...group, setColor: color || null }).then((success) => {
+            void saveWithRename({
+              ...group,
+              setColor: color || null,
+              colorOnlyFrom: group.revision,
+            }).then((success) => {
               if (!success) setFailedColorSaves((count) => count + 1);
             })
           }
