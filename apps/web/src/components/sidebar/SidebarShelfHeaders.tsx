@@ -52,7 +52,7 @@ export function SidebarCustomGroupHeader(props: {
   onManage: () => void;
 }) {
   const { group, onManage } = props;
-  const color = group.color ?? null;
+  const color = group.color?.value ?? null;
   const fill = threadGroupFill(color);
   return (
     // The gap above is padding: the drag preview sums row heights and ignores margins.

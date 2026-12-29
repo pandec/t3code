@@ -924,7 +924,7 @@ export function useCustomGroupRows(
     groups.map((group) => [
       group.id,
       {
-        color: group.color ?? null,
+        color: group.color?.value ?? null,
         oneLine: customThreadGroupRowsAreOneLine(mode, foldedGroupIds.has(group.id)),
       },
     ]),

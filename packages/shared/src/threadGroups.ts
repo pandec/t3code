@@ -58,36 +58,47 @@ export function customThreadGroupsMode(
   };
 }
 
+/** Every field but the color, in a fixed order: object key order differs between a decoded group
+ * and one a client just built. */
+const groupFields = (group: CustomThreadGroup) => [
+  group.id,
+  group.name,
+  group.orderKey,
+  group.aboveActive,
+  group.revision,
+  group.deleted,
+];
+
 /** The part of a catalog a server can hold, as a comparable string. A server without
  * `threadGroupColor` never returns colors, so comparing them would push to it forever. */
 export function threadGroupsSyncSignature(
   catalog: ReadonlyArray<CustomThreadGroup>,
   capabilities: Pick<ExecutionEnvironmentCapabilities, "threadGroupColor"> | undefined,
 ): string {
-  const color = capabilities?.threadGroupColor === true;
-  // Tuples, because a merged group's keys can be in another order than a decoded one's.
+  const colors = capabilities?.threadGroupColor === true;
   return JSON.stringify(
     catalog.map((group) => [
-      group.id,
-      group.name,
-      group.orderKey,
-      group.aboveActive,
-      group.revision,
-      group.deleted,
-      ...(color ? [group.color === undefined ? "unset" : group.color] : []),
+      ...groupFields(group),
+      ...(colors ? [group.color?.revision, group.color?.value] : []),
     ]),
   );
 }
 
-/** Older peers strip fields they do not know and echo the rest under the same revision, so between
- * equal revisions the entry that states more wins. */
-function threadGroupSupersedes(group: CustomThreadGroup, previous: CustomThreadGroup): boolean {
+function supersedes(group: CustomThreadGroup, previous: CustomThreadGroup): boolean {
   if (group.revision !== previous.revision) return group.revision > previous.revision;
-  for (const field of ["aboveActive", "color"] as const) {
-    if ((group[field] === undefined) !== (previous[field] === undefined))
-      return group[field] !== undefined;
-  }
-  return JSON.stringify(group) > JSON.stringify(previous);
+  // Older clients can echo the same revision with placement stripped.
+  if ((group.aboveActive === undefined) !== (previous.aboveActive === undefined))
+    return group.aboveActive !== undefined;
+  return JSON.stringify(groupFields(group)) > JSON.stringify(groupFields(previous));
+}
+
+function newerColor(
+  left: CustomThreadGroup["color"],
+  right: CustomThreadGroup["color"],
+): CustomThreadGroup["color"] {
+  if (left === undefined || right === undefined) return left ?? right;
+  if (left.revision !== right.revision) return left.revision > right.revision ? left : right;
+  return (left.value ?? "") >= (right.value ?? "") ? left : right;
 }
 
 /** Merge per group so edits on disconnected servers preserve unrelated groups.
@@ -103,17 +114,9 @@ export function mergeThreadGroups(
         groups.set(group.id, group);
         continue;
       }
-      const [newer, older] = threadGroupSupersedes(group, previous)
-        ? [group, previous]
-        : [previous, group];
-      // A newer edit without the field comes from a peer that never saw the color, such as a rename
-      // on an older client. Clearing a color writes null instead.
-      groups.set(
-        group.id,
-        newer.color === undefined && older.color !== undefined
-          ? { ...newer, color: older.color }
-          : newer,
-      );
+      const newer = supersedes(group, previous) ? group : previous;
+      const color = newerColor(previous.color, group.color);
+      groups.set(group.id, color === newer.color || !color ? newer : { ...newer, color });
     }
   }
   return [...groups.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));

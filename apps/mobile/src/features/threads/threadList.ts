@@ -722,7 +722,7 @@ export function buildThreadListRowItems(input: {
           : count;
       }, 0),
       expanded,
-      color: group?.color ?? null,
+      color: group?.color?.value ?? null,
       dot:
         group === null || expanded
           ? null
@@ -747,7 +747,7 @@ export function buildThreadListRowItems(input: {
               ? {
                   ...row,
                   item: oneLine ? { ...row.item, variant: "folder" as const } : row.item,
-                  customGroupColor: group.color ?? null,
+                  customGroupColor: group.color?.value ?? null,
                 }
               : row,
           )),

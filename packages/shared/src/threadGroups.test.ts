@@ -73,38 +73,56 @@ describe("thread group replication", () => {
     expect(mergeThreadGroups([{ ...stripped, aboveActive: true }], [deleted])).toEqual([deleted]);
   });
 
-  it("keeps a color that older peers strip, and lets a clear stick", () => {
-    const original = { ...group("a"), aboveActive: true };
-    const colored = { ...original, color: "#11246a", revision: "0000000000000002:b" };
-    const strippedEcho = { ...original, revision: colored.revision };
-    const olderClientRename = { ...original, name: "Renamed", revision: "0000000000000003:c" };
-    const cleared = { ...colored, color: null, revision: "0000000000000004:d" };
-    for (const [older, newer, expected] of [
-      [strippedEcho, colored, colored],
-      [colored, olderClientRename, { ...olderClientRename, color: "#11246a" }],
-      [colored, cleared, cleared],
-      [{ ...cleared, color: undefined }, cleared, cleared],
+  it("merges colors on their own revision, in any order, past peers that strip them", () => {
+    const at = (tick: number) => `000000000000000${tick}:edit`;
+    const base = { ...group("a", at(1)), aboveActive: true };
+    const red = { ...base, color: { value: "#ff0000", revision: at(1) } };
+    const strippedEcho = base;
+    const cleared = { ...base, revision: at(2), color: { value: null, revision: at(2) } };
+    const strippedClear = { ...base, revision: at(2) };
+    const olderClientRename = { ...base, name: "Renamed", revision: at(3) };
+    const permutations = <T>(items: readonly T[]): T[][] =>
+      items.length === 0
+        ? [[]]
+        : items.flatMap((item, index) =>
+            permutations(items.filter((_, other) => other !== index)).map((rest) => [
+              item,
+              ...rest,
+            ]),
+          );
+    for (const [entries, expected] of [
+      [[red, strippedEcho], red],
+      [[red, olderClientRename], { ...olderClientRename, color: red.color }],
+      // The clear sticks although a peer renamed a copy that was still red.
+      [
+        [red, strippedClear, cleared, olderClientRename],
+        { ...olderClientRename, color: cleared.color },
+      ],
     ] as const) {
-      // Settings files and the wire carry a stripped field as a missing key.
-      const [a, b] = decodeSettings({
-        threadGroups: [older, newer].map((entry) => JSON.parse(JSON.stringify(entry))),
-      }).threadGroups as [CustomThreadGroup, CustomThreadGroup];
-      expect(mergeThreadGroups([a], [b])).toEqual([expected]);
-      expect(mergeThreadGroups([b], [a])).toEqual([expected]);
+      for (const order of permutations<CustomThreadGroup>(entries)) {
+        expect(mergeThreadGroups(...order.map((entry) => [entry]))).toEqual([expected]);
+        // Servers fold pairs, then exchange the results.
+        const [first, ...rest] = order;
+        const partial = mergeThreadGroups([first!], [rest[0]!]);
+        const others = mergeThreadGroups(...rest.map((entry) => [entry]));
+        expect(mergeThreadGroups(others, partial)).toEqual([expected]);
+        const settings = applyServerSettingsPatch(decodeSettings({ threadGroups: partial }), {
+          threadGroups: others,
+        });
+        expect(settings.threadGroups).toEqual([expected]);
+      }
     }
-    // An older client that never saw the clear cannot bring the color back.
-    expect(mergeThreadGroups([cleared], [colored, strippedEcho])).toEqual([cleared]);
   });
 
   it("stops pushing colors to servers that cannot keep them", () => {
-    const colored = [{ ...group("a"), color: "#ebea25" }];
+    const colored = [
+      { ...group("a"), color: { value: "#ebea25", revision: "0000000000000001:a" } },
+    ];
     const stripped = [group("a")];
-    const signature = threadGroupsSyncSignature;
-    expect(signature(colored, {})).toBe(signature(stripped, {}));
+    expect(threadGroupsSyncSignature(colored, {})).toBe(threadGroupsSyncSignature(stripped, {}));
     const capable = { threadGroupColor: true };
-    expect(signature(colored, capable)).not.toBe(signature(stripped, capable));
-    expect(signature([{ ...colored[0]!, color: null }], capable)).not.toBe(
-      signature(stripped, capable),
+    expect(threadGroupsSyncSignature(colored, capable)).not.toBe(
+      threadGroupsSyncSignature(stripped, capable),
     );
   });
 

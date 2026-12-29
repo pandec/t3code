@@ -2569,7 +2569,9 @@ describe("custom thread groups", () => {
       buildThreadListRowItems({
         items: working.items,
         pendingTasks: [],
-        customGroups: [{ ...groups[0]!, color: "#11246a" }],
+        customGroups: [
+          { ...groups[0]!, color: { value: "#11246a", revision: "0000000000000001:edit" } },
+        ],
         customGroupRows,
         collapsedGroupIds: new Set(folded ? ["research"] : []),
         selectedThreadKey: `${environmentId}:r1`,
