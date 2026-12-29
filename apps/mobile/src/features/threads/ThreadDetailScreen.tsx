@@ -1,3 +1,4 @@
+import { useThreadListActions } from "../home/useThreadListActions";
 import { parksThread } from "@t3tools/client-runtime/state/thread-parked";
 import { leadingBoundary } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { ChildThreadApprovals } from "./ChildThreadApprovals";
@@ -748,6 +749,7 @@ function ThreadDetailBody(
     reportFailure: false,
   });
   const unsnoozeThread = useAtomCommand(threadEnvironment.unsnooze, { reportFailure: false });
+  const threadListActions = useThreadListActions();
   const unsettleThread = useAtomCommand(threadEnvironment.unsettle, { reportFailure: false });
   const canTriageThread = !useEnvironmentScopeDenied(
     props.environmentId,
@@ -1007,7 +1009,9 @@ function ThreadDetailBody(
           !(lifecycleSnoozed || settled ? canTriageThread : props.canOperateThread) ||
           statusPending,
         onPress: () =>
-          void runStatusAction(lifecycleSnoozed ? "wake" : settled ? "unsettle" : "dismiss"),
+          parked
+            ? void threadListActions.unsnoozeThread(props.selectedThread)
+            : void runStatusAction(lifecycleSnoozed ? "wake" : settled ? "unsettle" : "dismiss"),
       },
     };
   })();

@@ -241,6 +241,18 @@ async function runUndoPlan(
           if (result._tag === "Failure") throw Cause.squash(result.cause);
           return true;
         }
+        case "snoozeUntilDone": {
+          const result = await runAtomCommand(
+            appAtomRegistry,
+            threadEnvironment.snooze,
+            {
+              environmentId: thread.environmentId,
+              input: { threadId: thread.id, snoozedUntil: null, untilDone: true },
+            },
+            { reportFailure: false },
+          );
+          return result._tag === "Success" || unsnoozeThread(thread);
+        }
         case "snooze": {
           const title =
             action === "Parked" || action === "Unparked"
@@ -497,7 +509,13 @@ export async function snoozeThread(input: Thread, snoozedUntil: string) {
     );
     if (result._tag === "Failure") {
       claim.finish();
-      alert(title, failureText(result.cause, m(msg("The thread could not be snoozed."))));
+      alert(
+        title,
+        failureText(
+          result.cause,
+          parks ? "The thread could not be parked." : m(msg("The thread could not be snoozed.")),
+        ),
+      );
       return false;
     }
     offerUndo(thread, parks ? "Parked" : "Snoozed", claim, plan, sequence);
@@ -547,7 +565,13 @@ export async function unsnoozeThread(input: Thread, unparks = false) {
     );
     if (result._tag === "Failure") {
       claim?.finish();
-      alert(title, failureText(result.cause, m(msg("The thread could not be woken."))));
+      alert(
+        title,
+        failureText(
+          result.cause,
+          unparks ? "The thread could not be unparked." : m(msg("The thread could not be woken.")),
+        ),
+      );
       return false;
     }
     if (claim) offerUndo(thread, "Unparked", claim, reparkPlan(thread), sequence);
@@ -1194,9 +1218,11 @@ export async function snoozeThreads(
 
 /** Threads that are all parked are unparked: the notices say so, and Undo parks them again. */
 export async function unsnoozeThreads(inputThreads: ReadonlyArray<Thread>): Promise<number> {
-  const threads = deduplicateLiveThreads(inputThreads);
+  // A parked thread that came back since the list drew it needs no Unpark.
+  const unparks = inputThreads.every(parksThread);
+  const live = deduplicateLiveThreads(inputThreads);
+  const threads = unparks ? live.filter(parksThread) : live;
   if (threads.length === 0) return 0;
-  const unparks = threads.every(parksThread);
   const unparked: {
     readonly thread: Thread;
     readonly claim: ReturnType<typeof ThreadUndo.begin>;

@@ -1602,6 +1602,13 @@ export function useThreadActions() {
             if (result === "wake") return unsnoozeThread(target);
             return result === "skip" ? AsyncResult.success(undefined) : result;
           }
+          case "snoozeUntilDone": {
+            const result = await snoozeThreadMutation({
+              environmentId: target.environmentId,
+              input: { threadId: target.threadId, snoozedUntil: null, untilDone: true },
+            });
+            return result._tag === "Success" ? result : unsnoozeThread(target);
+          }
         }
       },
       (result) => result._tag === "Success",

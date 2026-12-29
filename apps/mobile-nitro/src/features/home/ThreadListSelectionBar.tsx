@@ -450,7 +450,7 @@ export function ThreadListSelectionBar(props: {
             }}
           >
             <Icon
-              name="clock"
+              name={secondaryIsUnpark ? "arrow.uturn.backward" : "clock"}
               size={15}
               color={secondaryEnabled ? theme.secondaryButtonForeground : theme.muted}
             />

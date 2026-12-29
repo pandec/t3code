@@ -532,7 +532,7 @@ function ThreadListSelectionBar(props: {
       )}
     >
       <SymbolView
-        name="clock"
+        name={secondaryIsUnpark ? "arrow.uturn.backward" : "clock"}
         size={15}
         tintColorClassName={enabled ? "accent-secondary-foreground" : "accent-foreground-muted"}
         type="monochrome"

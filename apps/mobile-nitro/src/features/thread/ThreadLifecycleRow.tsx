@@ -165,7 +165,9 @@ export function ThreadLifecycleRow(props: {
   return (
     <View layout={ROW_LAYOUT}>
       <Icon
-        name={lifecycle === "settled" ? "checkmark.circle" : "alarm"}
+        name={
+          parked ? "tray.and.arrow.down" : lifecycle === "settled" ? "checkmark.circle" : "alarm"
+        }
         size={13}
         color={theme.iconSubtle}
       />

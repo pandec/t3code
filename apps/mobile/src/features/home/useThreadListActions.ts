@@ -639,6 +639,13 @@ export function useThreadListActions(
             if (result._tag === "Failure") throw Cause.squash(result.cause);
             return true;
           }
+          case "snoozeUntilDone": {
+            const result = await snoozeMutation({
+              environmentId: thread.environmentId,
+              input: { threadId: thread.id, snoozedUntil: null, untilDone: true },
+            });
+            return result._tag === "Success" || unsnoozeThread(thread);
+          }
           case "snooze": {
             const failureTitle =
               action === "Parked" || action === "Unparked"
@@ -845,7 +852,9 @@ export function useThreadListActions(
           failureTitle,
           error instanceof Error && errorDisplayMessage(error, m) !== null
             ? (errorDisplayMessage(error, m) ?? error.message)
-            : m(msg("The thread could not be snoozed.")),
+            : parks
+              ? "The thread could not be parked."
+              : m(msg("The thread could not be snoozed.")),
         );
         return false;
       }
@@ -899,7 +908,9 @@ export function useThreadListActions(
           failureTitle,
           error instanceof Error && errorDisplayMessage(error, m) !== null
             ? (errorDisplayMessage(error, m) ?? error.message)
-            : m(msg("The thread could not be woken.")),
+            : unparks
+              ? "The thread could not be unparked."
+              : m(msg("The thread could not be woken.")),
         );
         return false;
       }
@@ -1592,10 +1603,12 @@ export function useThreadListActions(
   };
 
   const unsnoozeThreads = async (inputThreads: ReadonlyArray<EnvironmentThreadShell>) => {
-    const threads = deduplicateLiveThreads(inputThreads);
+    // Fork: the lists pass either parked threads or snoozed ones, never both. A parked thread that
+    // came back since the list drew it needs no Unpark.
+    const unparks = inputThreads.every(parksThread);
+    const live = deduplicateLiveThreads(inputThreads);
+    const threads = unparks ? live.filter(parksThread) : live;
     if (threads.length === 0) return 0;
-    // Fork: the lists pass either parked threads or snoozed ones, never both.
-    const unparks = threads.every(parksThread);
     const failures: string[] = [];
     const eligible: EnvironmentThreadShell[] = [];
     for (const thread of threads) {

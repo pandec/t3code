@@ -536,6 +536,15 @@ describe("planThreadUndo snooze restoration", () => {
       { action: "snooze", snoozedUntil: FUTURE_WAKE },
     ]);
 
+    const untilDone: ThreadSnoozeShell = {
+      ...makeShell({ snoozedAt: SNOOZED_AT }),
+      snoozedUntilRunId: "run-1",
+      latestRun: { runId: "run-1", status: "running" },
+    };
+    expect(planThreadUndo("snooze", untilDone, { now: NOW })).toEqual([
+      { action: "snoozeUntilDone" },
+    ]);
+
     const expired = makeShell({ snoozedUntil: PAST_WAKE, snoozedAt: SNOOZED_AT });
     expect(planThreadUndo("snooze", expired, { now: NOW })).toEqual([{ action: "unsnooze" }]);
   });

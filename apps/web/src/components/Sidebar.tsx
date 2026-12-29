@@ -1214,6 +1214,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRevealSta
     inboxReturnAt,
   } = useSidebarThreads({
     threads: listedThreads,
+    allThreads,
     scopedProjectKeys,
     delegatedUnderParent,
     serverConfigs,

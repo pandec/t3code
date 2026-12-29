@@ -16,6 +16,7 @@ import * as Atom from "effect/reactivity/Atom";
 import { useContext, useMemo } from "react";
 
 import { resolveAccentTintAlphas, type AccentTintAlphas } from "../lib/accentTint";
+import { useStableCallback } from "../lib/useStableCallback";
 import type { Preferences } from "../persistence/mobile-preferences";
 import { appAtomRegistry } from "./atom-registry";
 import { mobilePreferencesAtom, saveMobilePreferences } from "./preferences";
@@ -107,8 +108,9 @@ export function useThreadShelfExpansion(shelf: ThreadShelfId): {
     ? !activeWorkFolds.has(shelf)
     : resolveThreadShelfExpanded({ shelf, preferences });
   // A transform reads the optimistic value, so two presses before the next
-  // render still toggle twice instead of writing the same value.
-  const toggle = () => {
+  // render still toggle twice instead of writing the same value. Stable, because a recycled
+  // header keeps the callback of the render that drew it, from before a work filter changed.
+  const toggle = useStableCallback(() => {
     threadListFoldedAttention.acknowledge(shelf);
     if (activeWork) {
       registry.update(activeWorkFoldsAtom, (folds) => toggledFold(folds, shelf));
@@ -121,7 +123,7 @@ export function useThreadShelfExpansion(shelf: ThreadShelfId): {
           !resolveThreadShelfExpanded({ shelf, preferences: current }),
         ),
     });
-  };
+  });
   return { expanded, loaded: hydrated, toggle };
 }
 
@@ -223,13 +225,13 @@ export function useParkedThreadGroups() {
   const expandedIds = new Set(preferences.expandedParkedThreadGroups ?? []);
   const isExpanded = (id: string) =>
     activeWork ? !activeWorkFolds.has(parkedGroupFold(id)) : expandedIds.has(id);
-  const toggle = (id: string) => {
+  const toggle = useStableCallback((id: string) => {
     if (activeWork) {
       registry.update(activeWorkFoldsAtom, (folds) => toggledFold(folds, parkedGroupFold(id)));
       return;
     }
     void save({ transform: (current) => toggleParkedThreadGroup(current, id) });
-  };
+  });
   return { isExpanded, toggle };
 }
 

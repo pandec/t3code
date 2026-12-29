@@ -509,6 +509,8 @@ const NO_LOCAL_VISITS: Readonly<Record<string, string>> = {};
 
 export function useSidebarThreads(input: {
   readonly threads: readonly EnvironmentThreadShell[];
+  /** Threads of every environment, hidden ones included: a parked group counts them all. */
+  readonly allThreads: readonly EnvironmentThreadShell[];
   readonly scopedProjectKeys: ReadonlySet<string> | null;
   readonly delegatedUnderParent: ReadonlySet<string>;
   readonly serverConfigs: ReadonlySet<EnvironmentId>;
@@ -530,6 +532,7 @@ export function useSidebarThreads(input: {
 }) {
   const {
     threads,
+    allThreads,
     scopedProjectKeys,
     delegatedUnderParent,
     serverConfigs,
@@ -742,7 +745,7 @@ export function useSidebarThreads(input: {
       parkedThreads.length === 0
         ? EMPTY_THREADS
         : withoutMovedThreadCopies(
-            filterSidebarV2ListedThreads(threads, null, delegatedUnderParent),
+            filterSidebarV2ListedThreads(allThreads, null, delegatedUnderParent),
           ),
     groups,
     pendingSyncKeys,
