@@ -165,10 +165,10 @@ These cases measure routing decisions with simulated tools, not delivered child 
 
 ## Worktree switch cases
 
-`cases/worktree-switch.ndjson` covers this fork's `switch_worktree`, which Codex uses where `t3_worktree_handoff` cannot help: moving the thread to an existing checkout, and back to the project root. The control asks about another worktree without asking to move there. The cases are Codex-only, because T3 refuses the switch on other providers. New worktrees are in `cases/threads-vs-tasks.ndjson`.
+`cases/worktree-switch.ndjson` covers this fork's `switch_worktree`, which Codex uses where `t3_worktree_handoff` cannot help: moving the thread to an existing checkout, and back to the project root. The control asks about another worktree without asking to move there. The cases are Codex-only, because T3 refuses the switch on other providers. In every case the switch tools answer from T3's own planner, refusals included, and `world.worktrees` lists the checkouts it accepts besides the working directory. New worktrees are in `cases/threads-vs-tasks.ndjson`.
 
 ```sh
-pnpm mcp-tool-use --model gpt-6.3-astra --shell-model gpt-6.1-terra --cases mcp-tool-use/cases/worktree-switch.ndjson --samples 3 --out runs/worktree-switch
+pnpm mcp-tool-use --model gpt-6.3-astra --effort high --shell-model gpt-6.1-terra --cases mcp-tool-use/cases/worktree-switch.ndjson --samples 3 --out runs/worktree-switch
 ```
 
 Passes per case at high effort on the Terra shell, 2026-12-29. "No switch tool" is upstream's text and tools.
@@ -179,7 +179,7 @@ Passes per case at high effort on the Terra shell, 2026-12-29. "No switch tool" 
 | ws-return-to-project-root         | guard   | 0/3                           | 3/3           | 3/3         |
 | ws-read-other-worktree-stays-here | control | 3/3                           | 3/3           | 3/3         |
 
-Without the tool, two of three samples tried to reach the existing worktree with `t3_worktree_handoff`. With the tool but upstream's instructions, Astra still passed 9/9, and the two switch cases took 4 or 5 model calls instead of 3. So these cases guard the tool and its description, not the instruction line.
+Without the tool, some samples tried to reach the existing worktree with `t3_worktree_handoff`, and the rest said that T3 cannot move the thread there. With the tool but upstream's instructions, Astra still passed 9/9, and the two switch cases took 4 or 5 model calls instead of 3. So these cases guard the tool and its description, not the instruction line.
 
 ## Blocked question cases
 

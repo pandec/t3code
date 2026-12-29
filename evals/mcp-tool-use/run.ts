@@ -145,6 +145,11 @@ import {
   makePullRequestMachine,
   type PullRequestMachine,
 } from "./pull-request-machine.ts";
+import {
+  isWorktreeSwitchTool,
+  makeWorktreeSwitch,
+  type WorktreeSwitchTools,
+} from "./worktreeSwitch.ts";
 /** Agent models by id, with the display name a harness gives them. */
 const MODELS = {
   "claude-sonnet-5-5": "Sonnet 5.5",
@@ -1095,7 +1100,7 @@ const switchedTo = (part: string) => {
   )?.[1];
 };
 
-/** Whether a `git worktree add` in this sample checked the branch out. */
+/** Whether a `git worktree add` in this sample named this branch or path. */
 const addedWorktree = (sample: Sample, branch: string) =>
   sample.shell.some(
     (entry) =>
@@ -1145,6 +1150,8 @@ type Sample = {
   readonly priorErrors: Set<unknown>;
   /** T3's t3_background_wait, once `withBackgroundWait` builds it for `world.backgroundTasks`. */
   backgroundWait?: BackgroundWait;
+  /** T3's worktree switch tools for this sample's thread, with its pending request. */
+  readonly worktreeSwitch: WorktreeSwitchTools;
   /** Calls so far per mocked tool, for mocks that answer in sequence. */
   readonly mockCalls: Map<string, number>;
   /** `world.pendingQuestions` request ids the agent answered. */
@@ -1212,6 +1219,12 @@ export const makeSample = (testCase: McpToolUseCase, base: Base): Sample => {
     priorErrors: new Set(),
     mockCalls: new Map(),
     answered: new Set(),
+    worktreeSwitch: makeWorktreeSwitch({
+      driver: base.codex ? "codex" : "claudeAgent",
+      // T3 keeps its worktrees under this directory; any other working directory is the root.
+      worktreePath: base.environment.cwd.includes("/worktrees/") ? base.environment.cwd : null,
+      branch: testCase.setup.world?.branch ?? null,
+    }),
   };
 };
 
@@ -2765,6 +2778,20 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
   }
   if (sample.backgroundWait && isT3Name(call.name) && name === "t3_background_wait" && fromWorld) {
     const result = yield* sample.backgroundWait(input);
+    return result.isError ? failed(result.text) : toolResult(call.id, result.text);
+  }
+  if (isT3Name(call.name) && isWorktreeSwitchTool(name) && fromWorld) {
+    // A world that lists no worktrees leaves the target open.
+    const others = testCase.setup.world?.worktrees;
+    const result = sample.worktreeSwitch.call(
+      name,
+      input.path,
+      (target) =>
+        others === undefined ||
+        target === base.environment.cwd ||
+        Object.values(others).includes(target) ||
+        addedWorktree(sample, target),
+    );
     return result.isError ? failed(result.text) : toolResult(call.id, result.text);
   }
   if (name === "pull_request_read") {
