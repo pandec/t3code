@@ -49,8 +49,10 @@ import {
   getShellArrayReplacementIndex,
   type ShellStreamEvent,
 } from "./shellReducer.ts";
+import { presentThreadShell } from "./models.ts";
 import { v2Projection } from "./orchestrationV2TestFixtures.ts";
 import { EMPTY_ENVIRONMENT_THREAD_STATE, type EnvironmentThreadState } from "./threadState.ts";
+import { resolveArchiveToggleAction } from "./threadSettled.ts";
 import { createThreadEnvironmentAtoms } from "./threadCommands.ts";
 import * as ThreadCommandQueue from "./threadCommandQueue.ts";
 import * as EnvironmentShells from "./environmentShells.ts";
@@ -656,6 +658,63 @@ describe("remote thread lifecycle commands", () => {
       expect(h.registry.get(h.visibleAtom)).toBe(confirmed);
       h.registry.set(h.snapshotAtom(ENVIRONMENT_ID), { ...SNAPSHOT, snapshotSequence: 4 });
       expect(h.registry.get(h.visibleAtom)?.threads[0]?.settledOverride).toBeNull();
+    }),
+  );
+
+  // An archive sent now runs right after the message and cancels the run it started.
+  it.effect.each([
+    ["with an earlier run", RunId.make("earlier")],
+    ["without a run", null],
+  ] as const)("archives a thread %s when done while its message is on the way", ([, latestRunId]) =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness();
+      const source = h.snapshotAtom(ENVIRONMENT_ID);
+      const row = { ...SNAPSHOT.threads[0]!, latestRunId };
+      const initial = { ...SNAPSHOT, threads: [row] };
+      h.registry.set(source, initial);
+      const archiveAction = () =>
+        resolveArchiveToggleAction(
+          presentThreadShell(ENVIRONMENT_ID, h.registry.get(h.visibleAtom)!.threads[0]!),
+        );
+      const send = Effect.gen(function* () {
+        const sending = yield* Effect.forkChild(
+          Effect.exit(
+            h.commands.startTurn.run(h.registry, {
+              environmentId: ENVIRONMENT_ID,
+              input: {
+                threadId: THREAD_ID,
+                message: {
+                  messageId: MessageId.make("message"),
+                  role: "user",
+                  text: "Open the pull request",
+                  attachments: [],
+                },
+                runtimeMode: "full-access",
+                interactionMode: "default",
+              },
+            }),
+          ),
+          { startImmediately: true },
+        );
+        return { sending, request: yield* Queue.take(h.requests) };
+      });
+      expect(archiveAction()).toBe("archive");
+
+      const refused = yield* send;
+      expect(archiveAction()).toBe("schedule");
+      yield* Deferred.fail(refused.request.reply, new Error("Remote rejected the message"));
+      expect((yield* Fiber.join(refused.sending))._tag).toBe("Failure");
+      expect(archiveAction()).toBe("archive");
+
+      const accepted = yield* send;
+      yield* Deferred.succeed(accepted.request.reply, { sequence: 3 });
+      expect((yield* Fiber.join(accepted.sending))._tag).toBe("Success");
+      // The reply can arrive before the shell shows the run.
+      h.registry.set(source, { ...initial, snapshotSequence: 2 });
+      expect(archiveAction()).toBe("schedule");
+      const finished = { ...row, latestRunId: RunId.make("run"), status: "completed" as const };
+      h.registry.set(source, { ...initial, snapshotSequence: 3, threads: [finished] });
+      expect(archiveAction()).toBe("archive");
     }),
   );
 });

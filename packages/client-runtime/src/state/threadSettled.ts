@@ -61,8 +61,9 @@ export type ArchiveToggleAction = "archive" | "schedule" | "cancel";
 
 /**
  * Fork: what an archive control does. A pending archive is cancelled; an active or checkpointing
- * run, or completion-holding background work, schedules one for when the thread is done; anything
- * else archives now. Every archive surface (menus, shortcut, palette) resolves through this.
+ * run, a message on its way, or completion-holding background work schedules one for when the
+ * thread is done; anything else archives now. Every archive surface (menus, shortcut, palette)
+ * resolves through this.
  */
 export function resolveArchiveToggleAction(
   shell: Pick<

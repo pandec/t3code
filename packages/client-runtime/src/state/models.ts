@@ -141,8 +141,16 @@ export interface ThreadRuntimeSummary {
   /** The record `lastError` came from, with its change time so a repeated failure differs. */
   readonly lastErrorSource?: string | null;
   readonly usageLimitResetAt?: string | null;
+  /** Fork: see `ShownThreadShell`. */
+  readonly sendingTurn?: true;
   readonly updatedAt: string;
 }
+
+/**
+ * Fork: a shell row as this client shows it. `sendingTurn` marks a message on its way to the
+ * server, whose run the shell does not show yet.
+ */
+export type ShownThreadShell = OrchestrationV2ThreadShell & { readonly sendingTurn?: true };
 
 /** The runtime summary a thread's structure determines; see ThreadStructure. */
 export type ThreadStructureRuntime = Omit<ThreadRuntimeSummary, "updatedAt">;
@@ -186,6 +194,8 @@ export function resolveThreadConnectionStatus(
 }
 
 export function threadRuntimeCanArchive(runtime: ThreadRuntimeSummary | null | undefined): boolean {
+  // The thread's commands run in order, so an archive would cancel the run the message starts.
+  if (runtime?.sendingTurn) return false;
   if (runtime?.status === "queued") return runtime.activeRunId === null;
   return (
     runtime?.status !== "preparing" &&
@@ -326,7 +336,7 @@ export function delegatedChildIsWorking(thread: OrchestrationV2ThreadShell): boo
 // unmarked, such as a dev server, present the run's own status. The
 // server suppresses the roster while an interruptible activity run exists, so a
 // remaining roster is stronger than checkpoint-oriented waiting.
-export function shellRuntime(thread: OrchestrationV2ThreadShell): ThreadRuntimeSummary | null {
+export function shellRuntime(thread: ShownThreadShell): ThreadRuntimeSummary | null {
   const parkAtIdle =
     backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? []) &&
     // These need the user now, whatever still runs.
@@ -337,10 +347,13 @@ export function shellRuntime(thread: OrchestrationV2ThreadShell): ThreadRuntimeS
       lastVisitedAt: nullableIso(thread.lastVisitedAt ?? null),
     });
   // A provider-native subagent's work has no run; the server reports it as activity alone.
-  if (thread.latestRunId === null && !parkAtIdle && thread.activityRunStatus == null) {
-    return null;
-  }
-  const status = parkAtIdle ? "idle" : (thread.activityRunStatus ?? thread.status);
+  const neverRan = thread.latestRunId === null && !parkAtIdle && thread.activityRunStatus == null;
+  if (neverRan && !thread.sendingTurn) return null;
+  const status = parkAtIdle
+    ? "idle"
+    : neverRan
+      ? "starting"
+      : (thread.activityRunStatus ?? thread.status);
   return {
     status,
     activeRunId: thread.activeRunId,
@@ -354,6 +367,7 @@ export function shellRuntime(thread: OrchestrationV2ThreadShell): ThreadRuntimeS
     lastErrorClass: thread.lastErrorClass ?? null,
     lastErrorCode: thread.lastErrorCode ?? null,
     usageLimitResetAt: thread.usageLimitResetAt ?? null,
+    ...(thread.sendingTurn ? { sendingTurn: true } : {}),
     updatedAt: iso(thread.updatedAt),
   };
 }
