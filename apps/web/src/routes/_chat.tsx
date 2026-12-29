@@ -14,6 +14,7 @@ import {
   effectiveSnoozed,
 } from "@t3tools/client-runtime/state/thread-settled";
 
+import { isThreadParked } from "@t3tools/client-runtime/state/thread-parked";
 import { isCommandPaletteOpen } from "../commandPaletteBus";
 import { ThreadRouteView } from "../components/ThreadRouteView";
 import { GlobalVoiceInputIndicator } from "../components/chat/GlobalVoiceInputIndicator";
@@ -22,6 +23,8 @@ import { SidebarInset } from "../components/ui/sidebar";
 import { retainThreadFindForRoute } from "../components/chat/threadFindStore";
 import { ThreadLinkPrompt } from "../components/promptLinks/ThreadLinkPrompt";
 import { useThreadActions } from "../hooks/useThreadActions";
+import { toastThreadActionFailure } from "../components/sidebar/forkThreadActions";
+import { PARK_CHOICE } from "../settleAndAdvance";
 import { getClientSettings } from "../hooks/useSettings";
 import { openCommandPalette } from "../commandPaletteBus";
 import { readEnvironmentSupportsSnoozeUntilDone, readThreadShell } from "../state/entities";
@@ -38,7 +41,7 @@ import { useShownThreadRouteTarget } from "../hooks/useShownThreadRouteTarget";
 
 function ChatRouteGlobalShortcuts() {
   const router = useRouter();
-  const { attemptArchiveThread, snoozeThread } = useThreadActions();
+  const { attemptArchiveThread, snoozeThread, unparkThread } = useThreadActions();
   const runThreadCommand = useEffectEvent((command: KeybindingCommand, event: KeyboardEvent) => {
     const target = readActivePaneThreadTarget(
       resolveThreadRouteTarget(router.state.matches.at(-1)?.params ?? {}),
@@ -69,6 +72,18 @@ function ChatRouteGlobalShortcuts() {
       } else {
         event.preventDefault();
         event.stopPropagation();
+        if (command === "thread.park") {
+          // A held key would toggle back on every repeat.
+          if (event.repeat || shell === null) return;
+          if (isThreadParked(shell, { now: new Date().toISOString() }))
+            void toastThreadActionFailure("Failed to unpark thread", unparkThread(threadRef));
+          else
+            void toastThreadActionFailure(
+              "Failed to park thread",
+              snoozeThread(threadRef, PARK_CHOICE.snoozedUntil),
+            );
+          return;
+        }
         if (command === "thread.snoozeUntilDone" && event.repeat) return;
         if (
           command === "thread.snoozeUntilDone" &&
@@ -131,6 +146,7 @@ function ChatRouteGlobalShortcuts() {
         "thread.rename": (event) => runThreadCommand("thread.rename", event),
         "thread.snooze": (event) => runThreadCommand("thread.snooze", event),
         "thread.snoozeUntilDone": (event) => runThreadCommand("thread.snoozeUntilDone", event),
+        "thread.park": (event) => runThreadCommand("thread.park", event),
         "thread.archive": (event) => runThreadCommand("thread.archive", event),
       },
       { when: () => !isCommandPaletteOpen(), context: readContext },

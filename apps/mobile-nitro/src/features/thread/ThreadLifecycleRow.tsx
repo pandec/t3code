@@ -1,3 +1,4 @@
+import { parksThread } from "@t3tools/client-runtime/state/thread-parked";
 import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
@@ -9,7 +10,6 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 import { threadLimitRecoveryOwnsSnooze } from "@t3tools/client-runtime/state/thread-execution";
 import {
   effectiveSnoozed,
-  isIndefiniteSnooze,
   isThreadWokeUnseen,
   snoozeWakeLabel,
   threadWokeAt,
@@ -104,7 +104,7 @@ export function ThreadLifecycleRow(props: {
     const thread = appAtomRegistry.get(shellAtom);
     if (disabled || !thread) return;
     setPending(true);
-    if (lifecycle === "snoozed") await unsnoozeThread(thread);
+    if (lifecycle === "snoozed") await unsnoozeThread(thread, parksThread(thread));
     else if (lifecycle === "settled") await unsettleThread(thread);
     else {
       const visitedAt = new Date().toISOString();
@@ -130,29 +130,33 @@ export function ThreadLifecycleRow(props: {
     setPending(false);
   };
 
+  const parked = lifecycle === "snoozed" && parksThread({ snoozedUntil });
   const wake =
     lifecycle === "snoozed" &&
     snoozedUntil !== null &&
-    !isIndefiniteSnooze(snoozedUntil) &&
+    !parked &&
     Date.parse(snoozedUntil) > Date.parse(now)
       ? snoozeWakeLabel(snoozedUntil, { now }, m)
       : null;
-  const label =
-    lifecycle === "snoozed"
+  const label = parked
+    ? "Parked"
+    : lifecycle === "snoozed"
       ? wake === null
         ? m(msg({ context: "thread state" })`Snoozed`)
         : m(msg`Snoozed, ${{ time: wake }} left`)
       : lifecycle === "settled"
         ? m(msg({ context: "thread state" })`Settled`)
         : m(msg("Woke from snooze"));
-  const actionLabel =
-    lifecycle === "snoozed"
+  const actionLabel = parked
+    ? "Unpark"
+    : lifecycle === "snoozed"
       ? m(msg("Wake now"))
       : lifecycle === "settled"
         ? m(msg({ context: "verb, thread action" })`Un-settle`)
         : m(msg("Dismiss"));
-  const pendingLabel =
-    lifecycle === "snoozed"
+  const pendingLabel = parked
+    ? "Unparking..."
+    : lifecycle === "snoozed"
       ? m(msg("Waking..."))
       : lifecycle === "settled"
         ? m(msg("Un-settling..."))

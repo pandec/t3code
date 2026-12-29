@@ -136,6 +136,7 @@ import {
   canSnoozeUntilDone,
   effectiveSnoozed,
 } from "@t3tools/client-runtime/state/thread-settled";
+import { isThreadParked } from "@t3tools/client-runtime/state/thread-parked";
 import { requestCustomSnooze } from "./customSnoozeDialogStore";
 import { pickSnoozePreset, resolveSnoozePresets } from "./Sidebar.snooze";
 import { useProjectAccentColorByKey } from "../hooks/useProjectAccentColors";
@@ -1949,7 +1950,11 @@ function OpenCommandPaletteDialog(props: {
       initialQuery: thread.title,
     });
     // Fork: snooze/wake the open thread. thread.snooze opens whichever applies.
-    if (openThreadCapabilities?.threadSnooze === true) {
+    // A parked thread's Unpark row comes with the thread actions.
+    if (
+      openThreadCapabilities?.threadSnooze === true &&
+      !isThreadParked(thread, { now: renderNow.toISOString() })
+    ) {
       if (effectiveSnoozed(thread, { now: renderNow.toISOString() })) {
         actionItems.push({
           kind: "action",

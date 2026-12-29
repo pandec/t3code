@@ -19,7 +19,7 @@ import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/ba
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { IssueTrackerKind } from "@t3tools/contracts/issue";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import { DEFAULT_CLIENT_SETTINGS, INDEFINITE_SNOOZE_UNTIL } from "@t3tools/contracts/settings";
 import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import { resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
@@ -37,6 +37,9 @@ import { makeThreadFixture } from "../test-fixtures";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useRecentArchivedThreadSnapshots } from "../lib/archivedThreadsState";
 import { useNowMinute } from "../hooks/useNowMinute";
+import { undoLatestThreadAction, useThreadUndoNotice } from "../hooks/showThreadUndoNotice";
+import { useThreadGroupCatalog } from "../hooks/useThreadGroups";
+import { readLocalApi } from "../localApi";
 import { __setClientSettingsForTests, getClientSettings } from "../hooks/useSettings";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { I18nProvider } from "../i18n/I18nProvider";
@@ -75,6 +78,7 @@ vi.mock("../lib/archivedThreadsState", { spy: true });
 vi.mock("../state/environments", { spy: true });
 vi.mock("../hooks/useHandleNewThread", { spy: true });
 vi.mock("../hooks/useNowMinute", { spy: true });
+vi.mock("../hooks/useThreadGroups", { spy: true });
 vi.mock("../hooks/useThreadRouteTarget", { spy: true });
 vi.mock("./sidebar/SidebarThreadRow", { spy: true });
 vi.mock("../state/session", { spy: true });
@@ -1696,6 +1700,107 @@ describe("sidebar thread card layout", () => {
     expect(badge).not.toBeNull();
     expect(badge?.textContent).toBe("4");
     expect(withoutBadgeRow.querySelector('[role="img"][aria-label*="subagent"]')).toBeNull();
+  });
+});
+
+describe("parking a custom group", () => {
+  it("parks what its header lists, leaves the rest in place and undoes it in one step", async () => {
+    using stack = new DisposableStack();
+    const proj = project("t3code");
+    const thread = (id: string, overrides: Partial<EnvironmentThreadShell> = {}) =>
+      makeThreadFixture({
+        environmentId: proj.environmentId,
+        id: ThreadId.make(id),
+        projectId: proj.id,
+        title: id,
+        customGroupId: "research",
+        ...overrides,
+      });
+    const pinned = thread("pinned", { pinnedAt: "2026-01-01T00:00:00.000Z" });
+    const timed = thread("timed", {
+      snoozedAt: "2026-01-01T00:00:00.000Z",
+      snoozedUntil: "2099-01-01T00:00:00.000Z",
+    });
+    const waiting = thread("waiting", { hasPendingApprovals: true });
+    const other = thread("other", { customGroupId: null });
+    let shells = [thread("one"), thread("two"), pinned, timed, waiting, other];
+    const command = vi.fn(({ input }: { input: { threadId: ThreadId; snoozedUntil?: string } }) => {
+      shells = shells.map((shell) =>
+        shell.id === input.threadId
+          ? {
+              ...shell,
+              snoozedUntil: input.snoozedUntil ?? null,
+              snoozedAt: input.snoozedUntil ? "2026-05-01T00:00:00.000Z" : null,
+            }
+          : shell,
+      );
+      return Promise.resolve(AsyncResult.success(undefined));
+    });
+    const show = vi.fn().mockResolvedValue("park");
+    vi.mocked(useThreadGroupCatalog).mockReturnValue({
+      catalog: [],
+      groups: [{ id: "research", name: "Research", orderKey: "a", revision: "1", deleted: false }],
+      targets: [],
+      active: true,
+      switchedOff: false,
+      canEdit: true,
+    });
+    vi.mocked(useProjects).mockReturnValue([proj]);
+    vi.mocked(useQuietThreadShells).mockImplementation(() => shells);
+    vi.mocked(readThreadShell).mockImplementation(
+      (ref) => shells.find((shell) => shell.id === ref.threadId) ?? null,
+    );
+    vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(new Set([proj.environmentId]));
+    vi.mocked(readEnvironmentServerConfigLoaded).mockReturnValue(true);
+    vi.mocked(useOrchestrationCommand).mockReturnValue(command as never);
+    vi.mocked(readLocalApi).mockReturnValue({ contextMenu: { show } } as never);
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    stack.defer(() => {
+      vi.mocked(useThreadGroupCatalog).mockReset();
+      vi.mocked(useProjects).mockReset();
+      vi.mocked(useQuietThreadShells).mockReset();
+      vi.mocked(readThreadShell).mockReset();
+      vi.mocked(useServerConfigEnvironmentIds).mockReset();
+      vi.mocked(readEnvironmentServerConfigLoaded).mockReset();
+      vi.mocked(useOrchestrationCommand).mockReset();
+      vi.mocked(readLocalApi).mockReset();
+      vi.mocked(useThreadRouteTarget).mockReset();
+    });
+    const sidebar = () => (
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>
+    );
+    await using screen = await render(sidebar());
+
+    await userEvent.click(screen.getByTestId("sidebar-custom-group-header"), { button: "right" });
+    await vi.waitFor(() =>
+      expect(command.mock.calls.map(([{ input }]) => [input.threadId, input.snoozedUntil])).toEqual(
+        [
+          ["one", INDEFINITE_SNOOZE_UNTIL],
+          ["two", INDEFINITE_SNOOZE_UNTIL],
+        ],
+      ),
+    );
+    await vi.waitFor(() =>
+      expect(useThreadUndoNotice.getState().notice).toMatchObject({ action: "Parked", count: 2 }),
+    );
+
+    await screen.rerender(sidebar());
+    // The thread that waits on the user keeps the group's main header.
+    await expect.element(screen.getByTestId("sidebar-custom-group-header")).toBeInTheDocument();
+    await userEvent.click(screen.getByTestId("sidebar-parked-shelf-toggle"));
+    await expect.element(screen.getByText("2 of 5")).toBeInTheDocument();
+
+    command.mockClear();
+    expect(undoLatestThreadAction()).toBe(true);
+    await vi.waitFor(() =>
+      expect(command.mock.calls.map(([{ input }]) => input.threadId).toSorted()).toEqual([
+        "one",
+        "two",
+      ]),
+    );
+    expect(shells.filter((shell) => shell.snoozedUntil === INDEFINITE_SNOOZE_UNTIL)).toEqual([]);
   });
 });
 

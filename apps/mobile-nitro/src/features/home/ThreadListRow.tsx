@@ -58,7 +58,7 @@ import {
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { EnvironmentMachineKind } from "@t3tools/contracts/environment";
 import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
-import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
+import { INDEFINITE_SNOOZE_UNTIL, type SnoozePresetSetting } from "@t3tools/contracts/settings";
 import { themeColorWithAlpha } from "@t3tools/shared/mobileTheme";
 import { findSearchTokenRanges, splitSearchText } from "@t3tools/shared/paletteSearch";
 import { msg, type Msg } from "gt-i18n";
@@ -420,7 +420,15 @@ function threadRowContextsEqual(left: ThreadRowContext, right: ThreadRowContext)
   );
 }
 
-const TRIAGE_ACTION_IDS = new Set(["select", "settle", "snooze", "unsettle", "unsnooze"]);
+const TRIAGE_ACTION_IDS = new Set([
+  "select",
+  "settle",
+  "snooze",
+  "unsettle",
+  "unsnooze",
+  "park",
+  "unpark",
+]);
 
 const defaultSnoozePresets: ReadonlyArray<SnoozePresetSetting> = [];
 const snoozePresetsBySettings = new WeakMap<
@@ -1359,7 +1367,11 @@ function ThreadListRowView(props: ThreadRowData) {
       case "unsettle":
         return Actions.unsettleThread(thread);
       case "unsnooze":
-        return Actions.unsnoozeThread(thread);
+        return Actions.unsnoozeThread(thread, item.item.parked === true);
+      case "park":
+        return Actions.snoozeThread(thread, INDEFINITE_SNOOZE_UNTIL);
+      case "unpark":
+        return Actions.unparkThread(thread);
       case "archive":
         return Actions.archiveThread(thread);
       case "delete":
@@ -1500,6 +1512,8 @@ function ThreadListRowView(props: ThreadRowData) {
       thread,
       variant,
       snoozed: snoozedRow,
+      parked: item.item.parked === true,
+      parkable: context.snoozeSupported && canSnooze(thread),
       context,
       regenerating,
       snoozeSecondary: swipeActions.secondary === "snooze",
@@ -1541,7 +1555,7 @@ function ThreadListRowView(props: ThreadRowData) {
       id: keyof typeof SWIPE_BUTTONS,
       tone: SwipeActionSpec["tone"],
     ): SwipeActionSpec => {
-      const spec = SWIPE_BUTTONS[id];
+      const spec = SWIPE_BUTTONS[id === "unsnooze" && item.item.parked === true ? "unpark" : id];
       const title = m(spec.label);
       return {
         id,
@@ -1971,6 +1985,11 @@ const SWIPE_BUTTONS = {
     icon: "clock",
     accessibilityLabel: (title: string) => msg`Wake ${{ title }} now`,
   },
+  unpark: {
+    label: "Unpark",
+    icon: "arrow.uturn.backward",
+    accessibilityLabel: (title: string) => `Unpark ${title}`,
+  },
   unsettle: {
     label: msg({ context: "verb, thread action" })`Un-settle`,
     icon: "arrow.uturn.backward",
@@ -1988,11 +2007,15 @@ function prColor(theme: Theme, pr: NonNullable<ReturnType<typeof threadPrBadge>>
   return pr.state === "open" ? theme.online : pr.state === "closed" ? theme.closed : theme.merged;
 }
 
+const PARK = { id: "park", title: "Park", image: "tray.and.arrow.down" };
+
 /** apps/mobile's row menu, nested the way it nests it on iOS. */
 function threadRowMenu(input: {
   readonly thread: EnvironmentThreadShell;
   readonly variant: ThreadListVariant;
   readonly snoozed: boolean;
+  readonly parked: boolean;
+  readonly parkable: boolean;
   readonly context: ThreadRowContext;
   readonly regenerating: boolean;
   readonly snoozeSecondary: boolean;
@@ -2198,7 +2221,15 @@ function threadRowMenu(input: {
   if (input.snoozed) {
     return layout({
       ...shared,
-      direct: [{ id: "unsnooze", title: m(msg("Wake thread")), image: "clock" }, ...quickTail],
+      direct: [
+        ...(input.parked
+          ? [{ id: "unpark", title: "Unpark", image: "arrow.uturn.backward" }]
+          : [
+              { id: "unsnooze", title: m(msg("Wake thread")), image: "clock" },
+              ...(input.parkable ? [PARK] : []),
+            ]),
+        ...quickTail,
+      ],
       organize: organizeBase,
       trailing: trailingWithArchive,
     });
@@ -2237,6 +2268,7 @@ function threadRowMenu(input: {
           title: m(msg({ context: "verb, thread action" })`Snooze`),
           image: "clock",
         } satisfies RowMenuAction,
+        PARK,
       ]
     : [];
   const entries = layout({

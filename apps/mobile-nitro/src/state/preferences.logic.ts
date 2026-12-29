@@ -288,6 +288,7 @@ const Preferences = Schema.Struct({
   /** Thread groups collapsed or expanded away from how their section starts. */
   threadListToggledGroups: Schema.Array(Schema.String),
   threadListSnoozedShelfExpanded: Schema.Boolean,
+  threadListParkedShelfExpanded: Schema.Boolean,
   threadListSettledShelfExpanded: Schema.Boolean,
   /** Accounts that chose "Don't show this again" on the post-sign-in T3 Connect sheet. */
   connectOnboardingOptOutAccounts: Schema.Array(Schema.String),
@@ -363,6 +364,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   threadListCollapsedProjectFolders: [],
   threadListToggledGroups: [],
   threadListSnoozedShelfExpanded: false,
+  threadListParkedShelfExpanded: false,
   threadListSettledShelfExpanded: false,
   connectOnboardingOptOutAccounts: [],
   workflowQuestionKind: null,
@@ -591,6 +593,10 @@ export function decodePreferences(raw: string | undefined): Preferences {
     threadListSnoozedShelfExpanded: boolOr(
       record.threadListSnoozedShelfExpanded,
       DEFAULT_PREFERENCES.threadListSnoozedShelfExpanded,
+    ),
+    threadListParkedShelfExpanded: boolOr(
+      record.threadListParkedShelfExpanded,
+      DEFAULT_PREFERENCES.threadListParkedShelfExpanded,
     ),
     threadListSettledShelfExpanded: boolOr(
       record.threadListSettledShelfExpanded,

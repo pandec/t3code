@@ -24,6 +24,8 @@ export type ThreadActionMenuId =
   | "snooze"
   | `snooze:${string}`
   | "unsnooze"
+  | "park"
+  | "unpark"
   | GroupMenuId
   | "rename"
   | "regenerate-title"
@@ -136,7 +138,10 @@ export interface ThreadActionMenuState {
   readonly isActiveMarked?: boolean;
   readonly isSettled: boolean;
   readonly autoSettleEnabled: boolean;
+  /** A parked thread is not snoozed here: it offers Unpark instead of Wake. */
   readonly isSnoozed: boolean;
+  /** Fork: snoozed with no wake time. */
+  readonly isParked: boolean;
   readonly canSnoozeNow: boolean;
   readonly isRegeneratingTitle: boolean;
   /** Archive rejects attached providers, so disable it while running. */
@@ -237,6 +242,8 @@ export function isThreadTriageAction(action: string): boolean {
     action === "unsettle" ||
     action === "snooze" ||
     action === "unsnooze" ||
+    action === "park" ||
+    action === "unpark" ||
     action.startsWith("snooze:")
   );
 }
@@ -292,6 +299,8 @@ export const THREAD_ACTION_SHORTCUTS: Partial<Record<ThreadActionMenuId, Keybind
   popout: "thread.popout",
   settle: "thread.settle",
   unsettle: "thread.settle",
+  park: "thread.park",
+  unpark: "thread.park",
   pin: "thread.pin",
   unpin: "thread.pin",
   "regenerate-title": "thread.regenerateTitle",
@@ -427,7 +436,7 @@ export function buildSidebarThreadMenuItems(
             : { id: "pin" as const, label: resolve(msg({ context: "verb, pin the thread" })`Pin`) },
         ]
       : []),
-    ...(state.supports.snooze
+    ...(state.supports.snooze && !state.isParked
       ? [
           state.isSnoozed
             ? {
@@ -440,6 +449,13 @@ export function buildSidebarThreadMenuItems(
                 disabled: !state.canSnoozeNow,
                 children: snoozeChildren(state.snoozePresets, resolve),
               },
+        ]
+      : []),
+    ...(state.supports.snooze
+      ? [
+          state.isParked
+            ? { id: "unpark" as const, label: "Unpark" }
+            : { id: "park" as const, label: "Park", disabled: !state.canSnoozeNow },
         ]
       : []),
     ...(state.supports.settlement
@@ -659,7 +675,7 @@ export function buildThreadActionMenuItems(
             : { id: "settle" as const, label: resolve(msg("Settle thread")), icon: "circle-check" },
         ]
       : []),
-    ...(state.supports.snooze
+    ...(state.supports.snooze && !state.isParked
       ? [
           state.isSnoozed
             ? { id: "unsnooze" as const, label: resolve(msg("Wake thread")), icon: "clock" }
@@ -669,6 +685,18 @@ export function buildThreadActionMenuItems(
                 icon: "clock",
                 disabled: !state.canSnoozeNow,
                 children: snoozeChildren(state.snoozePresets, resolve),
+              },
+        ]
+      : []),
+    ...(state.supports.snooze
+      ? [
+          state.isParked
+            ? { id: "unpark" as const, label: "Unpark thread", icon: "circle-parking-off" }
+            : {
+                id: "park" as const,
+                label: "Park thread",
+                icon: "circle-parking",
+                disabled: !state.canSnoozeNow,
               },
         ]
       : []),

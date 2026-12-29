@@ -6,6 +6,7 @@ import { saveMobilePreferences } from "../../state/preferences";
 import {
   useCollapsedThreadGroups,
   useMobilePreferences,
+  useParkedThreadGroups,
   useThreadListProjectFolderPreferences,
   useThreadShelfExpansion,
   useWorkingShelfEnabled,
@@ -18,6 +19,9 @@ export function useThreadListShelfPreferences() {
   const savePreferences = useAtomCommand(saveMobilePreferences);
   const { expanded: snoozedShelfExpanded, toggle: toggleSnoozedShelf } =
     useThreadShelfExpansion("snoozed");
+  const { expanded: parkedShelfExpanded, toggle: toggleParkedShelf } =
+    useThreadShelfExpansion("parked");
+  const parkedThreadGroups = useParkedThreadGroups();
   const { expanded: settledShelfExpanded, toggle: toggleSettledShelf } =
     useThreadShelfExpansion("settled");
   const { expanded: pinnedShelfExpanded, toggle: togglePinnedShelf } =
@@ -58,6 +62,8 @@ export function useThreadListShelfPreferences() {
     collapsedThreadGroups,
     settledShelfExpanded,
     snoozedShelfExpanded,
+    parkedShelfExpanded,
+    parkedThreadGroups,
     workingShelfEnabled,
     workingShelfExpanded,
     boringSidebarEnabled,
@@ -66,6 +72,7 @@ export function useThreadListShelfPreferences() {
     toggleThreadGroup,
     toggleSettledShelf,
     toggleSnoozedShelf,
+    toggleParkedShelf,
     toggleWorkingShelf,
     toggleProjectFolder,
   } as const;

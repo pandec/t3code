@@ -548,7 +548,14 @@ export function resolveThreadUtilityOpenTarget(input: {
     return "wait";
   }
   const command = input.kind === "rename-thread" ? "thread.rename" : "thread.snooze";
-  return input.items.find((item) => item.shortcutCommand === command && !item.disabled) ?? null;
+  return (
+    input.items.find((item) => item.shortcutCommand === command && !item.disabled) ??
+    // A parked thread has no Wake row, so the snooze shortcut unparks it.
+    (input.kind === "snooze-thread"
+      ? input.items.find((item) => item.value === "thread-action:unpark" && !item.disabled)
+      : undefined) ??
+    null
+  );
 }
 
 /** "Move thread to group…" submenu rows. The current group reads as such and

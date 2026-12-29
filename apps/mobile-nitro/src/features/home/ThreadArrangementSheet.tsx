@@ -19,6 +19,7 @@ import {
   threadDragAction,
   type ThreadMoveDestination,
 } from "@t3tools/client-runtime/state/thread-order";
+import { parksThread, sortParkedThreads } from "@t3tools/client-runtime/state/thread-parked";
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import { sortSettledThreads } from "@t3tools/client-runtime/state/thread-sort";
 import { msg, part, plural } from "gt-i18n";
@@ -69,7 +70,7 @@ const ROW_HEIGHT = 60;
 const HEADER_HEIGHT = 44;
 
 const keyOf = (thread: EnvironmentThreadShell) => `${thread.environmentId}:${thread.id}`;
-type Section = "pinned" | "active" | "snoozed" | "settled";
+type Section = "pinned" | "active" | "snoozed" | "parked" | "settled";
 type Destination = Exclude<ThreadMoveDestination, string>;
 
 type Row = {
@@ -94,6 +95,7 @@ const SECTION_LABELS = {
   pinned: msg({ context: "thread list section" })`Pinned`,
   active: msg({ context: "thread list section" })`Active`,
   snoozed: msg({ context: "thread list section" })`Snoozed`,
+  parked: "Parked",
   settled: msg({ context: "thread list section" })`Settled`,
 } as const;
 
@@ -205,7 +207,7 @@ function DragHandle(props: {
 
 /**
  * apps/mobile's ThreadArrangementSheet: drag-and-drop thread arrangement across Pinned, Active,
- * Snoozed, and Settled sections.
+ * Snoozed, Parked, and Settled sections.
  */
 export function ThreadArrangementSheet() {
   const theme = useTheme();
@@ -224,7 +226,7 @@ export function ThreadArrangementSheet() {
   const workingShelfEnabled = useAtomValue(preferencesAtom, (prefs) => prefs.workingShelfEnabled);
   const boringSidebarEnabled = useAtomValue(preferencesAtom, (prefs) => prefs.boringSidebarEnabled);
   const now = useThreadListNow(threads);
-  const [expanded, setExpanded] = useState({ snoozed: false, settled: false });
+  const [expanded, setExpanded] = useState({ snoozed: false, parked: false, settled: false });
   const [settledVisibleCount, setSettledVisibleCount] = useState(THREAD_LIST_SETTLED_INITIAL_COUNT);
   // Older settled threads load in pages, as in the thread list.
   const olderSettledScopes = useMemo(
@@ -250,9 +252,10 @@ export function ThreadArrangementSheet() {
       (thread) => thread.pinnedAt == null,
     );
     const visible = new Set([...pinned, ...active, ...followers].map(keyOf));
-    const parked = threads.filter(
+    const setAside = threads.filter(
       (thread) => thread.archivedAt === null && !visible.has(keyOf(thread)),
     );
+    const snoozed = setAside.filter((thread) => effectiveSnoozed(thread, { now }));
     return {
       pinned: adjacentGroupMembers([...pinned, ...followers]),
       arrangeablePinned: pinned,
@@ -262,8 +265,9 @@ export function ThreadArrangementSheet() {
         : workingShelfEnabled
           ? sortInboxThreadsByReturn(active, threadListInboxReturns.returnedAt, threads)
           : active,
-      snoozed: parked.filter((thread) => effectiveSnoozed(thread, { now })),
-      settled: sortSettledThreads(parked.filter((thread) => !effectiveSnoozed(thread, { now }))),
+      snoozed: snoozed.filter((thread) => !parksThread(thread)),
+      parked: sortParkedThreads(snoozed.filter(parksThread)),
+      settled: sortSettledThreads(setAside.filter((thread) => !effectiveSnoozed(thread, { now }))),
     };
   }, [threads, now, pendingOrder, workingShelfEnabled, boringSidebarEnabled]);
 
@@ -300,11 +304,16 @@ export function ThreadArrangementSheet() {
   const rows = useMemo(() => {
     const result: Row[] = [];
     let offset = 0;
-    for (const section of ["pinned", "active", "snoozed", "settled"] as const) {
-      if (section === "snoozed" && sections[section].length === 0) continue;
+    for (const section of ["pinned", "active", "snoozed", "parked", "settled"] as const) {
+      if ((section === "snoozed" || section === "parked") && sections[section].length === 0)
+        continue;
       result.push({ key: section, section, offset, height: HEADER_HEIGHT });
       offset += HEADER_HEIGHT;
-      if ((section === "snoozed" || section === "settled") && !expanded[section]) continue;
+      if (
+        (section === "snoozed" || section === "parked" || section === "settled") &&
+        !expanded[section]
+      )
+        continue;
       for (const thread of section === "settled" ? visibleSettled : sections[section]) {
         result.push({ key: keyOf(thread), section, thread, offset, height: ROW_HEIGHT });
         offset += ROW_HEIGHT;
@@ -548,7 +557,9 @@ export function ThreadArrangementSheet() {
                   if (
                     ((section === "pinned" || thread.pinnedAt != null) && !configLoaded) ||
                     (section === "active" && item.section === "settled" && !configLoaded) ||
-                    (section === "active" && item.section === "snoozed" && !configLoaded)
+                    (section === "active" &&
+                      (item.section === "snoozed" || item.section === "parked") &&
+                      !configLoaded)
                   ) {
                     continue;
                   }
@@ -663,7 +674,11 @@ export function ThreadArrangementSheet() {
                     <Pressable
                       onPress={() => {
                         const section = item.section;
-                        if (section === "snoozed" || section === "settled") {
+                        if (
+                          section === "snoozed" ||
+                          section === "parked" ||
+                          section === "settled"
+                        ) {
                           setExpanded((value) => ({ ...value, [section]: !value[section] }));
                         }
                       }}
@@ -685,7 +700,9 @@ export function ThreadArrangementSheet() {
                           }})`,
                         )}
                       </Text>
-                      {item.section === "snoozed" || item.section === "settled" ? (
+                      {item.section === "snoozed" ||
+                      item.section === "parked" ||
+                      item.section === "settled" ? (
                         <Icon
                           name={expanded[item.section] ? "chevron.up" : "chevron.down"}
                           size={11}

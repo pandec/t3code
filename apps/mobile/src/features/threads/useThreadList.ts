@@ -22,12 +22,14 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { CustomThreadGroupRows } from "@t3tools/contracts/settings";
 import type { CustomThreadGroup } from "@t3tools/contracts/threadGroups";
 import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
+import { useAtomValue } from "@effect/atom-react";
 import { useLocale, useMessages } from "gt-react-native";
 import { useMemo, useState, useSyncExternalStore } from "react";
 
 import { scopedProjectKey, scopedThreadKey } from "../../lib/scopedEntities";
 import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../../state/olderSettledShelf";
 import { threadListFoldedAttention } from "../../state/thread-shelf-expansion";
+import { pendingSyncThreadKeysAtom } from "../../state/threads";
 import type { PendingNewTask } from "../../state/use-pending-new-tasks";
 import {
   buildThreadListItems,
@@ -195,6 +197,8 @@ export function useThreadList(input: {
   readonly workingShelfExpanded: boolean;
   readonly projectFolders?: ThreadListProjectFolders | null;
   readonly snoozedShelfExpanded: boolean;
+  readonly parkedShelfExpanded: boolean;
+  readonly isParkedGroupExpanded: (groupId: string) => boolean;
   readonly settledShelfExpanded: boolean;
   readonly pinnedShelfExpanded: boolean;
   /** Fork: custom groups split Active into folding sections, as does the built-in Active fold. */
@@ -332,6 +336,7 @@ export function useThreadList(input: {
     visibleCount: input.searchQuery.trim().length === 0 ? input.settledLimit : 0,
   });
   const { isListed, unloadedCount } = olderSettledShelf;
+  const pendingSyncKeys = useAtomValue(pendingSyncThreadKeysAtom);
   const layout = useMemo(
     () =>
       buildThreadListItems({
@@ -358,6 +363,11 @@ export function useThreadList(input: {
         inboxReturnAt: inbox.returnedAt,
         isWorking: inbox.isWorking,
         snoozedShelfExpanded: input.snoozedShelfExpanded,
+        parkedShelfExpanded: input.parkedShelfExpanded,
+        customGroups: input.customGroups,
+        isParkedGroupExpanded: input.isParkedGroupExpanded,
+        allThreads: threads,
+        pendingSyncKeys,
         settledShelfExpanded: input.settledShelfExpanded,
         pinnedShelfExpanded: input.pinnedShelfExpanded,
         selectedThreadKey: input.selectedThreadKey,
@@ -395,6 +405,10 @@ export function useThreadList(input: {
       inbox.returnedAt,
       inbox.isWorking,
       input.snoozedShelfExpanded,
+      input.parkedShelfExpanded,
+      input.customGroups,
+      input.isParkedGroupExpanded,
+      pendingSyncKeys,
       input.settledShelfExpanded,
       input.pinnedShelfExpanded,
       input.selectedThreadKey,
@@ -462,6 +476,10 @@ export function useThreadList(input: {
       snoozedCount: layout.snoozedCount,
       snoozedShelfExpanded: input.snoozedShelfExpanded,
       snoozedShelfHeaderIndex: layout.snoozedShelfHeaderIndex,
+      parkedCount: layout.parkedCount,
+      parkedShelfExpanded: input.parkedShelfExpanded,
+      parkedShelfHeaderIndex: layout.parkedShelfHeaderIndex,
+      parkedGroups: layout.parkedGroups,
       settledCount: layout.settledCount,
       settledShelfExpanded: input.settledShelfExpanded,
       settledShelfHeaderIndex: layout.settledShelfHeaderIndex,
@@ -489,6 +507,7 @@ export function useThreadList(input: {
     input.pinnedShelfExpanded,
     input.workingShelfExpanded,
     input.snoozedShelfExpanded,
+    input.parkedShelfExpanded,
     input.settledShelfExpanded,
     input.now,
     visibleReorderMask,

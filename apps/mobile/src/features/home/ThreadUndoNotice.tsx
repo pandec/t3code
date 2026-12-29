@@ -110,35 +110,39 @@ export function ThreadUndoNotice(props: {
   const undoMessage =
     notice === null
       ? ""
-      : noticeCount > 1
-        ? notice.action === "Settled"
-          ? gt`${plural(
-              { count: noticeCount },
-              {
-                one: part`Settled ${{ count: noticeCount }} thread`,
-                other: part`Settled ${{ count: noticeCount }} threads`,
-              },
-            )}`
-          : notice.action === "Snoozed"
+      : notice.action === "Parked" || notice.action === "Unparked"
+        ? noticeCount > 1
+          ? `${notice.action} ${noticeCount} threads`
+          : `${notice.action} thread`
+        : noticeCount > 1
+          ? notice.action === "Settled"
             ? gt`${plural(
                 { count: noticeCount },
                 {
-                  one: part`Snoozed ${{ count: noticeCount }} thread`,
-                  other: part`Snoozed ${{ count: noticeCount }} threads`,
+                  one: part`Settled ${{ count: noticeCount }} thread`,
+                  other: part`Settled ${{ count: noticeCount }} threads`,
                 },
               )}`
-            : gt`${plural(
-                { count: noticeCount },
-                {
-                  one: part`Unpinned ${{ count: noticeCount }} thread`,
-                  other: part`Unpinned ${{ count: noticeCount }} threads`,
-                },
-              )}`
-        : notice.action === "Settled"
-          ? gt`Settled thread`
-          : notice.action === "Snoozed"
-            ? gt`Snoozed thread`
-            : gt`Unpinned thread`;
+            : notice.action === "Snoozed"
+              ? gt`${plural(
+                  { count: noticeCount },
+                  {
+                    one: part`Snoozed ${{ count: noticeCount }} thread`,
+                    other: part`Snoozed ${{ count: noticeCount }} threads`,
+                  },
+                )}`
+              : gt`${plural(
+                  { count: noticeCount },
+                  {
+                    one: part`Unpinned ${{ count: noticeCount }} thread`,
+                    other: part`Unpinned ${{ count: noticeCount }} threads`,
+                  },
+                )}`
+          : notice.action === "Settled"
+            ? gt`Settled thread`
+            : notice.action === "Snoozed"
+              ? gt`Snoozed thread`
+              : gt`Unpinned thread`;
   return (
     <View
       key={hasSelectionBar ? "selection-bar" : instance.key}

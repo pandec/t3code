@@ -21,8 +21,13 @@ function threadGroupColorStyle(color: string): CSSProperties {
   return style;
 }
 
-/** Fork: a Thread groups (BD) header's fill. Null is a group without a color. */
-export function threadGroupFill(color: string | null) {
+/** Fork: a Thread groups (BD) header's fill. Null is a group without a color. `quiet` shows it on
+ * hover only, for a group inside Parked. */
+export function threadGroupFill(color: string | null, quiet = false) {
+  if (quiet)
+    return color === null
+      ? { className: "hover:bg-sidebar-foreground/8", style: undefined }
+      : { className: "hover:bg-(--thread-group-fill)", style: threadGroupColorStyle(color) };
   return color === null
     ? { className: "bg-sidebar-foreground/8 hover:bg-sidebar-foreground/12", style: undefined }
     : {

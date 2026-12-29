@@ -55,6 +55,7 @@ import {
   CheckIcon,
   CircleAlertIcon,
   CircleCheckIcon,
+  CircleParkingOffIcon,
   CircleDashedIcon,
   CircleDotDashedIcon,
   ClockIcon,
@@ -760,6 +761,12 @@ const dropVerbBadge: Record<SidebarDropVerb, ReactNode> = {
       <T>Wake</T>
     </>
   ),
+  unpark: (
+    <>
+      <CircleParkingOffIcon aria-hidden className="size-3" />
+      Unpark
+    </>
+  ),
 };
 
 const TOP_STATUS_ICONS = {
@@ -1425,6 +1432,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   // Fork: a one-line row that is still active, unlike the snoozed and settled shelves' rows. It keeps
   // a card's title color and status, and the bolt and archive toggles on hover.
   const oneLine = variant === "slim" && variantAction === "settle";
+  // Fork: a parked row shows how long ago it was parked, and Unpark instead of Wake.
+  const parked = props.section === "parked";
   const jumpHintLabel = snoozeMenuOpen ? null : props.jumpLabel;
   const handlePrClick = (event: ReactMouseEvent<HTMLElement>, targetUrl?: string) => {
     const url = targetUrl ?? pr?.url ?? currentLinkedPr?.url;
@@ -1501,7 +1510,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const destinationVerb = sortable?.isDragging
     ? props.dropVerb
     : props.sweepAction === "unsnooze"
-      ? "wake"
+      ? parked
+        ? "unpark"
+        : "wake"
       : props.sweepAction;
   // A group drop names its destination group; otherwise the verb badge.
   const dropGroupLabel = sortable?.isDragging ? (props.dropGroupLabel ?? null) : null;
@@ -2160,7 +2171,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const customGroupRail =
     inCustomGroup && !sortable?.isDragging ? (
       // Crosses the list's 1px gap, so the rail reads as one line.
-      <ThreadGroupRail color={customGroupColor} className="start-1 -top-px bottom-0 w-0.5" />
+      <ThreadGroupRail
+        color={customGroupColor}
+        className={cn("start-1 -top-px bottom-0 w-0.5", parked && "opacity-60")}
+      />
     ) : null;
 
   if (variant !== "card") {
@@ -2363,6 +2377,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     <span className="text-xs">
                       <PendingSyncLabel />
                     </span>
+                  ) : parked ? (
+                    <span className="text-xs">
+                      <RelativeTimeLabel timestamp={thread.snoozedAt ?? null} />
+                    </span>
                   ) : variantAction === "unsnooze" && props.snoozedUntil !== undefined ? (
                     <span className="inline-flex items-center gap-1 text-xs text-info-foreground tabular-nums">
                       {/* The clock tells a wake time from an age at a glance. */}
@@ -2402,7 +2420,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 {!slimHoverAction ? null : variantAction === "unsnooze" ? (
                   <button
                     type="button"
-                    aria-label={gt`Wake thread now`}
+                    aria-label={parked ? "Unpark thread" : gt`Wake thread now`}
                     onClick={handleUnsnoozeClick}
                     onPointerDown={handleActionPointerDown}
                     className={cn(
@@ -2410,7 +2428,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       controlsTakeRoom,
                     )}
                   >
-                    <AlarmClockOffIcon className="mb-px size-3" />
+                    {parked ? (
+                      <CircleParkingOffIcon className="size-3.5" />
+                    ) : (
+                      <AlarmClockOffIcon className="mb-px size-3" />
+                    )}
                   </button>
                 ) : variantAction === "unsettle" ? (
                   <SharedTooltipTrigger

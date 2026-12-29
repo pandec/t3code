@@ -1,3 +1,4 @@
+import { parksThread, sortParkedThreads } from "@t3tools/client-runtime/state/thread-parked";
 import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import { SheetHeader } from "../../components/ui/SheetHeader";
 import { useThreadGroups } from "../../state/use-thread-groups";
@@ -68,7 +69,7 @@ import { useThreadListNow } from "./use-thread-list-now";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 
 const keyOf = (thread: EnvironmentThreadShell) => scopedThreadKey(thread.environmentId, thread.id);
-type Section = "pinned" | "active" | "snoozed" | "settled";
+type Section = "pinned" | "active" | "snoozed" | "parked" | "settled";
 type Destination = Exclude<ThreadMoveDestination, string>;
 type Row = {
   key: string;
@@ -96,6 +97,7 @@ const SECTION_LABELS = {
   pinned: msg({ context: "thread list section" })`Pinned`,
   active: msg({ context: "thread list section" })`Active`,
   snoozed: msg({ context: "thread list section" })`Snoozed`,
+  parked: "Parked",
   settled: msg({ context: "thread list section" })`Settled`,
 } as const;
 
@@ -222,7 +224,7 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
   const workingShelfEnabled = useWorkingShelfEnabled();
   const { boringSidebarEnabled } = useThreadListProjectFolderPreferences();
   const now = useThreadListNow(threads);
-  const [expanded, setExpanded] = useState({ snoozed: false, settled: false });
+  const [expanded, setExpanded] = useState({ snoozed: false, parked: false, settled: false });
   const [settledVisibleCount, setSettledVisibleCount] = useState(THREAD_LIST_SETTLED_INITIAL_COUNT);
   // Older settled threads load in pages, as in the thread list.
   const olderSettledShelf = useOlderSettledShelf({
@@ -244,9 +246,10 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
       (thread) => thread.pinnedAt == null,
     );
     const visible = new Set([...pinned, ...active, ...followers].map(keyOf));
-    const parked = threads.filter(
+    const setAside = threads.filter(
       (thread) => thread.archivedAt === null && !visible.has(keyOf(thread)),
     );
+    const snoozed = setAside.filter((thread) => effectiveSnoozed(thread, { now }));
     return {
       pinned: adjacentGroupMembers([...pinned, ...followers]),
       arrangeablePinned: pinned,
@@ -256,8 +259,9 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
         : workingShelfEnabled
           ? sortInboxThreadsByReturn(active, threadListInboxReturns.returnedAt, threads)
           : active,
-      snoozed: parked.filter((thread) => effectiveSnoozed(thread, { now })),
-      settled: sortSettledThreads(parked.filter((thread) => !effectiveSnoozed(thread, { now }))),
+      snoozed: snoozed.filter((thread) => !parksThread(thread)),
+      parked: sortParkedThreads(snoozed.filter(parksThread)),
+      settled: sortSettledThreads(setAside.filter((thread) => !effectiveSnoozed(thread, { now }))),
     };
   }, [threads, now, queuedThreadKeys, pendingOrder, workingShelfEnabled, boringSidebarEnabled]);
   const listedSettled = sections.settled.filter(olderSettledShelf.isListed);
@@ -284,8 +288,9 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
   const rows = useMemo(() => {
     const result: Row[] = [];
     let offset = 0;
-    for (const section of ["pinned", "active", "snoozed", "settled"] as const) {
-      if (section === "snoozed" && sections[section].length === 0) continue;
+    for (const section of ["pinned", "active", "snoozed", "parked", "settled"] as const) {
+      if ((section === "snoozed" || section === "parked") && sections[section].length === 0)
+        continue;
       if (section === "active" && customGroups.groups.length) {
         for (const group of threadGroupSections(customGroups.groups)) {
           const members = sections.active.filter(
@@ -317,7 +322,11 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
       }
       result.push({ key: section, section, offset, height: headerHeight });
       offset += headerHeight;
-      if ((section === "snoozed" || section === "settled") && !expanded[section]) continue;
+      if (
+        (section === "snoozed" || section === "parked" || section === "settled") &&
+        !expanded[section]
+      )
+        continue;
       for (const thread of section === "settled" ? visibleSettled : sections[section]) {
         result.push({ key: keyOf(thread), section, thread, offset, height: rowHeight });
         offset += rowHeight;
@@ -618,7 +627,9 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
                           if (
                             ((section === "pinned" || thread.pinnedAt != null) && !configLoaded) ||
                             (section === "active" && item.section === "settled" && !configLoaded) ||
-                            (section === "active" && item.section === "snoozed" && !configLoaded)
+                            (section === "active" &&
+                              (item.section === "snoozed" || item.section === "parked") &&
+                              !configLoaded)
                           )
                             return [];
                           return planners[section](item.key, {
@@ -762,7 +773,11 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
                             className="flex-1 justify-center self-stretch"
                             onPress={() => {
                               const section = item.section;
-                              if (section === "snoozed" || section === "settled")
+                              if (
+                                section === "snoozed" ||
+                                section === "parked" ||
+                                section === "settled"
+                              )
                                 setExpanded((value) => ({ ...value, [section]: !value[section] }));
                             }}
                           >

@@ -11,6 +11,13 @@ import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
 import { effectiveSnoozed, snoozeWakeSortMs } from "@t3tools/client-runtime/state/thread-settled";
 import {
+  isThreadParked,
+  parkedGroupSections,
+  parksThread,
+  showsMainGroupHeader,
+  sortParkedThreads,
+} from "@t3tools/client-runtime/state/thread-parked";
+import {
   createFoldedAttentionTracker,
   createInboxReturnTracker,
   isThreadWorking,
@@ -41,6 +48,7 @@ import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { minuteTick } from "@t3tools/client-runtime/clock";
 import { readEnvironmentThreadGroupsEnabled } from "../../state/entities";
 import { environmentPresentations } from "../../state/presentation";
+import { pendingSyncThreadKeysAtom } from "../../state/threads";
 import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../../state/olderSettledShelf";
 import type { SidebarThreadSummary } from "../../types";
 import { forkSidebarDefaultStoredLayout, resolveSidebarRowLayout } from "./sidebarRowLayout";
@@ -98,6 +106,9 @@ export const sidebarConfigsAtom = Atom.make(
 // Keep the v2 keys so existing shelf preferences survive the v2-to-default rename.
 const SETTLED_SHELF_EXPANDED_KEY = "t3code:sidebar-v2:settled-expanded";
 const SNOOZED_SHELF_EXPANDED_KEY = "t3code:sidebar-v2:snoozed-expanded";
+const PARKED_SHELF_EXPANDED_KEY = "t3code:sidebar:parked-expanded";
+/** Groups start folded in Parked, so their open state is what is remembered. */
+const EXPANDED_PARKED_GROUPS_KEY = "t3code:sidebar:expanded-parked-groups";
 const PINNED_SHELF_EXPANDED_KEY = "t3code:sidebar-v2:pinned-expanded";
 // Fork: the built-in Active group has its own header and folds like Pinned.
 const ACTIVE_SHELF_EXPANDED_KEY = "t3code:sidebar-v2:active-expanded";
@@ -111,6 +122,8 @@ export const foldedAttention = createFoldedAttentionTracker();
 const customGroupFold = (id: string | null) => (id === null ? "active" : `group:${id}`);
 export const threadGroupFold = (section: SidebarSection, id: string) =>
   `thread-group:${threadGroupCollapseKey(section, id)}`;
+/** A work filter folds a parked group apart from the same group in the main list. */
+const parkedGroupFold = (id: string) => `parked:${id}`;
 const projectFolderFold = (group: SidebarProjectSnapshot) => `folder:${group.projectKey}`;
 
 export type SidebarOptimisticDrop = {
@@ -266,6 +279,7 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
       ? working
       : active;
   const snoozed: EnvironmentThreadShell[] = [];
+  const parked: EnvironmentThreadShell[] = [];
   const settled: EnvironmentThreadShell[] = [];
   const draggableThreadKeys = resolveSidebarReorderableThreadKeys({
     threads: visible,
@@ -316,16 +330,19 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     } else {
       const section = resolveThreadListSection({
         snoozed: effectiveSnoozed(thread, { now: preciseNow }),
+        parked: parksThread(thread),
         settled: thread.settledOverride === "settled",
         pinned: thread.pinnedAt != null,
       });
       (section === "snoozed"
         ? snoozed
-        : section === "settled"
-          ? settled
-          : section === "pinned"
-            ? pinned
-            : inbox(thread)
+        : section === "parked"
+          ? parked
+          : section === "settled"
+            ? settled
+            : section === "pinned"
+              ? pinned
+              : inbox(thread)
       ).push(thread);
     }
   }
@@ -363,6 +380,7 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
       snoozed.toSorted((left, right) => snoozeWakeSortMs(left) - snoozeWakeSortMs(right)),
       true,
     ),
+    parkedThreads: sortParkedThreads(parked),
     settledThreads: sortSettled(settled),
     visibleThreads: visible,
     snoozeNow: preciseNow,
@@ -386,13 +404,15 @@ export function resolveOptimisticDropHold(input: {
   if (thread === undefined || thread.archivedAt !== null) {
     return "release";
   }
-  const canonicalSection = effectiveSnoozed(thread, { now })
-    ? "snoozed"
-    : thread.settledOverride === "settled"
-      ? "settled"
-      : thread.pinnedAt != null
-        ? "pinned"
-        : "active";
+  const canonicalSection = isThreadParked(thread, { now })
+    ? "parked"
+    : effectiveSnoozed(thread, { now })
+      ? "snoozed"
+      : thread.settledOverride === "settled"
+        ? "settled"
+        : thread.pinnedAt != null
+          ? "pinned"
+          : "active";
   if (
     canonicalSection !== optimisticDrop.sourceSection &&
     canonicalSection !== optimisticDrop.section
@@ -564,6 +584,17 @@ export function useSidebarThreads(input: {
     false,
     Schema.Boolean,
   );
+  const [parkedShelfExpandedStored, setParkedShelfExpanded] = useLocalStorage(
+    PARKED_SHELF_EXPANDED_KEY,
+    false,
+    Schema.Boolean,
+  );
+  const [expandedParkedGroupIds, setExpandedParkedGroupIds] = useLocalStorage(
+    EXPANDED_PARKED_GROUPS_KEY,
+    [] as readonly string[],
+    COLLAPSED_GROUP_IDS_SCHEMA,
+  );
+  const pendingSyncKeys = useAtomValue(pendingSyncThreadKeysAtom);
   // Pinned is the block the user curated to the top, so it starts expanded;
   // folding it is still remembered per device like every other shelf.
   const [pinnedShelfExpandedStored, setPinnedShelfExpanded] = useLocalStorage(
@@ -590,6 +621,7 @@ export function useSidebarThreads(input: {
     activeWorkFilter ? !activeWorkFolds.folds.shelves.has(key) : stored;
   const settledShelfExpanded = shelfExpanded("settled", settledShelfExpandedStored);
   const snoozedShelfExpanded = shelfExpanded("snoozed", snoozedShelfExpandedStored);
+  const parkedShelfExpanded = shelfExpanded("parked", parkedShelfExpandedStored);
   const pinnedShelfExpanded = shelfExpanded("pinned", pinnedShelfExpandedStored);
   const workingShelfExpanded = shelfExpanded("working", workingShelfExpandedStored);
   const activeShelfExpanded = shelfExpanded("active", activeShelfExpandedStored);
@@ -635,8 +667,14 @@ export function useSidebarThreads(input: {
     secondaryRowThreadKey,
     clockKey: `${nowMinute}:${snoozeWakeClock}:${inboxReturnsVersion}`,
   });
-  const { pinnedThreads, activeThreads, workingThreads, snoozedThreads, settledThreads } =
-    partition;
+  const {
+    pinnedThreads,
+    activeThreads,
+    workingThreads,
+    snoozedThreads,
+    parkedThreads,
+    settledThreads,
+  } = partition;
 
   const settledVisibleCount =
     settledTail.resetKey === settledResetKey
@@ -697,6 +735,40 @@ export function useSidebarThreads(input: {
   const visibleSnoozedThreads = snoozedShelfExpanded
     ? snoozedThreads
     : routeThreadOnly(snoozedThreads, shelfRouteThreadKey, secondaryRowThreadKey);
+  // Fork: Parked lists its threads by custom group. A folded group keeps the open threads.
+  const parkedSections = parkedGroupSections({
+    rows: parkedThreads,
+    threads:
+      parkedThreads.length === 0
+        ? EMPTY_THREADS
+        : withoutMovedThreadCopies(
+            filterSidebarV2ListedThreads(threads, null, delegatedUnderParent),
+          ),
+    groups,
+    pendingSyncKeys,
+    now: partition.snoozeNow,
+  }).map((section) => {
+    const id = section.group?.id ?? null;
+    const expanded =
+      id === null ||
+      (activeWorkFilter
+        ? !activeWorkFolds.folds.groups.has(parkedGroupFold(id))
+        : expandedParkedGroupIds.includes(id));
+    return {
+      ...section,
+      expanded,
+      visibleRows: expanded
+        ? section.rows
+        : routeThreadOnly(section.rows, shelfRouteThreadKey, secondaryRowThreadKey),
+    };
+  });
+  const visibleParkedThreads = parkedShelfExpanded
+    ? parkedSections.flatMap((section) => section.visibleRows)
+    : routeThreadOnly(
+        parkedSections.flatMap((section) => section.rows),
+        shelfRouteThreadKey,
+        secondaryRowThreadKey,
+      );
   const visibleWorkingThreads = workingShelfExpanded
     ? workingThreads
     : routeThreadOnly(workingThreads, routeRowThreadKey, secondaryRowThreadKey);
@@ -705,8 +777,19 @@ export function useSidebarThreads(input: {
   // A folded section keeps its foldedRows, and search shows every match.
   // The Active filter leaves out groups it emptied.
   const activeSections = customGroupActiveSections(activeThreads, groups);
+  const parkedCountByGroup = new Map(
+    parkedSections.map((section) => [section.group?.id ?? null, section.rows.length] as const),
+  );
   const activeGroupSections = activeSections
-    .filter(({ group, threads }) => !activeWorkFilter || group === null || threads.length > 0)
+    .filter(
+      ({ group, threads }) =>
+        group === null ||
+        (showsMainGroupHeader({
+          listed: threads.length,
+          parked: parkedCountByGroup.get(group.id) ?? 0,
+        }) &&
+          (!activeWorkFilter || threads.length > 0)),
+    )
     .map(({ group, threads }) => {
       const id = group?.id ?? null;
       const expanded = id === null ? activeShelfExpanded : !collapsedGroups.has(id);
@@ -753,6 +836,7 @@ export function useSidebarThreads(input: {
       : projectFolders.flatMap((folder) => folder.threads)),
     ...visibleWorkingThreads,
     ...visibleSnoozedThreads,
+    ...visibleParkedThreads,
     ...renderedSettledThreads,
   ];
   const sidebarListItemsFresh = ((): readonly SidebarListItem[] => {
@@ -778,6 +862,7 @@ export function useSidebarThreads(input: {
         activeThreads.length +
         workingThreads.length +
         snoozedThreads.length +
+        parkedThreads.length +
         settledCount +
         groups.length ===
         0
@@ -810,6 +895,16 @@ export function useSidebarThreads(input: {
       items.push({ kind: "marker", marker: "snoozed-header" });
       items.push(...rowsOf(visibleSnoozedThreads, "snoozed"));
     }
+    if (parkedThreads.length > 0) {
+      items.push({ kind: "marker", marker: "parked-header" });
+      if (parkedShelfExpanded) {
+        for (const section of parkedSections) {
+          if (section.group !== null)
+            items.push({ kind: "marker", marker: `parked-group:${section.group.id}` });
+          items.push(...rowsOf(section.visibleRows, "parked"));
+        }
+      } else items.push(...rowsOf(visibleParkedThreads, "parked"));
+    }
     items.push({ kind: "marker", marker: "settled-header" });
     const settledRows = rowsOf(renderedSettledThreads, "settled");
     items.push({ kind: "marker", marker: "settled-placeholder" });
@@ -822,6 +917,7 @@ export function useSidebarThreads(input: {
     [activeThreads, "active"],
     [workingThreads, "working"],
     [snoozedThreads, "snoozed"],
+    [parkedThreads, "parked"],
     [settledThreads, "settled"],
   ] as const) {
     for (const thread of list) sectionByThreadKey.set(threadShellKey(thread), section);
@@ -833,6 +929,7 @@ export function useSidebarThreads(input: {
       ...activeThreads,
       ...workingThreads,
       ...snoozedThreads,
+      ...parkedThreads,
       ...settledThreads,
     ],
     collapsedGroups,
@@ -864,6 +961,15 @@ export function useSidebarThreads(input: {
     snoozedShelfExpanded,
     toggleSnoozedShelf: () =>
       toggleShelf("snoozed", () => setSnoozedShelfExpanded((value) => !value)),
+    parkedShelfExpanded,
+    toggleParkedShelf: () => toggleShelf("parked", () => setParkedShelfExpanded((value) => !value)),
+    parkedSections,
+    toggleParkedGroup: (id: string) =>
+      activeWorkFilter
+        ? activeWorkFolds.toggleGroup(parkedGroupFold(id))
+        : setExpandedParkedGroupIds((current) =>
+            current.includes(id) ? current.filter((entry) => entry !== id) : [...current, id],
+          ),
     pinnedShelfExpanded,
     togglePinnedShelf: () => {
       foldedAttention.acknowledge("pinned");
@@ -894,12 +1000,14 @@ export function useSidebarThreads(input: {
     renderedSettledThreads,
     visiblePinnedThreads,
     visibleSnoozedThreads,
+    visibleParkedThreads,
     visibleWorkingThreads,
     sidebarListItemsFresh,
     orderedThreadKeys: orderedThreads.map(threadShellKey),
     threadByKey: new Map(orderedThreads.map((thread) => [threadShellKey(thread), thread] as const)),
     settledThreadKeys: new Set(settledThreads.map(threadShellKey)),
-    snoozedThreadKeys: new Set(snoozedThreads.map(threadShellKey)),
+    /** Every thread set aside by a snooze, parked ones included. */
+    snoozedThreadKeys: new Set([...snoozedThreads, ...parkedThreads].map(threadShellKey)),
     sectionByThreadKey,
     /** Every active thread by custom group (null: Active), folded or not. */
     customGroupThreads: new Map(

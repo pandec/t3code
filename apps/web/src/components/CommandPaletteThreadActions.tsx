@@ -4,6 +4,8 @@ import {
   ArchiveIcon,
   CheckIcon,
   CircleCheckIcon,
+  CircleParkingIcon,
+  CircleParkingOffIcon,
   ClockIcon,
   CopyIcon,
   FolderIcon,
@@ -39,6 +41,8 @@ import { THREAD_ACTION_SHORTCUTS, type ThreadActionMenuId } from "./threadAction
 import type { ThreadPaneId } from "./thread-split/threadSplitStore";
 
 const ICONS: Record<string, LucideIcon> = {
+  "circle-parking": CircleParkingIcon,
+  "circle-parking-off": CircleParkingOffIcon,
   "list-tree": ListTreeIcon,
   ungroup: UngroupIcon,
   archive: ArchiveIcon,
@@ -74,6 +78,8 @@ const SKIPPED: ReadonlySet<ThreadActionMenuId> = new Set([
 ]);
 
 const SEARCH_TERMS: Partial<Record<ThreadActionMenuId, ReadonlyArray<string>>> = {
+  park: ["snooze indefinitely", "set aside", "later", "current thread"],
+  unpark: ["wake", "unsnooze", "bring back", "current thread"],
   popout: ["popout", "pop out", "detach", "window", "new window", "main window"],
 };
 

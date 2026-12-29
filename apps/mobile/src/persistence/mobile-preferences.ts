@@ -171,6 +171,8 @@ export interface Preferences {
   readonly connectOnboardingOptOutAccounts?: ReadonlyArray<string>;
   readonly collapsedProjectGroups?: readonly string[];
   readonly collapsedThreadGroups?: readonly string[];
+  /** Thread groups (BD) opened inside Parked, where they start folded. */
+  readonly expandedParkedThreadGroups?: readonly string[];
   /** Per host, when the newest T3 Connect device this phone has announced first signed in. */
   readonly connectDevicesSeenThrough?: Readonly<Record<string, number>>;
   readonly hostPressureDismissals?: HostPressureDismissals;
@@ -202,6 +204,7 @@ export interface Preferences {
   readonly sidebarPinnedShelfExpanded?: boolean;
   readonly sidebarActiveShelfExpanded?: boolean;
   readonly sidebarSnoozedShelfExpanded?: boolean;
+  readonly sidebarParkedShelfExpanded?: boolean;
   readonly sidebarSettledShelfExpanded?: boolean;
   readonly sidebarArchivedShelfExpanded?: boolean;
   readonly toolCallVisibility?: ToolCallVisibility;
@@ -335,6 +338,7 @@ export function sanitizePreferences(parsed: Preferences): Preferences {
     connectOnboardingOptOutAccounts?: ReadonlyArray<string>;
     collapsedProjectGroups?: readonly string[];
     collapsedThreadGroups?: readonly string[];
+    expandedParkedThreadGroups?: readonly string[];
     connectDevicesSeenThrough?: Readonly<Record<string, number>>;
     hostPressureDismissals?: HostPressureDismissals;
     dismissedStoreUpdate?: string;
@@ -362,6 +366,7 @@ export function sanitizePreferences(parsed: Preferences): Preferences {
     sidebarPinnedShelfExpanded?: boolean;
     sidebarActiveShelfExpanded?: boolean;
     sidebarSnoozedShelfExpanded?: boolean;
+    sidebarParkedShelfExpanded?: boolean;
     sidebarSettledShelfExpanded?: boolean;
     sidebarArchivedShelfExpanded?: boolean;
     boringSidebarEnabled?: boolean;
@@ -499,6 +504,10 @@ export function sanitizePreferences(parsed: Preferences): Preferences {
     preferences.collapsedThreadGroups = parsed.collapsedThreadGroups.filter(
       (id): id is string => typeof id === "string",
     );
+  if (Array.isArray(parsed.expandedParkedThreadGroups))
+    preferences.expandedParkedThreadGroups = parsed.expandedParkedThreadGroups.filter(
+      (id): id is string => typeof id === "string",
+    );
   if (Array.isArray(parsed.collapsedProjectGroups)) {
     preferences.collapsedProjectGroups = parsed.collapsedProjectGroups.filter(
       (key): key is string => typeof key === "string",
@@ -580,6 +589,9 @@ export function sanitizePreferences(parsed: Preferences): Preferences {
   }
   if (typeof parsed.sidebarSnoozedShelfExpanded === "boolean") {
     preferences.sidebarSnoozedShelfExpanded = parsed.sidebarSnoozedShelfExpanded;
+  }
+  if (typeof parsed.sidebarParkedShelfExpanded === "boolean") {
+    preferences.sidebarParkedShelfExpanded = parsed.sidebarParkedShelfExpanded;
   }
   if (typeof parsed.sidebarSettledShelfExpanded === "boolean") {
     preferences.sidebarSettledShelfExpanded = parsed.sidebarSettledShelfExpanded;

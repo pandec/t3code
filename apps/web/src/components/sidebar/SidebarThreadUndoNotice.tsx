@@ -30,6 +30,8 @@ const SHORT_SUMMARY = {
         other: part`Snoozed ${{ count }},`,
       },
     )}`,
+  Parked: ({ count }: { count: number }) => (count === 1 ? "Parked," : `Parked ${count},`),
+  Unparked: ({ count }: { count: number }) => (count === 1 ? "Unparked," : `Unparked ${count},`),
   Unpinned: ({ count }: { count: number }) =>
     msg`${plural(
       { count },

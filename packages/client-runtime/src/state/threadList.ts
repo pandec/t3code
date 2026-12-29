@@ -24,6 +24,7 @@ import {
   type EnvironmentThreadSearchMatch,
 } from "./threadSearch.ts";
 import { adjacentGroupMembers, placePinnedGroups } from "./threadGroups.ts";
+import { parksThread, sortParkedThreads } from "./threadParked.ts";
 import { effectiveSnoozed } from "./threadSettled.ts";
 import { isShownUnderParent, movedThreadCopyKeys } from "./threadShell.ts";
 import {
@@ -36,7 +37,7 @@ import {
 export const THREAD_LIST_SETTLED_INITIAL_COUNT = 10;
 export const THREAD_LIST_SETTLED_PAGE_COUNT = 25;
 
-export type ThreadListSection = "pinned" | "active" | "working" | "snoozed" | "settled";
+export type ThreadListSection = "pinned" | "active" | "working" | "snoozed" | "parked" | "settled";
 
 export type VisibleThreadListThread = Pick<
   EnvironmentThreadShell,
@@ -155,11 +156,13 @@ export function filterVisibleThreadListThreads<T extends VisibleThreadListThread
 
 export function resolveThreadListSection(input: {
   readonly snoozed: boolean;
+  /** Fork: splits the snoozed threads without a wake time into Parked. */
+  readonly parked: boolean;
   readonly settled: boolean;
   readonly pinned: boolean;
   readonly working?: boolean | undefined;
 }): ThreadListSection {
-  if (input.snoozed) return "snoozed";
+  if (input.snoozed) return input.parked ? "parked" : "snoozed";
   if (input.settled) return "settled";
   if (input.pinned) return "pinned";
   if (input.working) return "working";
@@ -231,6 +234,7 @@ export interface ThreadListPartition<T> {
   readonly activeThreads: readonly T[];
   readonly workingThreads: readonly T[];
   readonly snoozedThreads: readonly T[];
+  readonly parkedThreads: readonly T[];
   readonly settledThreads: readonly T[];
   readonly searchableThreads: readonly T[];
   readonly nextSnoozeWakeAt: string | null;
@@ -251,6 +255,7 @@ export function partitionThreadList<T extends PartitionableThread>(
   const active: T[] = [];
   const working: T[] = [];
   const snoozed: T[] = [];
+  const parked: T[] = [];
   const settled: T[] = [];
 
   for (const thread of visibleThreads) {
@@ -264,6 +269,7 @@ export function partitionThreadList<T extends PartitionableThread>(
         active,
         working,
         snoozed,
+        parked,
         settled,
       );
       continue;
@@ -273,6 +279,7 @@ export function partitionThreadList<T extends PartitionableThread>(
     const isPinned = thread.pinnedAt != null;
     const section = resolveThreadListSection({
       snoozed: isSnoozed,
+      parked: parksThread(thread),
       settled: isSettled,
       pinned: isPinned,
       // A group stays in place while its members work, so its threads never wait in Working.
@@ -284,7 +291,7 @@ export function partitionThreadList<T extends PartitionableThread>(
         !thread.group &&
         checkWorking(thread),
     });
-    pushToSection(section, thread, pinned, active, working, snoozed, settled);
+    pushToSection(section, thread, pinned, active, working, snoozed, parked, settled);
   }
 
   placePinnedGroups(pinned, active);
@@ -304,6 +311,7 @@ export function partitionThreadList<T extends PartitionableThread>(
   const workingThreads = adjacentGroupMembers(sortWorkingThreadsBySend(working), true);
   const snoozedByWake = sortSnoozedThreads(snoozed);
   const snoozedThreads = adjacentGroupMembers(snoozedByWake, true);
+  const parkedThreads = adjacentGroupMembers(sortParkedThreads(parked), true);
   // Settled stays in settled order: the shelf pages by thread, then gathers each page's groups.
   const settledThreads = (input.sortSettled ?? sortSettledThreads)(settled);
   // Read before grouping: listing groups first can put a later wake on the first row.
@@ -316,12 +324,14 @@ export function partitionThreadList<T extends PartitionableThread>(
     activeThreads,
     workingThreads,
     snoozedThreads,
+    parkedThreads,
     settledThreads,
     searchableThreads: [
       ...pinnedThreads,
       ...activeThreads,
       ...workingThreads,
       ...snoozedThreads,
+      ...parkedThreads,
       ...settledThreads,
     ],
     nextSnoozeWakeAt,
@@ -335,6 +345,7 @@ function pushToSection<T>(
   active: T[],
   working: T[],
   snoozed: T[],
+  parked: T[],
   settled: T[],
 ): void {
   switch (section) {
@@ -349,6 +360,9 @@ function pushToSection<T>(
       break;
     case "snoozed":
       snoozed.push(thread);
+      break;
+    case "parked":
+      parked.push(thread);
       break;
     case "settled":
       settled.push(thread);
@@ -372,9 +386,11 @@ export interface DeriveThreadListShelvesInput<
 > {
   readonly workingThreads: readonly T[];
   readonly snoozedThreads: readonly T[];
+  readonly parkedThreads: readonly T[];
   readonly settledThreads: readonly T[];
   readonly workingShelfExpanded: boolean;
   readonly snoozedShelfExpanded: boolean;
+  readonly parkedShelfExpanded: boolean;
   readonly settledShelfExpanded: boolean;
   readonly workingRouteThreadKey: string | null;
   readonly parkedRouteThreadKey: string | null;
@@ -388,9 +404,11 @@ export interface DerivedThreadListShelves<T> {
   readonly visibleSettledThreads: readonly T[];
   readonly renderedSettledThreads: readonly T[];
   readonly visibleSnoozedThreads: readonly T[];
+  readonly visibleParkedThreads: readonly T[];
   readonly visibleWorkingThreads: readonly T[];
   readonly workingCount: number;
   readonly snoozedCount: number;
+  readonly parkedCount: number;
   readonly settledCount: number;
   readonly hiddenSettledCount: number;
 }
@@ -433,6 +451,9 @@ export function deriveThreadListShelves<
   const visibleSnoozedThreads = input.snoozedShelfExpanded
     ? input.snoozedThreads
     : routeThreadOnly(input.snoozedThreads, input.parkedRouteThreadKey);
+  const visibleParkedThreads = input.parkedShelfExpanded
+    ? input.parkedThreads
+    : routeThreadOnly(input.parkedThreads, input.parkedRouteThreadKey);
   const visibleWorkingThreads = input.workingShelfExpanded
     ? input.workingThreads
     : routeThreadOnly(input.workingThreads, input.workingRouteThreadKey);
@@ -442,9 +463,11 @@ export function deriveThreadListShelves<
     visibleSettledThreads,
     renderedSettledThreads,
     visibleSnoozedThreads,
+    visibleParkedThreads,
     visibleWorkingThreads,
     workingCount: input.workingThreads.length,
     snoozedCount: input.snoozedThreads.length,
+    parkedCount: input.parkedThreads.length,
     settledCount,
     hiddenSettledCount: Math.max(0, settledCount - visibleSettledThreads.length),
   };

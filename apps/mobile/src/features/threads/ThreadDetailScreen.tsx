@@ -1,3 +1,4 @@
+import { parksThread } from "@t3tools/client-runtime/state/thread-parked";
 import { leadingBoundary } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { ChildThreadApprovals } from "./ChildThreadApprovals";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
@@ -37,7 +38,6 @@ import { useAppActive } from "../../lib/appState";
 import {
   effectiveSnoozed,
   threadWokeAt,
-  isIndefiniteSnooze,
   isThreadWokeUnseen,
   snoozeWakeLabel,
 } from "@t3tools/client-runtime/state/thread-settled";
@@ -959,37 +959,48 @@ function ThreadDetailBody(
   const userActionLine = workLine("user-action", userAction, backgroundLine === null);
   const lifecycleLine = ((): ThreadStatusLineModel | null => {
     if (contentPresentationKind !== "ready" || !(lifecycleSnoozed || settled || woke)) return null;
-    const actionLabel = lifecycleSnoozed
-      ? gt`Wake now`
-      : settled
-        ? gt({ context: "verb, thread action" })`Un-settle`
-        : gt`Dismiss`;
+    const parked = lifecycleSnoozed && parksThread(props.selectedThread);
+    const actionLabel = parked
+      ? "Unpark"
+      : lifecycleSnoozed
+        ? gt`Wake now`
+        : settled
+          ? gt({ context: "verb, thread action" })`Un-settle`
+          : gt`Dismiss`;
     const wake =
       lifecycleSnoozed &&
       snoozedUntil !== null &&
-      !isIndefiniteSnooze(snoozedUntil) &&
+      !parked &&
       Date.parse(snoozedUntil) > Date.parse(lifecycleNow)
         ? snoozeWakeLabel(snoozedUntil, { now: lifecycleNow }, messages)
         : null;
     return {
       key: "lifecycle",
-      icon: settled && !lifecycleSnoozed ? "checkmark.circle" : "alarm",
-      label: lifecycleSnoozed
-        ? snoozedUntil === null
-          ? "Snoozed until it's done"
-          : wake === null
-            ? gt({ context: "thread state" })`Snoozed`
-            : gt`Snoozed, ${{ time: wake }} left`
-        : settled
-          ? gt({ context: "thread state" })`Settled`
-          : gt`Woke from snooze`,
+      icon: parked
+        ? "parkingsign.circle"
+        : settled && !lifecycleSnoozed
+          ? "checkmark.circle"
+          : "alarm",
+      label: parked
+        ? "Parked"
+        : lifecycleSnoozed
+          ? snoozedUntil === null
+            ? "Snoozed until it's done"
+            : wake === null
+              ? gt({ context: "thread state" })`Snoozed`
+              : gt`Snoozed, ${{ time: wake }} left`
+          : settled
+            ? gt({ context: "thread state" })`Settled`
+            : gt`Woke from snooze`,
       action: {
         label: statusPending
-          ? lifecycleSnoozed
-            ? gt`Waking...`
-            : settled
-              ? gt`Un-settling...`
-              : gt`Dismissing...`
+          ? parked
+            ? "Unparking..."
+            : lifecycleSnoozed
+              ? gt`Waking...`
+              : settled
+                ? gt`Un-settling...`
+                : gt`Dismissing...`
           : actionLabel,
         accessibilityLabel: actionLabel,
         disabled:

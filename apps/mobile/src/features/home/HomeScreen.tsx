@@ -94,7 +94,11 @@ import {
   useThreadShelfExpansion,
 } from "../../state/use-mobile-preferences";
 import { useThreadListShelfPreferences } from "../threads/use-thread-list-shelf-preferences";
-import { ThreadCustomGroupHeader } from "../threads/ThreadCustomGroupHeader";
+import {
+  ThreadCustomGroupHeader,
+  ThreadParkedGroupHeader,
+} from "../threads/ThreadCustomGroupHeader";
+import { useCustomGroupActions } from "../threads/useCustomGroupActions";
 import { selectRecentArchivedThreads } from "@t3tools/client-runtime/state/threads";
 import { useRecentArchivedThreadSnapshots } from "../archive/useArchivedThreadSnapshots";
 import { RecentArchivedThreadSection } from "../threads/RecentArchivedThreadSection";
@@ -119,6 +123,7 @@ import {
   ThreadListRow,
   ThreadListSettledShelfHeader,
   ThreadListShowMoreRow,
+  ThreadListParkedShelfHeader,
   ThreadListSnoozedShelfHeader,
   ThreadListWorkingShelfHeader,
 } from "../threads/thread-list-items";
@@ -548,6 +553,7 @@ export function HomeScreen(props: HomeScreenProps) {
     collapsedThreadGroups,
     settledShelfExpanded,
     snoozedShelfExpanded,
+    parkedShelfExpanded,
     workingShelfEnabled,
     workingShelfExpanded,
     boringSidebarEnabled,
@@ -556,6 +562,8 @@ export function HomeScreen(props: HomeScreenProps) {
     toggleThreadGroup,
     toggleSettledShelf,
     toggleSnoozedShelf,
+    toggleParkedShelf,
+    parkedThreadGroups,
     toggleWorkingShelf,
     toggleProjectFolder,
   } = useThreadListShelfPreferences();
@@ -649,6 +657,8 @@ export function HomeScreen(props: HomeScreenProps) {
     workingShelfExpanded,
     projectFolders,
     snoozedShelfExpanded,
+    parkedShelfExpanded,
+    isParkedGroupExpanded: parkedThreadGroups.isExpanded,
     settledShelfExpanded,
     pinnedShelfExpanded,
     customGroups,
@@ -659,6 +669,11 @@ export function HomeScreen(props: HomeScreenProps) {
     // Hidden Home holds a frozen snapshot of the shells.
     observesAttention: useHomeRouteVisible(),
     toggledGroupKeys,
+  });
+  const { parkGroup, unparkGroup } = useCustomGroupActions({
+    layout: threadListLayout,
+    customGroups,
+    actions: props.bulkActions,
   });
   // Called as `props.onSelectThread(...)`, the compiler would cache this handler on the whole
   // props object, which is new on every render of Home's parent.
@@ -898,6 +913,9 @@ export function HomeScreen(props: HomeScreenProps) {
           color={item.color}
           dot={item.dot}
           pane={sidebarSurface ? "sidebar" : "screen"}
+          onPark={() => {
+            if (groupId !== null) parkGroup(groupId);
+          }}
           onToggle={
             groupId === null ? toggleActiveShelf : () => collapsedThreadGroups.toggle(groupId)
           }
@@ -953,6 +971,30 @@ export function HomeScreen(props: HomeScreenProps) {
           expanded={item.expanded}
           onToggle={toggleWorkingShelf}
           pane={sidebarSurface ? "sidebar" : "screen"}
+        />
+      );
+    }
+    if (item.type === "list-parked-shelf") {
+      return (
+        <ThreadListParkedShelfHeader
+          count={item.count}
+          disabled={item.disabled}
+          expanded={item.expanded}
+          onToggle={toggleParkedShelf}
+          pane={sidebarSurface ? "sidebar" : "screen"}
+        />
+      );
+    }
+    if (item.type === "list-parked-group") {
+      return (
+        <ThreadParkedGroupHeader
+          name={item.name}
+          countLabel={item.countLabel}
+          expanded={item.expanded}
+          color={item.color}
+          pane={sidebarSurface ? "sidebar" : "screen"}
+          onToggle={() => parkedThreadGroups.toggle(item.groupId)}
+          onUnpark={() => unparkGroup(item.groupId)}
         />
       );
     }
@@ -1012,6 +1054,7 @@ export function HomeScreen(props: HomeScreenProps) {
         threadGroups={listedThreadGroups}
         hasQueuedMessages={item.hasQueuedMessages}
         snoozed={item.item.snoozed}
+        parked={item.item.parked}
         pinned={item.item.pinned}
         wokeAt={item.item.wokeAt}
         snoozePresetMinute={snoozePresetMinute}

@@ -1,6 +1,7 @@
-import { isIndefiniteSnooze, snoozeWakeLabel } from "@t3tools/client-runtime/state/thread-settled";
+import { parksThread } from "@t3tools/client-runtime/state/thread-parked";
+import { snoozeWakeLabel } from "@t3tools/client-runtime/state/thread-settled";
 import { useGT, useMessages } from "gt-react";
-import { AlarmClockIcon, CheckCircle2Icon } from "lucide-react";
+import { AlarmClockIcon, CheckCircle2Icon, CircleParkingIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { useNowMinute } from "../../hooks/useNowMinute";
@@ -42,22 +43,31 @@ export function SnoozedThreadStatusLine(props: {
   const nowMinute = useNowMinute();
   // Same rounding as the sidebar's snoozed shelf, so both read the same hour.
   const snoozeNow = `${nowMinute}:00.000Z`;
+  const parked = parksThread(props);
   const snoozeWake =
-    props.snoozedUntil &&
-    !isIndefiniteSnooze(props.snoozedUntil) &&
-    Date.parse(props.snoozedUntil) > Date.parse(snoozeNow)
+    props.snoozedUntil && !parked && Date.parse(props.snoozedUntil) > Date.parse(snoozeNow)
       ? snoozeWakeLabel(props.snoozedUntil, { now: snoozeNow }, messages)
       : null;
   return (
     <ThreadStatusLine
-      icon={<AlarmClockIcon />}
+      icon={parked ? <CircleParkingIcon /> : <AlarmClockIcon />}
       label={
-        snoozeWake
-          ? gt`Snoozed, ${{ remaining: snoozeWake }} left`
-          : gt({ context: "thread status" })`Snoozed`
+        parked
+          ? "Parked"
+          : snoozeWake
+            ? gt`Snoozed, ${{ remaining: snoozeWake }} left`
+            : gt({ context: "thread status" })`Snoozed`
       }
       clockMinute={nowMinute}
-      actionLabel={props.isUnsnoozing ? gt`Waking...` : gt`Wake now`}
+      actionLabel={
+        parked
+          ? props.isUnsnoozing
+            ? "Unparking..."
+            : "Unpark"
+          : props.isUnsnoozing
+            ? gt`Waking...`
+            : gt`Wake now`
+      }
       actionDisabled={props.actionDisabled}
       onAction={props.onAction}
     />

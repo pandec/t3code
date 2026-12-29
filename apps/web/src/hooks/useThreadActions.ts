@@ -22,6 +22,7 @@ import {
   type ArchiveToggleAction,
   canSnooze,
   effectiveSnoozed,
+  isIndefiniteSnooze,
   resolveArchiveToggleAction,
   threadWokeAt,
 } from "@t3tools/client-runtime/state/thread-settled";
@@ -196,6 +197,8 @@ export class ThreadSnoozeBlockedError extends Schema.TaggedError<ThreadSnoozeBlo
   {
     environmentId: EnvironmentId,
     threadId: ThreadId,
+    /** Fork: the snooze was a Park. */
+    parks: Schema.Boolean,
   },
 ) {
   override get message(): string {
@@ -203,6 +206,8 @@ export class ThreadSnoozeBlockedError extends Schema.TaggedError<ThreadSnoozeBlo
   }
 
   get i18nMessage(): MarkedText {
+    if (this.parks)
+      return ["This thread is waiting on you or still starting. Try again once that is done."];
     return [
       msg("This thread is waiting on you. Respond to the pending request before snoozing it."),
     ];
@@ -1454,11 +1459,45 @@ export function useThreadActions() {
     });
   };
 
+  /**
+   * Fork: wakes a parked thread and, unlike Wake, offers Undo. `holdUndo` takes the notice, so a
+   * bulk action can show all of its notices at once.
+   */
+  const unparkThread = async (
+    target: ScopedThreadRef,
+    options?: { readonly holdUndo?: (show: () => void) => void },
+  ) => {
+    const parkedUntil = resolveThreadTarget(target)?.thread.snoozedUntil;
+    if (parkedUntil == null || !readEnvironmentServerConfigLoaded(target.environmentId))
+      return unsnoozeThread(target);
+    const claim = ThreadUndo.begin("snooze", scopedThreadKey(target));
+    const result = await unsnoozeThreadMutation({
+      environmentId: target.environmentId,
+      input: { threadId: target.threadId, reason: "user" },
+    });
+    if (result._tag !== "Success") {
+      claim.finish();
+      return result;
+    }
+    const show = () =>
+      showThreadUndoNotice({
+        action: "Unparked",
+        claim,
+        undo: () => runUndoPlan(target, [{ action: "snooze", snoozedUntil: parkedUntil }]),
+        failureTitle: "Failed to park thread again",
+      });
+    if (options?.holdUndo) options.holdUndo(show);
+    else show();
+    return result;
+  };
+
   const snoozeThread = async (
     target: ScopedThreadRef,
     snoozedUntil: string | null,
     options?: {
       readonly untilDone?: boolean;
+      /** Fork: see `unparkThread`. */
+      readonly holdUndo?: (show: () => void) => void;
     },
   ) => {
     const untilDone = options?.untilDone === true;
@@ -1480,11 +1519,13 @@ export function useThreadActions() {
         ),
       );
     }
+    const parks = snoozedUntil !== null && isIndefiniteSnooze(snoozedUntil);
     const resolved = resolveThreadTarget(target);
     if (resolved && !canSnooze(resolved.thread)) {
       return AsyncResult.failure(
         Cause.fail(
           new ThreadSnoozeBlockedError({
+            parks,
             environmentId: resolved.threadRef.environmentId,
             threadId: resolved.threadRef.threadId,
           }),
@@ -1503,15 +1544,19 @@ export function useThreadActions() {
       action.finish();
       return result;
     }
-    showThreadUndoNotice({
-      action: "Snoozed",
-      claim: action,
-      undo: () => runUndoPlan(target, undoPlan),
-      failureTitle:
-        undoPlan[0].action === "snooze"
-          ? msg("Failed to undo snooze")
-          : msg("Failed to wake thread"),
-    });
+    const showUndo = () =>
+      showThreadUndoNotice({
+        action: parks ? "Parked" : "Snoozed",
+        claim: action,
+        undo: () => runUndoPlan(target, undoPlan),
+        failureTitle: parks
+          ? "Failed to undo park"
+          : undoPlan[0].action === "snooze"
+            ? msg("Failed to undo snooze")
+            : msg("Failed to wake thread"),
+      });
+    if (options?.holdUndo) options.holdUndo(showUndo);
+    else showUndo();
     // Fork: the reader stays on the snoozed thread; in a split, the other pane takes over.
     const routeRef = getCurrentRouteThreadRef();
     foldSplitForParkedThread(
@@ -1686,6 +1731,7 @@ export function useThreadActions() {
     unsettleThread,
     snoozeThread,
     unsnoozeThread,
+    unparkThread,
     pinThread,
     unpinThread,
     confirmAndUnpinThread,

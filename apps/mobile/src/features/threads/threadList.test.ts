@@ -1,3 +1,4 @@
+import { INDEFINITE_SNOOZE_UNTIL } from "@t3tools/contracts/settings";
 import {
   layoutThreadListRowMenuActions,
   resolveThreadListSnoozeMenuSelection,
@@ -137,7 +138,7 @@ describe("resolveThreadListSnoozePresetsByEnvironment", () => {
 
     const presets = resolveThreadListSnoozePresetsByEnvironment(settings, NOW, mSource, "en");
     expect(presets.get(environmentId)).toBe(presets.get(otherDefault));
-    expect(presets.get(custom)?.map(({ id }) => id)).toEqual(["after:360", "indefinite"]);
+    expect(presets.get(custom)?.map(({ id }) => id)).toEqual(["after:360"]);
     expect(presets.get(custom)?.[0]?.snoozedUntil).toBe("2026-06-02T06:00:00.000Z");
   });
 });
@@ -2177,6 +2178,63 @@ function itemsByThreadKey(items: ReadonlyArray<ThreadListRowItem>) {
   for (const item of items) byKey.set(item.key, item);
   return byKey;
 }
+
+describe("Parked", () => {
+  const groups = ["a", "b"].map((id) => ({
+    id,
+    name: `Group ${id}`,
+    orderKey: id,
+    revision: "1",
+    deleted: false,
+  }));
+  const parked = (id: string, customGroupId: string | null, daysAgo: number) =>
+    makeThread({
+      id: ThreadId.make(id),
+      title: id,
+      customGroupId,
+      snoozedAt: isoAt(BASE_MS - daysAgo * 24 * 60 * MINUTE_MS),
+      snoozedUntil: INDEFINITE_SNOOZE_UNTIL,
+    });
+  const threads = [
+    makeThread({ id: ThreadId.make("active-a"), title: "active-a", customGroupId: "a" }),
+    parked("old-a", "a", 9),
+    parked("new-a", "a", 2),
+    parked("in-b", "b", 3),
+    parked("loose", null, 4),
+  ];
+  const rows = (expandedGroups: readonly string[], parkedShelfExpanded = true) => {
+    const layout = buildThreadListItems({
+      threads,
+      environmentId: null,
+      searchQuery: "",
+      now: NOW,
+      customGroups: groups,
+      parkedShelfExpanded,
+      isParkedGroupExpanded: (id) => expandedGroups.includes(id),
+    });
+    return buildThreadListRowItems({
+      ...layout,
+      pendingTasks: [],
+      customGroups: groups,
+      parkedShelfExpanded,
+    }).map((row) =>
+      row.type === "list-thread"
+        ? row.item.thread.id
+        : row.type === "list-custom-group"
+          ? `main ${row.groupId}`
+          : row.type === "list-parked-group"
+            ? `${row.groupId}: ${row.countLabel}`
+            : row.type,
+    );
+  };
+
+  it("groups parked rows apart from the main list, folded groups included", () => {
+    // Group b is parked whole, so only Parked lists it.
+    const main = ["main null", "main a", "active-a", "list-parked-shelf"];
+    expect(rows(["a"])).toEqual([...main, "loose", "a: 2 of 3", "new-a", "old-a", "b: all 1"]);
+    expect(rows([], false)).toEqual(main);
+  });
+});
 
 describe("threadListRowsAreEqual", () => {
   const thread = makeThread({

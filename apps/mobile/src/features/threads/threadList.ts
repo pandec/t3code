@@ -25,6 +25,13 @@ import {
   UNTIL_DONE_SNOOZE_LABEL,
   type SnoozePreset,
 } from "@t3tools/client-runtime/state/thread-settled";
+import {
+  parkedGroupCountLabel,
+  parkedGroupSections,
+  type ParkedGroupSection,
+  parksThread,
+  showsMainGroupHeader,
+} from "@t3tools/client-runtime/state/thread-parked";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
   filterSearchableThreads,
@@ -253,7 +260,12 @@ export function getThreadListOrderedSection(input: {
     const settled =
       thread.settledOverride === "settled" &&
       queuedThreadKeys?.has(`${thread.environmentId}:${thread.id}`) !== true;
-    const section = resolveThreadListSection({ snoozed, settled, pinned: thread.pinnedAt != null });
+    const section = resolveThreadListSection({
+      snoozed,
+      parked: parksThread(thread),
+      settled,
+      pinned: thread.pinnedAt != null,
+    });
     if (section === "pinned") pinned.push(thread);
     else if (section === "active") active.push(thread);
   }
@@ -285,11 +297,21 @@ export interface ThreadListItem {
   readonly thread: EnvironmentThreadShell;
   readonly variant: ThreadListVariant;
   readonly snoozed: boolean;
+  /** A snoozed row that lists under Parked. */
+  readonly parked?: boolean;
   readonly pinned: boolean;
   /** In the Pinned shelf: a pinned member brings its group's unpinned members along. */
   readonly pinnedShelf?: boolean;
   readonly wokeAt: string | null;
   readonly isLast: boolean;
+}
+
+export interface ThreadListParkedGroup extends ParkedGroupSection<EnvironmentThreadShell> {
+  readonly group: CustomThreadGroup;
+  readonly expanded: boolean;
+  /** The group's rows in the layout's `items`; empty while it or the shelf is folded. */
+  readonly startIndex: number;
+  readonly rowCount: number;
 }
 
 export interface ThreadListLayout {
@@ -309,6 +331,12 @@ export interface ThreadListLayout {
   readonly workingShelfHeaderIndex: number | null;
   readonly snoozedCount: number;
   readonly snoozedShelfHeaderIndex: number | null;
+  readonly parkedCount: number;
+  readonly parkedShelfHeaderIndex: number | null;
+  /** The custom groups with parked rows, in list order, also while the shelf is folded. */
+  readonly parkedGroups: ReadonlyArray<ThreadListParkedGroup>;
+  /** Every active thread in list order, also those a folded group hides. */
+  readonly activeThreads: ReadonlyArray<EnvironmentThreadShell>;
   readonly settledCount: number;
   readonly settledShelfHeaderIndex: number | null;
   /** Arm a timeout here to repartition at snooze expiry rather than the next minute tick. */
@@ -377,6 +405,26 @@ export interface ThreadListSnoozedShelfListItem {
   readonly disabled: boolean;
 }
 
+export interface ThreadListParkedShelfListItem {
+  readonly type: "list-parked-shelf";
+  readonly key: "list-parked-shelf";
+  readonly count: number;
+  readonly expanded: boolean;
+  readonly disabled: boolean;
+}
+
+/** Fork: a custom group's header inside Parked. It folds apart from the group's main header. */
+export interface ThreadListParkedGroupListItem {
+  readonly type: "list-parked-group";
+  readonly key: string;
+  readonly groupId: string;
+  readonly name: string;
+  /** How much of the group is parked. */
+  readonly countLabel: string;
+  readonly expanded: boolean;
+  readonly color: string | null;
+}
+
 export interface ThreadListSettledShelfListItem {
   readonly type: "list-settled-shelf";
   readonly key: "list-settled-shelf";
@@ -411,6 +459,8 @@ export type ThreadListRowItem =
   | ThreadListProjectFolderMoreListItem
   | ThreadListWorkingShelfListItem
   | ThreadListSnoozedShelfListItem
+  | ThreadListParkedShelfListItem
+  | ThreadListParkedGroupListItem
   | ThreadListSettledShelfListItem;
 
 export function isThreadListRowItem(value: { readonly type: string }): value is ThreadListRowItem {
@@ -425,6 +475,8 @@ export function isThreadListRowItem(value: { readonly type: string }): value is 
     value.type === "list-project-folder-more" ||
     value.type === "list-working-shelf" ||
     value.type === "list-snoozed-shelf" ||
+    value.type === "list-parked-shelf" ||
+    value.type === "list-parked-group" ||
     value.type === "list-settled-shelf"
   );
 }
@@ -452,6 +504,7 @@ export function threadListRowsAreEqual(
         previous.item.variant === item.item.variant &&
         previous.customGroupColor === item.customGroupColor &&
         previous.item.snoozed === item.item.snoozed &&
+        previous.item.parked === item.item.parked &&
         previous.item.pinned === item.item.pinned &&
         previous.item.wokeAt === item.item.wokeAt &&
         previous.snoozeWakeLabelText === item.snoozeWakeLabelText &&
@@ -511,6 +564,22 @@ export function threadListRowsAreEqual(
         previous.expanded === item.expanded &&
         previous.disabled === item.disabled
       );
+    case "list-parked-shelf":
+      return (
+        previous.type === "list-parked-shelf" &&
+        previous.count === item.count &&
+        previous.expanded === item.expanded &&
+        previous.disabled === item.disabled
+      );
+    case "list-parked-group":
+      return (
+        previous.type === "list-parked-group" &&
+        previous.groupId === item.groupId &&
+        previous.name === item.name &&
+        previous.countLabel === item.countLabel &&
+        previous.expanded === item.expanded &&
+        previous.color === item.color
+      );
     case "list-settled-shelf":
       return (
         previous.type === "list-settled-shelf" &&
@@ -552,6 +621,10 @@ export function buildThreadListRowItems(input: {
   readonly snoozedCount?: number;
   readonly snoozedShelfExpanded?: boolean;
   readonly snoozedShelfHeaderIndex?: number | null;
+  readonly parkedCount?: number;
+  readonly parkedShelfExpanded?: boolean;
+  readonly parkedShelfHeaderIndex?: number | null;
+  readonly parkedGroups?: ThreadListLayout["parkedGroups"];
   readonly settledCount?: number;
   readonly settledShelfExpanded?: boolean;
   readonly settledShelfHeaderIndex?: number | null;
@@ -578,6 +651,7 @@ export function buildThreadListRowItems(input: {
   const threadItems = input.items.map((item): ThreadListRowItem => {
     const snoozeWakeLabelText =
       item.snoozed &&
+      item.parked !== true &&
       item.thread.snoozedUntil != null &&
       input.snoozeLabelNow !== undefined &&
       !(item.thread.group && sharedWakeGroups.has(item.thread.group.id))
@@ -629,7 +703,11 @@ export function buildThreadListRowItems(input: {
   const snoozedShelfHeaderIndex = input.snoozedShelfHeaderIndex ?? null;
   const settledCount = input.settledCount ?? 0;
   const settledShelfHeaderIndex = input.settledShelfHeaderIndex ?? null;
-  const snoozedEnd = settledShelfHeaderIndex ?? threadItems.length;
+  const parkedCount = input.parkedCount ?? 0;
+  const parkedShelfHeaderIndex = input.parkedShelfHeaderIndex ?? null;
+  const parkedGroups = input.parkedGroups ?? [];
+  const parkedEnd = settledShelfHeaderIndex ?? threadItems.length;
+  const snoozedEnd = parkedShelfHeaderIndex ?? parkedEnd;
   const workingEnd = snoozedShelfHeaderIndex ?? snoozedEnd;
   const activeEnd = workingShelfHeaderIndex ?? workingEnd;
   // Unsent drafts and queued tasks lead, as on web; pinned rows follow under their collapsible
@@ -705,6 +783,14 @@ export function buildThreadListRowItems(input: {
       (input.hideEmptyGroups === true || (group === null && customGroups.length === 0))
     )
       continue;
+    if (
+      group !== null &&
+      !showsMainGroupHeader({
+        listed: rows.length,
+        parked: parkedGroups.find((parked) => parked.group.id === group.id)?.rows.length ?? 0,
+      })
+    )
+      continue;
     const expanded =
       group === null
         ? input.activeShelfExpanded !== false
@@ -773,6 +859,35 @@ export function buildThreadListRowItems(input: {
     });
     result.push(...section(snoozedShelfHeaderIndex, snoozedEnd, ["snoozed"]));
   }
+  if (parkedShelfHeaderIndex !== null && parkedCount > 0) {
+    const shelfExpanded = input.parkedShelfExpanded === true;
+    result.push({
+      type: "list-parked-shelf",
+      key: "list-parked-shelf",
+      count: parkedCount,
+      expanded: shelfExpanded,
+      disabled: shelfDisabled,
+    });
+    const listedGroups = shelfExpanded ? parkedGroups : [];
+    result.push(
+      ...section(parkedShelfHeaderIndex, listedGroups[0]?.startIndex ?? parkedEnd, ["parked"]),
+    );
+    for (const parked of listedGroups) {
+      const { group } = parked;
+      const color = group.color?.value ?? null;
+      result.push({
+        type: "list-parked-group",
+        key: `list-parked-group:${group.id}`,
+        groupId: group.id,
+        name: group.name,
+        countLabel: parkedGroupCountLabel(parked),
+        expanded: parked.expanded,
+        color,
+      });
+      for (const row of threadItems.slice(parked.startIndex, parked.startIndex + parked.rowCount))
+        result.push(row.type === "list-thread" ? { ...row, customGroupColor: color } : row);
+    }
+  }
   if (settledShelfHeaderIndex !== null && settledCount > 0) {
     result.push({
       type: "list-settled-shelf",
@@ -799,6 +914,7 @@ function withTrailingDividers(result: ReadonlyArray<ThreadListRowItem>): ThreadL
 }
 
 const NO_CONTENT_ONLY_KEYS: ReadonlySet<string> = new Set();
+const NO_KEYS: ReadonlySet<string> = new Set();
 const sortSectionsReusingLast = createMemoizedSectionThreadSorters<EnvironmentThreadShell>();
 const sortSettledThreadsReusingLast = createMemoizedSettledThreadSorter<EnvironmentThreadShell>();
 
@@ -851,6 +967,20 @@ export function threadListMovableThreads<T extends EnvironmentThreadShell>(
   return withoutThreadKeys(threads, movedThreadCopyKeys(threadListScopeThreads(threads, scope)));
 }
 
+/** What the list would show with every filter off. */
+function listedWithoutFilters(input: {
+  readonly threads: ReadonlyArray<EnvironmentThreadShell>;
+  readonly allThreads?: ReadonlyArray<EnvironmentThreadShell>;
+  readonly delegatedUnderParent?: ReadonlySet<string>;
+}): ReadonlyArray<EnvironmentThreadShell> {
+  const threads = input.allThreads ?? input.threads;
+  const scope = { environmentId: null } as const;
+  return withoutThreadKeys(
+    threadListMovableThreads(threadListScopeThreads(threads, scope), scope),
+    input.delegatedUnderParent ?? NO_KEYS,
+  );
+}
+
 export function buildThreadListItems(input: {
   readonly pendingOrder?: PendingThreadOrder | null;
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
@@ -872,6 +1002,13 @@ export function buildThreadListItems(input: {
   readonly isWorking?: (thread: EnvironmentThreadShell) => boolean;
   readonly inboxReturnAt?: (thread: EnvironmentThreadShell) => number | undefined;
   readonly snoozedShelfExpanded?: boolean;
+  readonly parkedShelfExpanded?: boolean;
+  readonly customGroups?: ReadonlyArray<CustomThreadGroup>;
+  readonly isParkedGroupExpanded?: (groupId: string) => boolean;
+  /** Every loaded thread, before the list's filters; a parked group's count covers them all. */
+  readonly allThreads?: ReadonlyArray<EnvironmentThreadShell>;
+  /** Scoped keys of threads whose snooze still waits on this device. */
+  readonly pendingSyncKeys?: ReadonlySet<string>;
   readonly settledShelfExpanded?: boolean;
   /** Expands the pinned block into rows. Expanded is the default. */
   readonly pinnedShelfExpanded?: boolean;
@@ -948,14 +1085,16 @@ export function buildThreadListItems(input: {
         threadSearchMatchKey({ environmentId: thread.environmentId, threadId: thread.id }),
       ),
     );
-    const slim = new Set([...partition.snoozedThreads, ...partition.settledThreads]);
-    const snoozedThreads = new Set(partition.snoozedThreads);
+    const parkedThreads = new Set(partition.parkedThreads);
+    const snoozedThreads = new Set([...partition.snoozedThreads, ...parkedThreads]);
+    const slim = new Set([...snoozedThreads, ...partition.settledThreads]);
     const pinnedThreads = new Set(partition.pinnedThreads);
     return {
       items: results.map((thread, index) => ({
         thread,
         variant: slim.has(thread) ? "slim" : "card",
         snoozed: snoozedThreads.has(thread),
+        ...(parkedThreads.has(thread) ? { parked: true } : {}),
         pinned: pinnedThreads.has(thread),
         wokeAt: slim.has(thread) ? null : resolveThreadListWokeAt(thread, { now }),
         isLast: index === results.length - 1,
@@ -968,6 +1107,10 @@ export function buildThreadListItems(input: {
       workingShelfHeaderIndex: null,
       snoozedCount: 0,
       snoozedShelfHeaderIndex: null,
+      parkedCount: 0,
+      parkedShelfHeaderIndex: null,
+      parkedGroups: [],
+      activeThreads: partition.activeThreads,
       settledCount: 0,
       settledShelfHeaderIndex: null,
       nextSnoozeWakeAt: partition.nextSnoozeWakeAt,
@@ -995,9 +1138,11 @@ export function buildThreadListItems(input: {
         (left, right) => snoozeWakeSortMs(left) - snoozeWakeSortMs(right),
       ),
     ),
+    parkedThreads: partition.parkedThreads,
     settledThreads: partition.settledThreads,
     workingShelfExpanded: input.workingShelfExpanded === true,
     snoozedShelfExpanded: input.snoozedShelfExpanded === true,
+    parkedShelfExpanded: input.parkedShelfExpanded === true,
     settledShelfExpanded: input.settledShelfExpanded !== false,
     workingRouteThreadKey: selectedThreadKey,
     parkedRouteThreadKey: selectedThreadKey,
@@ -1022,7 +1167,7 @@ export function buildThreadListItems(input: {
   const push = (
     section: ThreadListSection,
     listed: ReadonlyArray<EnvironmentThreadShell>,
-    shape: Pick<ThreadListItem, "variant" | "snoozed" | "pinned">,
+    shape: Pick<ThreadListItem, "variant" | "snoozed" | "parked" | "pinned">,
     loaded: ReadonlyArray<EnvironmentThreadShell> | null = listed,
   ) => {
     // Groups cannot expand until their shelf opens.
@@ -1092,6 +1237,39 @@ export function buildThreadListItems(input: {
     { variant: "slim", snoozed: true, pinned: false },
     input.snoozedShelfExpanded ? partition.snoozedThreads : null,
   );
+  const parkedShelfHeaderIndex = shelves.parkedCount > 0 ? items.length : null;
+  const parkedShape = { variant: "slim", snoozed: true, parked: true, pinned: false } as const;
+  const parkedGroups: ThreadListParkedGroup[] = [];
+  if (input.parkedShelfExpanded !== true)
+    push("parked", shelves.visibleParkedThreads, parkedShape, null);
+  for (const parkedSection of parkedGroupSections({
+    rows: partition.parkedThreads,
+    threads: partition.parkedThreads.length === 0 ? [] : listedWithoutFilters(input),
+    groups: input.customGroups ?? [],
+    pendingSyncKeys: input.pendingSyncKeys ?? NO_KEYS,
+    now,
+  })) {
+    const { group, rows } = parkedSection;
+    if (group === null) {
+      if (input.parkedShelfExpanded === true) push("parked", rows, parkedShape);
+      continue;
+    }
+    const expanded = input.isParkedGroupExpanded?.(group.id) === true;
+    const visible =
+      input.parkedShelfExpanded !== true
+        ? []
+        : expanded
+          ? rows
+          : rows.filter((row) => `${row.environmentId}:${row.id}` === selectedThreadKey);
+    parkedGroups.push({
+      ...parkedSection,
+      group,
+      expanded,
+      startIndex: items.length,
+      rowCount: visible.length,
+    });
+    push("parked", visible, parkedShape, null);
+  }
   const settledShelfHeaderIndex = shelves.settledCount > 0 ? items.length : null;
   push(
     "settled",
@@ -1114,6 +1292,10 @@ export function buildThreadListItems(input: {
     workingShelfHeaderIndex,
     snoozedCount: shelves.snoozedCount,
     snoozedShelfHeaderIndex,
+    parkedCount: shelves.parkedCount,
+    parkedShelfHeaderIndex,
+    parkedGroups,
+    activeThreads: orderedActive,
     settledCount: shelves.settledCount,
     settledShelfHeaderIndex,
     nextSnoozeWakeAt: partition.nextSnoozeWakeAt,

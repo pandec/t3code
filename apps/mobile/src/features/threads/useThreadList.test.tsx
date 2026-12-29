@@ -45,10 +45,14 @@ vi.mock("../../state/presentation", async () => {
   return { liveShellEnvironmentIdsAtom: Atom.make<ReadonlySet<string>>(new Set<string>()) };
 });
 
-vi.mock("../../state/threads", () => ({
-  olderSettledThreads: { shelfAtom: vi.fn() },
-  threadFamilies: { mountRows: () => () => {} },
-}));
+vi.mock("../../state/threads", async () => {
+  const Atom = await import("effect/reactivity/Atom");
+  return {
+    olderSettledThreads: { shelfAtom: vi.fn() },
+    pendingSyncThreadKeysAtom: Atom.make<ReadonlySet<string>>(new Set<string>()),
+    threadFamilies: { mountRows: () => () => {} },
+  };
+});
 vi.mock("../../state/atom-registry", () => ({ appAtomRegistry: undefined }));
 
 // Fork-only list inputs, hoisted so a re-render keeps their identities.
@@ -57,6 +61,8 @@ const FORK_LIST_INPUT = {
   customGroups: [],
   customGroupRows: "cards",
   collapsedGroupIds: new Set<string>(),
+  parkedShelfExpanded: false,
+  isParkedGroupExpanded: () => false,
   activeShelfExpanded: true,
   selectedThreadKey: null,
   observesAttention: false,
@@ -102,6 +108,8 @@ it("reuses a large thread list across tab renders and updates when its inputs ch
     workingShelfEnabled: true,
     workingShelfExpanded: false,
     snoozedShelfExpanded: false,
+    parkedShelfExpanded: false,
+    isParkedGroupExpanded: () => false,
     settledShelfExpanded: true,
     pinnedShelfExpanded: true,
     customGroups: [],
@@ -341,6 +349,8 @@ it("keeps the Active filter's list across tab renders and loads no older settled
     workingShelfEnabled: true,
     workingShelfExpanded: false,
     snoozedShelfExpanded: false,
+    parkedShelfExpanded: false,
+    isParkedGroupExpanded: () => false,
     settledShelfExpanded: true,
     pinnedShelfExpanded: true,
     customGroups: [],

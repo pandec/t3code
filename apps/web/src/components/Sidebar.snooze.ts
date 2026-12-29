@@ -6,6 +6,7 @@ import {
   resolveSnoozePresets as resolveSharedSnoozePresets,
   SNOOZE_UNTIL_DONE_PRESET,
   snoozeWakeLabel,
+  withIndefiniteSnooze,
   type SnoozePreset as SharedSnoozePreset,
 } from "@t3tools/client-runtime/state/thread-settled";
 
@@ -36,11 +37,20 @@ export function resolveSnoozePresets(
   now: Date,
   timestampFormat: TimestampFormat,
   environmentId: EnvironmentId,
-  options?: { readonly untilDone?: boolean },
+  options?: {
+    readonly untilDone?: boolean;
+    /** For a menu whose surface has no Park action. */
+    readonly indefinite?: boolean;
+  },
   resolve: MessageResolver = mSource,
 ): ReadonlyArray<SnoozePreset> {
+  const timed = resolveSharedSnoozePresets(
+    now,
+    snoozeOptions(timestampFormat, environmentId),
+    resolve,
+  );
   const presets: SnoozePreset[] = [
-    ...resolveSharedSnoozePresets(now, snoozeOptions(timestampFormat, environmentId), resolve),
+    ...(options?.indefinite === true ? withIndefiniteSnooze(timed, resolve) : timed),
   ];
   if (options?.untilDone === true) {
     presets.unshift({ ...SNOOZE_UNTIL_DONE_PRESET, snoozedUntil: null, untilDone: true });

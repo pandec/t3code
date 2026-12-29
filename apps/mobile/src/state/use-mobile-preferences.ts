@@ -20,11 +20,13 @@ import type { Preferences } from "../persistence/mobile-preferences";
 import { appAtomRegistry } from "./atom-registry";
 import { mobilePreferencesAtom, saveMobilePreferences } from "./preferences";
 import {
+  parkedGroupFold,
   resolveThreadShelfExpanded,
   threadGroupFold,
   threadListFoldedAttention,
   threadShelfExpandedPatch,
   toggleCollapsedThreadGroup,
+  toggleParkedThreadGroup,
   type ThreadShelfId,
 } from "./thread-shelf-expansion";
 import { useAtomCommand } from "./use-atom-command";
@@ -209,6 +211,26 @@ export function useCollapsedThreadGroups() {
     void save({ transform: (current) => toggleCollapsedThreadGroup(current, id) });
   };
   return { ids, toggle };
+}
+
+/** Fork: which groups are open inside Parked. A work filter opens them all, like every section. */
+export function useParkedThreadGroups() {
+  const { preferences } = useMobilePreferences();
+  const save = useAtomCommand(saveMobilePreferences);
+  const registry = useContext(RegistryContext);
+  const activeWorkFolds = useAtomValue(activeWorkFoldsAtom);
+  const activeWork = workFilterOf(preferences) !== null;
+  const expandedIds = new Set(preferences.expandedParkedThreadGroups ?? []);
+  const isExpanded = (id: string) =>
+    activeWork ? !activeWorkFolds.has(parkedGroupFold(id)) : expandedIds.has(id);
+  const toggle = (id: string) => {
+    if (activeWork) {
+      registry.update(activeWorkFoldsAtom, (folds) => toggledFold(folds, parkedGroupFold(id)));
+      return;
+    }
+    void save({ transform: (current) => toggleParkedThreadGroup(current, id) });
+  };
+  return { isExpanded, toggle };
 }
 
 /** Fork: the thread list's work filters (bolt and flame), remembered on this device. */

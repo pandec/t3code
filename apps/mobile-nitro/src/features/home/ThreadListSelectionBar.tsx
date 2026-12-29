@@ -35,6 +35,8 @@ export function ThreadListSelectionBar(props: {
   readonly onUnsettle: () => void;
   readonly onSnooze: (snoozedUntil: string) => void;
   readonly onUnsnooze: () => void;
+  readonly onPark: () => void;
+  readonly onUnpark: () => void;
   readonly onPin: () => void;
   readonly onUnpin: () => void;
   readonly onRegenerateTitles: () => void;
@@ -88,6 +90,8 @@ export function ThreadListSelectionBar(props: {
   const wakeLabel = isSubset(plan.unsnooze.length)
     ? m(msg`Wake (${{ count: plan.unsnooze.length }})`)
     : m(msg({ context: "verb, thread action" })`Wake`);
+  const parkLabel = isSubset(plan.park.length) ? `Park (${plan.park.length})` : "Park";
+  const unparkLabel = isSubset(plan.unpark.length) ? `Unpark (${plan.unpark.length})` : "Unpark";
   const pinLabel = isSubset(plan.pin.length)
     ? m(msg`Pin (${{ count: plan.pin.length }})`)
     : m(msg({ context: "verb, thread action" })`Pin`);
@@ -175,10 +179,15 @@ export function ThreadListSelectionBar(props: {
             onPress: props.onSettle,
           };
 
-  const secondaryIsWake = plan.secondaryAction === "unsnooze";
-  const secondaryEnabled =
-    !busy && (secondaryIsWake ? plan.unsnooze.length > 0 : plan.snooze.length > 0);
-  const secondaryLabel = secondaryIsWake ? wakeLabel : snoozeLabel;
+  const secondaryIsUnpark = plan.secondaryAction === "unpark";
+  const secondaryIsWake = secondaryIsUnpark || plan.secondaryAction === "unsnooze";
+  const wakes = secondaryIsUnpark ? plan.unpark : plan.unsnooze;
+  const secondaryEnabled = !busy && (secondaryIsWake ? wakes.length > 0 : plan.snooze.length > 0);
+  const secondaryLabel = secondaryIsUnpark
+    ? unparkLabel
+    : secondaryIsWake
+      ? wakeLabel
+      : snoozeLabel;
 
   const moreItems: MenuItem[] = [
     ...(plan.primaryAction !== "unsettle" && plan.unsettle.length > 0
@@ -197,6 +206,28 @@ export function ThreadListSelectionBar(props: {
       : []),
     ...(secondaryIsWake && plan.snooze.length > 0
       ? [{ id: "snooze:custom", title: snoozeLabel, systemImage: "clock", group: "", on: false }]
+      : []),
+    ...(plan.park.length > 0
+      ? [
+          {
+            id: "park",
+            title: parkLabel,
+            systemImage: "tray.and.arrow.down",
+            group: "",
+            on: false,
+          },
+        ]
+      : []),
+    ...(!secondaryIsUnpark && plan.unpark.length > 0
+      ? [
+          {
+            id: "unpark",
+            title: unparkLabel,
+            systemImage: "arrow.uturn.backward",
+            group: "",
+            on: false,
+          },
+        ]
       : []),
     ...(plan.pin.length > 0
       ? [{ id: "pin", title: pinLabel, systemImage: "pin", group: "", on: false }]
@@ -246,6 +277,8 @@ export function ThreadListSelectionBar(props: {
   const handleMoreSelect = (id: string) => {
     if (id === "unsettle") props.onUnsettle();
     else if (id === "unsnooze") props.onUnsnooze();
+    else if (id === "park") props.onPark();
+    else if (id === "unpark") props.onUnpark();
     else if (id === "pin") props.onPin();
     else if (id === "unpin") props.onUnpin();
     else if (id === "regenerate-title") props.onRegenerateTitles();
@@ -436,7 +469,7 @@ export function ThreadListSelectionBar(props: {
                 <MenuOverlay
                   items={[]}
                   onSelect={NOOP_SELECT}
-                  onPress={props.onUnsnooze}
+                  onPress={secondaryIsUnpark ? props.onUnpark : props.onUnsnooze}
                   accessibilityTitle={secondaryLabel}
                 />
               ) : (

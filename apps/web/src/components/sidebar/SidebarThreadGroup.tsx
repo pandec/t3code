@@ -125,8 +125,9 @@ export const outlineGroupId = (rowId: string) => /^group:[a-z]+:(.+)$/.exec(rowI
 /** The section a heading's row id lists in. */
 export const outlineSection = (rowId: string) => /^group:([a-z]+):/.exec(rowId)?.[1];
 
-// Snoozed and Settled hold threads set aside, so their groups start collapsed.
-const startsCollapsed = (section: SidebarSection) => section === "snoozed" || section === "settled";
+// Snoozed, Parked and Settled hold threads set aside, so their groups start collapsed.
+const startsCollapsed = (section: SidebarSection) =>
+  section === "snoozed" || section === "parked" || section === "settled";
 
 // A saved key is a group toggled away from how its section starts. Pinned and Active cannot
 // list the same group together, so sharing the bare group id preserves the state across
@@ -265,7 +266,8 @@ export function SidebarThreadGroup(props: {
   const gt = useGT();
   const { group, active, collapsed, members, id, section } = props.outline;
   const settled = section === "settled";
-  const snoozed = section === "snoozed";
+  const parked = section === "parked";
+  const snoozed = section === "snoozed" || parked;
   const m = useMessages();
   const [presets, setPresets] = useState<readonly SnoozePreset[]>([]);
   const [destinations, setDestinations] = useState<readonly ThreadGroupDestination[]>([]);
@@ -277,7 +279,9 @@ export function SidebarThreadGroup(props: {
     const now = new Date();
     setDestinations(props.newThreadDestinations());
     if (!snoozed)
-      setPresets(resolveSnoozePresets(now, props.timestampFormat, environmentId, {}, m));
+      setPresets(
+        resolveSnoozePresets(now, props.timestampFormat, environmentId, { indefinite: true }, m),
+      );
   };
   const sharedWake = props.outline.sharedWakeAt;
   const localLastVisitedAtById = useUiStateStore((state) =>
@@ -510,7 +514,7 @@ export function SidebarThreadGroup(props: {
           {snoozed ? (
             <MenuItem disabled={!props.canSettle} onClick={props.onWake}>
               <AlarmClockOffIcon />
-              <T>Wake group</T>
+              {parked ? "Unpark group" : <T>Wake group</T>}
             </MenuItem>
           ) : (
             <MenuSub>

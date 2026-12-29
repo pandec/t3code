@@ -1,3 +1,4 @@
+import { INDEFINITE_SNOOZE_UNTIL } from "@t3tools/contracts/settings";
 import { MACHINE_SYMBOLS } from "@t3tools/client-runtime/machine-symbols";
 import { foldSearchText } from "@t3tools/shared/path";
 import { useAtomValue } from "@effect/atom-react";
@@ -208,7 +209,7 @@ import {
 import { useBottomInset, useListBottomPadding } from "../../ui/bottomInsets.ts";
 import { useSafeArea } from "../../ui/safeArea.ts";
 
-type ShelfKind = "working" | "snoozed" | "settled";
+type ShelfKind = "working" | "snoozed" | "parked" | "settled";
 
 const SELECTION_DISMISS_COMMANDS: ReadonlyArray<HardwareKeyboardCommand> = [
   "back",
@@ -270,6 +271,7 @@ const LIST_END_GAP = 16;
 const SHELF_PREFERENCE = {
   working: "threadListWorkingShelfExpanded",
   snoozed: "threadListSnoozedShelfExpanded",
+  parked: "threadListParkedShelfExpanded",
   settled: "threadListSettledShelfExpanded",
 } as const;
 
@@ -971,6 +973,7 @@ function ChatsContent() {
   const {
     threadListWorkingShelfExpanded: workingShelfExpanded,
     threadListSnoozedShelfExpanded: snoozedShelfExpanded,
+    threadListParkedShelfExpanded: parkedShelfExpanded,
     threadListSettledShelfExpanded: settledShelfExpanded,
     threadListToggledGroups,
   } = preferences;
@@ -1031,6 +1034,7 @@ function ChatsContent() {
         inboxReturnAt: inbox.returnedAt,
         isWorking: inbox.isWorking,
         snoozedShelfExpanded,
+        parkedShelfExpanded,
         settledShelfExpanded,
         selectedThreadKey,
         toggledGroupKeys,
@@ -1054,6 +1058,7 @@ function ChatsContent() {
       projectFolders,
       inbox,
       snoozedShelfExpanded,
+      parkedShelfExpanded,
       settledShelfExpanded,
       toggledGroupKeys,
       isListedSettled,
@@ -1091,6 +1096,9 @@ function ChatsContent() {
         snoozedCount: layout.snoozedCount,
         snoozedShelfExpanded,
         snoozedShelfHeaderIndex: layout.snoozedShelfHeaderIndex,
+        parkedCount: layout.parkedCount,
+        parkedShelfExpanded,
+        parkedShelfHeaderIndex: layout.parkedShelfHeaderIndex,
         settledCount: layout.settledCount,
         settledShelfExpanded,
         settledShelfHeaderIndex: layout.settledShelfHeaderIndex,
@@ -1104,6 +1112,7 @@ function ChatsContent() {
       pendingTasks,
       workingShelfExpanded,
       snoozedShelfExpanded,
+      parkedShelfExpanded,
       settledShelfExpanded,
       snoozeLabelNow,
       moveAvailability,
@@ -1447,7 +1456,10 @@ function ChatsContent() {
   // avoiding re-renders at cold launch and on every navigation-bar collapse frame while scrolling.
   const mightFitShelves =
     items.length * SHELF_MIN_HEIGHT < height &&
-    (layout.workingCount > 0 || layout.snoozedCount > 0 || layout.settledCount > 0);
+    (layout.workingCount > 0 ||
+      layout.snoozedCount > 0 ||
+      layout.parkedCount > 0 ||
+      layout.settledCount > 0);
   const topInset = useSafeArea(
     ...(Platform.OS === "ios" && mightFitShelves ? ["top" as const] : []),
   ).top;
@@ -1618,7 +1630,9 @@ function ChatsContent() {
             ? "working"
             : entry.type === "list-snoozed-shelf"
               ? "snoozed"
-              : "settled";
+              : entry.type === "list-parked-shelf"
+                ? "parked"
+                : "settled";
         listRows.push({
           type: "shelf",
           key: entry.key,
@@ -1819,6 +1833,16 @@ function ChatsContent() {
     cancelSelection();
     void Actions.unsnoozeThreads(bulkPlan.unsnooze);
   };
+  const handleBulkPark = () => {
+    if (deletingSelection || bulkPlan.park.length === 0) return;
+    cancelSelection();
+    void Actions.snoozeThreads(bulkPlan.park, INDEFINITE_SNOOZE_UNTIL);
+  };
+  const handleBulkUnpark = () => {
+    if (deletingSelection || bulkPlan.unpark.length === 0) return;
+    cancelSelection();
+    void Actions.unsnoozeThreads(bulkPlan.unpark);
+  };
   const handleBulkPin = () => {
     if (deletingSelection || bulkPlan.pin.length === 0) return;
     cancelSelection();
@@ -1944,6 +1968,8 @@ function ChatsContent() {
           onUnsettle={handleBulkUnsettle}
           onSnooze={handleBulkSnooze}
           onUnsnooze={handleBulkUnsnooze}
+          onPark={handleBulkPark}
+          onUnpark={handleBulkUnpark}
           onPin={handleBulkPin}
           onUnpin={handleBulkUnpin}
           onRegenerateTitles={handleBulkRegenerateTitles}

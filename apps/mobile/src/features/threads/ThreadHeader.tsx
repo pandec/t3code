@@ -1,3 +1,4 @@
+import { INDEFINITE_SNOOZE_UNTIL } from "@t3tools/contracts/settings";
 import { useGT, useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { useState } from "react";
@@ -114,9 +115,18 @@ export function ThreadHeader(props: {
         ],
       });
     }
+    if (menu.park) {
+      titleMenu.push({
+        id: "park",
+        title: "Park thread",
+        icon: "parkingsign.circle",
+        onPress: () => void triage.snoozeThread(thread, INDEFINITE_SNOOZE_UNTIL),
+      });
+    }
     const id = menu.primary;
-    const action =
-      id === "unsnoozeThread"
+    const action = menu.parked
+      ? { title: "Unpark thread", icon: "arrow.uturn.backward" }
+      : id === "unsnoozeThread"
         ? { title: gt`Wake thread`, icon: "clock" }
         : id === "unsettleThread"
           ? {

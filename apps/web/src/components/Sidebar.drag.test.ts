@@ -603,6 +603,58 @@ describe("sidebar drag projection", () => {
   });
 });
 
+describe("dragging around Parked", () => {
+  const items: SidebarListItem[] = [
+    pinnedHeader,
+    divider,
+    marker("active-header"),
+    marker("active-placeholder"),
+    { kind: "thread", key: "a1", section: "active", customGroupId: null },
+    marker("custom-group:g"),
+    { kind: "thread", key: "g1", section: "active", customGroupId: "g" },
+    marker("parked-header"),
+    { kind: "thread", key: "loose", section: "parked", customGroupId: null },
+    marker("parked-group:g"),
+    { kind: "thread", key: "p1", section: "parked", customGroupId: "g" },
+    settledHeader,
+    marker("settled-placeholder"),
+  ];
+  const input = { items, settledOrder: [], settledExpanded: true };
+
+  it("wakes a parked row into the main list and takes no drops itself", () => {
+    expect(resolveSidebarDropTarget(items, "p1", "g1")).toMatchObject({
+      section: "active",
+      customGroupId: "g",
+    });
+    for (const over of ["loose", sidebarMarkerId("parked-group:g")])
+      expect(resolveSidebarDropTarget(items, "g1", over)).toBeNull();
+  });
+
+  it("closes the space of a header the dragged row empties", () => {
+    const settled = sidebarMarkerId("settled-header");
+    const parkedGroup = sidebarMarkerId("parked-group:g");
+    const staying = preview(input, "p1", "g1");
+    const emptied = preview(
+      { ...input, hidesWithoutRow: (id) => id === "parked-group:g" },
+      "p1",
+      "g1",
+    );
+    expect(staying.get(parkedGroup)).toMatchObject({ y: 83, scaleY: 1 });
+    expect(emptied.get(parkedGroup)).toMatchObject({ scaleY: 0 });
+    // The header's 32px and the list's 1px gap.
+    expect(staying.get(settled)!.y - emptied.get(settled)!.y).toBe(33);
+  });
+
+  it("hides a main header whose last thread moves to another group", () => {
+    const moved = preview(
+      { ...input, hidesWithoutRow: (id) => id === "custom-group:g" },
+      "g1",
+      sidebarMarkerId("active-header"),
+    );
+    expect(moved.get(sidebarMarkerId("custom-group:g"))).toMatchObject({ scaleY: 0 });
+  });
+});
+
 describe("lifted card clearance", () => {
   const rect = (top: number, height: number) => ({
     top,
