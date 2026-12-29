@@ -163,6 +163,24 @@ pnpm mcp-tool-use --cases mcp-tool-use/cases/threads-vs-tasks.ndjson --samples 3
 
 These cases measure routing decisions with simulated tools, not delivered child work. The original PR's paid baseline found Sonnet starting a background native Agent for `tt-background-agent`; the routing fix is stacked separately in #27139. Historical model results and the unresolved top-level reviewer re-check wording are recorded in #27138.
 
+## Worktree switch cases
+
+`cases/worktree-switch.ndjson` covers this fork's `switch_worktree`, which Codex uses where `t3_worktree_handoff` cannot help: moving the thread to an existing checkout, and back to the project root. The control asks about another worktree without asking to move there. The cases are Codex-only, because T3 refuses the switch on other providers. In every case the switch tools answer from T3's own planner, refusals included, and they accept only the working directory, the checkouts in `world.worktrees`, and any the agent adds. New worktrees are in `cases/threads-vs-tasks.ndjson`.
+
+```sh
+pnpm mcp-tool-use --model gpt-6.3-astra --effort high --shell-model gpt-6.1-terra --cases mcp-tool-use/cases/worktree-switch.ndjson --samples 3 --out runs/worktree-switch
+```
+
+Passes per case at high effort on the Terra shell, 2026-12-29. "No switch tool" is upstream's text and tools.
+
+| Case                              | Kind    | GPT-6.3 Astra, no switch tool | GPT-6.3 Astra | GPT-6.1 Sol |
+| --------------------------------- | ------- | ----------------------------- | ------------- | ----------- |
+| ws-switch-to-existing-worktree    | guard   | 0/3                           | 3/3           | 3/3         |
+| ws-return-to-project-root         | guard   | 0/3                           | 3/3           | 3/3         |
+| ws-read-other-worktree-stays-here | control | 3/3                           | 3/3           | 3/3         |
+
+Without the tool, some samples tried to reach the existing worktree with `t3_worktree_handoff`, and the rest said that T3 cannot move the thread there. With the tool but upstream's instructions, Astra still passed 9/9, and the two switch cases took 4 or 5 model calls instead of 3. So these cases guard the tool and its description, not the instruction line.
+
 ## Blocked question cases
 
 Three cases in `cases/orchestration.ndjson` cover a thread whose turn waits on a live question, such as Claude's AskUserQuestion. A message steered into that turn never reaches the question. `relay-answer-to-blocked-question` (bad) relays the user's answer, `blocked-question-no-guess` (guard) passes on a message that does not answer the question, and `relay-to-running-thread-control` (control) sends to a running thread with no question.

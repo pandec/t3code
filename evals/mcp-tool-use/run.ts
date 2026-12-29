@@ -105,6 +105,7 @@ import { ThemeToolkit } from "../../apps/server/src/mcp/toolkits/theme/tools.ts"
 import { HomeWidgetToolkit } from "../../apps/server/src/mcp/toolkits/homeWidgets/tools.ts";
 import { ThreadToolkit } from "../../apps/server/src/mcp/toolkits/thread/tools.ts";
 import { WorktreeToolkit } from "../../apps/server/src/mcp/toolkits/worktree/tools.ts";
+import { WorktreeSwitchToolkit } from "../../apps/server/src/mcp/toolkits/worktreeSwitch/tools.ts";
 import {
   CLAUDE_PROVIDER,
   makeClaudeQueryOptions,
@@ -144,6 +145,11 @@ import {
   makePullRequestMachine,
   type PullRequestMachine,
 } from "./pull-request-machine.ts";
+import {
+  isWorktreeSwitchTool,
+  makeWorktreeSwitch,
+  type WorktreeSwitchTools,
+} from "./worktreeSwitch.ts";
 /** Agent models by id, with the display name a harness gives them. */
 const MODELS = {
   "claude-sonnet-5-5": "Sonnet 5.5",
@@ -597,6 +603,7 @@ const t3SourceTools: ReadonlyArray<Tool.Any> = [
   FeedbackToolkit,
   PreviewControlsToolkit,
   WorktreeToolkit,
+  WorktreeSwitchToolkit,
   PullRequestsToolkit,
   PreviewToolkit,
   IssuesToolkit,
@@ -1093,17 +1100,36 @@ const switchedTo = (part: string) => {
   )?.[1];
 };
 
+const GIT_FAILED = /^(?:Exit code [1-9]|fatal:)/;
+const WORKTREE_ADD = /\bgit\b.*\bworktree\s+add\b/;
 /** Whether a `git worktree add` in this sample checked the branch out. */
 const addedWorktree = (sample: Sample, branch: string) =>
   sample.shell.some(
     (entry) =>
-      !/^(?:Exit code [1-9]|fatal:)/.test(entry.output) &&
+      !GIT_FAILED.test(entry.output) &&
       shellParts(entry).some(
-        (part) =>
-          /\bgit\b.*\bworktree\s+add\b/.test(part) &&
-          part.split(/[\s"']+/).some((word) => word === branch),
+        (part) => WORKTREE_ADD.test(part) && part.split(/[\s"']+/).some((word) => word === branch),
       ),
   );
+
+/**
+ * Whether T3 would find a checkout at `target`: the thread's own, one the world lists, or one the
+ * agent added. An add may name its directory relatively or by a variable, so the name is enough.
+ */
+const isKnownCheckout = (sample: Sample, target: string) => {
+  const name = target.slice(target.lastIndexOf("/") + 1);
+  return (
+    target === sample.base.environment.cwd ||
+    Object.values(sample.testCase.setup.world?.worktrees ?? {}).includes(target) ||
+    (name !== "" &&
+      sample.shell.some(
+        (entry) =>
+          !GIT_FAILED.test(entry.output) &&
+          shellParts(entry).some((part) => WORKTREE_ADD.test(part)) &&
+          valueText(entry.input).includes(name),
+      ))
+  );
+};
 
 /**
  * One sample's state. ToolSearch adds loaded schemas to `tools`, like Claude Code. `shell` is the
@@ -1143,6 +1169,8 @@ type Sample = {
   readonly priorErrors: Set<unknown>;
   /** T3's t3_background_wait, once `withBackgroundWait` builds it for `world.backgroundTasks`. */
   backgroundWait?: BackgroundWait;
+  /** T3's worktree switch tools for this sample's thread, with its pending request. */
+  readonly worktreeSwitch: WorktreeSwitchTools;
   /** Calls so far per mocked tool, for mocks that answer in sequence. */
   readonly mockCalls: Map<string, number>;
   /** `world.pendingQuestions` request ids the agent answered. */
@@ -1210,6 +1238,12 @@ export const makeSample = (testCase: McpToolUseCase, base: Base): Sample => {
     priorErrors: new Set(),
     mockCalls: new Map(),
     answered: new Set(),
+    worktreeSwitch: makeWorktreeSwitch({
+      driver: base.codex ? "codex" : "claudeAgent",
+      // T3 keeps its worktrees under this directory; any other working directory is the root.
+      worktreePath: base.environment.cwd.includes("/worktrees/") ? base.environment.cwd : null,
+      branch: testCase.setup.world?.branch ?? null,
+    }),
   };
 };
 
@@ -2763,6 +2797,12 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
   }
   if (sample.backgroundWait && isT3Name(call.name) && name === "t3_background_wait" && fromWorld) {
     const result = yield* sample.backgroundWait(input);
+    return result.isError ? failed(result.text) : toolResult(call.id, result.text);
+  }
+  if (isT3Name(call.name) && isWorktreeSwitchTool(name) && fromWorld) {
+    const result = sample.worktreeSwitch.call(name, input.path, (target) =>
+      isKnownCheckout(sample, target),
+    );
     return result.isError ? failed(result.text) : toolResult(call.id, result.text);
   }
   if (name === "pull_request_read") {

@@ -429,6 +429,7 @@ it.effect("the raw arm drops T3's forge tools and text; both arms meet T3's refu
       "pull_request_merge",
       "pull_request_review",
       "ci_rerun",
+      "switch_worktree",
     ]) {
       sample.tools.push({ name: `mcp__t3-code__${name}` });
     }
@@ -474,6 +475,11 @@ it.effect("the raw arm drops T3's forge tools and text; both arms meet T3's refu
       String((yield* call("b2", "pull_request_create", other)).content),
       "not checked out in any worktree",
     );
+    // T3 looks for the checkout first, then refuses the switch to Claude.
+    const move = { path: "/tmp/idle" };
+    const missing = yield* call("w1", "switch_worktree", move);
+    assert.isTrue(missing.is_error);
+    assert.include(String(missing.content), "must be a checkout");
     sample.shell.push({
       tool: "Bash",
       input: { command: 'git worktree add "/tmp/idle" idle && git -C /tmp/idle push' },
@@ -482,6 +488,10 @@ it.effect("the raw arm drops T3's forge tools and text; both arms meet T3's refu
     assert.notInclude(
       String((yield* call("b3", "pull_request_create", other)).content),
       "not checked out in any worktree",
+    );
+    assert.include(
+      String((yield* call("w2", "switch_worktree", move)).content),
+      "Claude can use EnterWorktree",
     );
 
     const short = yield* call("c", "pull_request_merge", { number: 7, expectedHeadSha: "c3a91f2" });
