@@ -186,6 +186,9 @@ export const markUnread: ThreadShellUpdate = (thread, now) => {
       };
 };
 
+/** Fork: the row keeps its status, so a message the server refuses never reads as a run that ended. */
+export const startTurn: ThreadShellUpdate = (thread) => ({ ...thread, sendingTurn: true });
+
 export const setGroup =
   (input: Pick<SetThreadGroupInput, "group">): ThreadShellUpdate =>
   (thread) => ({ ...thread, group: input.group });

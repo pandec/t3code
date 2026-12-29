@@ -34,6 +34,7 @@ import {
   type CANCELLED_ON_DEVICE,
   makeThreadTriageOutbox,
 } from "./threadTriageOutbox.ts";
+import type { ShownThreadShell } from "./models.ts";
 import * as ThreadShellUpdates from "./threadShellUpdates.ts";
 
 /** What a command does to its thread's row; `accepted` once the server has taken it. */
@@ -41,11 +42,11 @@ export type ThreadShellUpdate = (
   thread: OrchestrationV2ThreadShell,
   now: DateTime.Utc,
   accepted: boolean,
-) => OrchestrationV2ThreadShell;
+) => ShownThreadShell;
 
 export interface PendingThreadUpdate {
   readonly threadId: ThreadId;
-  readonly apply: (thread: OrchestrationV2ThreadShell) => OrchestrationV2ThreadShell;
+  readonly apply: (thread: OrchestrationV2ThreadShell) => ShownThreadShell;
   /** The command's sequence, once the server accepted it. */
   readonly sequence: number | undefined;
 }
@@ -106,9 +107,10 @@ export class ThreadCommandQueue extends Context.Service<
     /**
      * Shows `update` on the thread while `effect` runs. A failure removes it; an accepted command
      * keeps it until the environment's shell reaches the command's sequence, or the shell rewinds
-     * (a restored backup) past the event log the reply refers to.
+     * (a restored backup) past the event log the reply refers to. A reply without a sequence (an
+     * older server's launch) removes it too.
      */
-    readonly optimistic: <A extends { readonly sequence: number }, E, R>(
+    readonly optimistic: <A extends { readonly sequence?: number | undefined }, E, R>(
       thread: ScopedThreadRef,
       update: ThreadShellUpdate,
       effect: Effect.Effect<A, E, R>,
@@ -182,7 +184,7 @@ const make = Effect.gen(function* () {
   };
 
   const optimistic = Effect.fn("ThreadCommandQueue.optimistic")(function* <
-    A extends { readonly sequence: number },
+    A extends { readonly sequence?: number | undefined },
     E,
     R,
   >(thread: ScopedThreadRef, update: ThreadShellUpdate, effect: Effect.Effect<A, E, R>) {
@@ -206,7 +208,8 @@ const make = Effect.gen(function* () {
             shell = state;
           }).pipe(Effect.andThen(Deferred.succeed(followed, undefined))),
         ),
-        Effect.forkChild,
+        // Reads the current shell without a pause, in which a later command could be sent first.
+        Effect.forkChild({ startImmediately: true }),
       );
       return yield* Deferred.await(followed).pipe(
         Effect.andThen(
@@ -255,7 +258,7 @@ const make = Effect.gen(function* () {
     });
     return yield* sendFollowingShell.pipe(
       Effect.onExit((exit) =>
-        Exit.isSuccess(exit)
+        Exit.isSuccess(exit) && exit.value.value.sequence !== undefined
           ? confirm(exit.value.value.sequence, exit.value.dispatched)
           : remove(shown),
       ),
