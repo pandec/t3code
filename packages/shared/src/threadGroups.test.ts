@@ -17,6 +17,8 @@ import {
   customThreadGroupsMode,
   defaultThreadGroupId,
   mergeThreadGroups,
+  stampThreadGroupEdit,
+  threadGroupsSyncSignature,
   retryThreadGroupSync,
   nextThreadGroupRevision,
   threadGroupId,
@@ -70,6 +72,75 @@ describe("thread group replication", () => {
     // A real newer edit still wins, including deletion from an older client.
     const deleted = { ...stripped, revision: "0000000000000002:b", deleted: true };
     expect(mergeThreadGroups([{ ...stripped, aboveActive: true }], [deleted])).toEqual([deleted]);
+  });
+
+  it("merges colors on their own revision, in any order, past peers that strip them", () => {
+    const at = (tick: number) => `000000000000000${tick}:edit`;
+    const base = { ...group("a", at(1)), aboveActive: true };
+    const red = { ...base, color: { value: "#ff0000", revision: at(1) } };
+    const strippedEcho = base;
+    const cleared = { ...base, revision: at(2), color: { value: null, revision: at(2) } };
+    const strippedClear = { ...base, revision: at(2) };
+    const olderClientRename = { ...base, name: "Renamed", revision: at(3) };
+    const permutations = <T>(items: readonly T[]): T[][] =>
+      items.length === 0
+        ? [[]]
+        : items.flatMap((item, index) =>
+            permutations(items.filter((_, other) => other !== index)).map((rest) => [
+              item,
+              ...rest,
+            ]),
+          );
+    for (const [entries, expected] of [
+      [[red, strippedEcho], red],
+      [[red, olderClientRename], { ...olderClientRename, color: red.color }],
+      // The clear sticks although a peer renamed a copy that was still red.
+      [
+        [red, strippedClear, cleared, olderClientRename],
+        { ...olderClientRename, color: cleared.color },
+      ],
+    ] as const) {
+      for (const order of permutations<CustomThreadGroup>(entries)) {
+        expect(mergeThreadGroups(...order.map((entry) => [entry]))).toEqual([expected]);
+        // Servers fold pairs, then exchange the results.
+        const [first, ...rest] = order;
+        const partial = mergeThreadGroups([first!], [rest[0]!]);
+        const others = mergeThreadGroups(...rest.map((entry) => [entry]));
+        expect(mergeThreadGroups(others, partial)).toEqual([expected]);
+        const settings = applyServerSettingsPatch(decodeSettings({ threadGroups: partial }), {
+          threadGroups: others,
+        });
+        expect(settings.threadGroups).toEqual([expected]);
+      }
+    }
+  });
+
+  it("keeps a concurrent rename or removal when another client changes only the color", () => {
+    const stale = group("a", "0000000000000001:a");
+    const colored = stampThreadGroupEdit(
+      { ...stale, setColor: "#ff0000", colorOnlyFrom: stale.revision },
+      "0000000000000003:c",
+    );
+    for (const change of [{ name: "Renamed" }, { deleted: true }]) {
+      const changed = { ...stale, ...change, revision: "0000000000000002:b" };
+      const expected = [{ ...changed, color: colored.color }];
+      expect(mergeThreadGroups([changed], [colored])).toEqual(expected);
+      expect(mergeThreadGroups([colored], [changed])).toEqual(expected);
+    }
+    // The next edit is stamped past the color, whose revision can be ahead of the group's.
+    expect(nextThreadGroupRevision([colored], 0, "d")).toBe("0000000000000004:d");
+  });
+
+  it("stops pushing colors to servers that cannot keep them", () => {
+    const colored = [
+      { ...group("a"), color: { value: "#ebea25", revision: "0000000000000001:a" } },
+    ];
+    const stripped = [group("a")];
+    expect(threadGroupsSyncSignature(colored, {})).toBe(threadGroupsSyncSignature(stripped, {}));
+    const capable = { threadGroupColor: true };
+    expect(threadGroupsSyncSignature(colored, capable)).not.toBe(
+      threadGroupsSyncSignature(stripped, capable),
+    );
   });
 
   it("defaults old catalogs below Active and syncs placement with each group's revision", () => {

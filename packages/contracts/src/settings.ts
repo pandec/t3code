@@ -19,6 +19,7 @@ import {
   ForwardCompatibleNullable,
   CliArgsString,
   ForwardCompatibleOptional,
+  HexColor,
   IsoDateTime,
   OmittedWhenNull,
   ProjectId,
@@ -107,8 +108,12 @@ export type SidebarThreadProviderIconVisibility = typeof SidebarThreadProviderIc
 const DEFAULT_SIDEBAR_THREAD_PROVIDER_ICON_VISIBILITY: SidebarThreadProviderIconVisibility =
   "hover";
 
-export const SidebarProjectAccentColor = Schema.String.check(Schema.isPattern(/^#[0-9a-f]{6}$/i));
+export const SidebarProjectAccentColor = HexColor;
 export type SidebarProjectAccentColor = typeof SidebarProjectAccentColor.Type;
+
+/** Fork: how thread rows inside Thread groups (BD) are drawn. */
+export const CustomThreadGroupRows = Schema.Literals(["cards", "one-line-folded", "one-line"]);
+export type CustomThreadGroupRows = typeof CustomThreadGroupRows.Type;
 
 export const SidebarProjectGroupingMode = Schema.Literals([
   "repository",
@@ -860,6 +865,10 @@ export const ClientSettingsSchema = Schema.Struct({
   ),
   sidebarThreadProviderIconVisibility: SidebarThreadProviderIconVisibility.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_SIDEBAR_THREAD_PROVIDER_ICON_VISIBILITY)),
+  ),
+  /** Fork: row height inside Thread groups (BD). */
+  sidebarCustomGroupRows: CustomThreadGroupRows.pipe(
+    Schema.withDecodingDefault(Effect.succeed("cards" as const)),
   ),
   sidebarV2CompactCards: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** Fork: hides the Settle button on thread row hover; Settle stays in menus. */

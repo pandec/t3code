@@ -14,6 +14,7 @@ import {
   MIN_OPENROUTER_CREDITS_BUDGET_USD,
   MIN_PROVIDER_USAGE_ALERT_PERCENT,
   MIN_STEER_GRACE_WINDOW_MS,
+  CustomThreadGroupRows,
   type SidebarThreadProviderIconVisibility,
 } from "@t3tools/contracts/settings";
 import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
@@ -56,6 +57,12 @@ const THREAD_PROVIDER_ICON_LABELS: Record<SidebarThreadProviderIconVisibility, s
   hover: "On hover",
   always: "Always",
   never: "Never",
+};
+
+const CUSTOM_GROUP_ROW_LABELS: Record<CustomThreadGroupRows, string> = {
+  cards: "Full cards",
+  "one-line-folded": "One line in folded groups",
+  "one-line": "One line in all groups",
 };
 
 /** Half-second granularity keeps the steer window readable in seconds. */
@@ -555,6 +562,41 @@ function SidebarExtrasSection() {
             }
             aria-label="Show Thread groups (BD) button in the sidebar"
           />
+        }
+      />
+      <SettingsRow
+        {...searchableSetting("sidebar-custom-group-rows")}
+        description="Row height inside your groups; other sections keep full cards. One-line rows show the title, bolt, and time or status. Folded groups list only the threads they keep in view."
+        resetAction={
+          settings.sidebarCustomGroupRows !== DEFAULT_UNIFIED_SETTINGS.sidebarCustomGroupRows ? (
+            <SettingResetButton
+              ariaLabel="Reset Thread groups (BD) rows to default"
+              onClick={() =>
+                updateSettings({
+                  sidebarCustomGroupRows: DEFAULT_UNIFIED_SETTINGS.sidebarCustomGroupRows,
+                })
+              }
+            />
+          ) : null
+        }
+        control={
+          <Select
+            value={settings.sidebarCustomGroupRows}
+            onValueChange={(value) => {
+              if (value !== null) updateSettings({ sidebarCustomGroupRows: value });
+            }}
+          >
+            <SelectTrigger className="w-full sm:w-56" aria-label="Thread groups (BD) rows">
+              <SelectValue>{CUSTOM_GROUP_ROW_LABELS[settings.sidebarCustomGroupRows]}</SelectValue>
+            </SelectTrigger>
+            <SelectPopup align="end" alignItemWithTrigger={false}>
+              {CustomThreadGroupRows.literals.map((value) => (
+                <SelectItem hideIndicator key={value} value={value}>
+                  {CUSTOM_GROUP_ROW_LABELS[value]}
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
         }
       />
       <SettingsRow

@@ -127,6 +127,7 @@ import { useOpenThreadPullRequests } from "../threads/use-open-thread-pull-reque
 import type { ThreadPrPresentation } from "../../state/thread-pr-presentation";
 import {
   isThreadListRowItem,
+  threadListRowRecyclingType,
   threadListRowsAreEqual,
   type ThreadListRowItem,
   type ThreadListScope,
@@ -543,6 +544,7 @@ export function HomeScreen(props: HomeScreenProps) {
     activeShelfExpanded,
     toggleActiveShelf,
     customGroups,
+    customGroupRows,
     collapsedThreadGroups,
     settledShelfExpanded,
     snoozedShelfExpanded,
@@ -650,6 +652,7 @@ export function HomeScreen(props: HomeScreenProps) {
     settledShelfExpanded,
     pinnedShelfExpanded,
     customGroups,
+    customGroupRows,
     collapsedGroupIds: collapsedThreadGroups.ids,
     activeShelfExpanded,
     selectedThreadKey,
@@ -892,6 +895,9 @@ export function HomeScreen(props: HomeScreenProps) {
           count={item.count}
           expanded={item.expanded}
           builtIn={groupId === null}
+          color={item.color}
+          dot={item.dot}
+          pane={sidebarSurface ? "sidebar" : "screen"}
           onToggle={
             groupId === null ? toggleActiveShelf : () => collapsedThreadGroups.toggle(groupId)
           }
@@ -998,6 +1004,7 @@ export function HomeScreen(props: HomeScreenProps) {
         onNewThreadOnBranch={props.onNewThreadOnBranch}
         thread={thread}
         variant={item.item.variant}
+        customGroupColor={item.customGroupColor}
         outline={item.item.outline}
         groupEnd={item.item.groupEnd}
         groupActive={item.item.groupActive}
@@ -1340,7 +1347,7 @@ export function HomeScreen(props: HomeScreenProps) {
                 renderItem={renderItem}
                 keyExtractor={keyExtractor}
                 getItemType={(item) =>
-                  item.type === "list-thread" ? `list-thread:${item.item.variant}` : item.type
+                  item.type === "list-thread" ? threadListRowRecyclingType(item) : item.type
                 }
                 itemsAreEqual={homeItemsAreEqual}
                 estimatedItemSize={ESTIMATED_THREAD_LIST_ROW_HEIGHT}

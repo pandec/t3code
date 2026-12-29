@@ -2,12 +2,14 @@ import { randomUUID } from "~/lib/utils";
 import { useEffect, useRef } from "react";
 import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { CustomThreadGroup } from "@t3tools/contracts/threadGroups";
 import {
   canSyncThreadGroups,
   customThreadGroupsMode,
   mergeThreadGroups,
   retryThreadGroupSync,
+  stampThreadGroupEdit,
+  type ThreadGroupEdit,
+  threadGroupsSyncSignature,
   nextThreadGroupRevision,
   visibleThreadGroups,
 } from "@t3tools/shared/threadGroups";
@@ -15,6 +17,10 @@ import { useEnvironments } from "~/state/environments";
 import { serverEnvironment } from "~/state/server";
 import { useEnvironmentsWithScope } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
+
+type Target = ReturnType<typeof useThreadGroupCatalog>["targets"][number];
+const keepsColor = (environment: Target) =>
+  environment.serverConfig?.environment.capabilities.threadGroupColor === true;
 
 /** Merged group catalog across environments, read-only. Mount `useThreadGroups`
  * exactly once in ThreadGroupsDialogHost for replication; other readers use this. */
@@ -75,9 +81,12 @@ export function useThreadGroups() {
       }
     }
     for (const environment of targets) {
+      const capabilities = environment.serverConfig?.environment.capabilities;
       if (
-        JSON.stringify(mergeThreadGroups(environment.serverConfig?.settings.threadGroups ?? [])) ===
-        signature
+        threadGroupsSyncSignature(
+          mergeThreadGroups(environment.serverConfig?.settings.threadGroups ?? []),
+          capabilities,
+        ) === threadGroupsSyncSignature(catalog, capabilities)
       )
         continue;
       if (inFlight.current.get(environment.environmentId)?.signature === signature) continue;
@@ -95,13 +104,14 @@ export function useThreadGroups() {
       });
     }
   }, [catalog, targets, persist]);
-  const update = async (entries: ReadonlyArray<Omit<CustomThreadGroup, "revision">>) => {
+  const update = async (entries: ReadonlyArray<ThreadGroupEdit>) => {
     const revision = nextThreadGroupRevision(
       mergeThreadGroups(latest.current, catalog),
       Date.now(),
       randomUUID(),
     );
-    const patch = entries.map((entry) => ({ ...entry, revision }));
+    const patch = entries.map((entry) => stampThreadGroupEdit(entry, revision));
+    const setsColor = entries.some((entry) => entry.setColor !== undefined);
     latest.current = mergeThreadGroups(latest.current, patch);
     const results = await Promise.all(
       targets.map((environment) =>
@@ -111,9 +121,14 @@ export function useThreadGroups() {
         }),
       ),
     );
-    const success = results.some((result) => result._tag === "Success");
+    // A server that cannot store colors also accepts the write, but drops the color.
+    const success = results.some(
+      (result, index) => result._tag === "Success" && (!setsColor || keepsColor(targets[index]!)),
+    );
     if (success) latest.current = mergeThreadGroups(latest.current, patch);
     return success;
   };
-  return { groups, update, active, canEdit };
+  // Colors reach the other servers once they update; at least one must be able to keep an edit.
+  const canEditColor = canEdit && targets.some(keepsColor);
+  return { groups, update, active, canEdit, canEditColor };
 }

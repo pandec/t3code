@@ -31,6 +31,7 @@ import {
   seededPreviewRandom,
 } from "@t3tools/client-runtime/thread-row-preview-threads";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { CustomThreadGroupRows } from "@t3tools/contracts/settings";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useGT, useMessages } from "gt-react-native";
@@ -75,6 +76,12 @@ const FALLBACK_PROVIDER: ThreadListProvider = {
   iconUrl: undefined,
 };
 const FALLBACK_PROVIDERS: ReadonlyArray<ThreadListProvider> = [FALLBACK_PROVIDER];
+
+const CUSTOM_GROUP_ROW_LABELS: Record<CustomThreadGroupRows, string> = {
+  cards: "Full cards",
+  "one-line-folded": "One line when folded",
+  "one-line": "Always one line",
+};
 
 const noop = () => {};
 const noopAsync = async () => false;
@@ -261,6 +268,7 @@ export function SettingsThreadRowsRouteScreen() {
   });
 
   const swipes = (ready ? preferences.value.threadSwipes : undefined) ?? DEFAULT_THREAD_SWIPES;
+  const customGroupRows = (ready ? preferences.value.sidebarCustomGroupRows : undefined) ?? "cards";
   const swipeLabels = {
     settle: gt({ context: "verb, thread action" })`Settle`,
     pin: gt({ context: "verb, thread action" })`Pin`,
@@ -511,6 +519,31 @@ export function SettingsThreadRowsRouteScreen() {
             }}
           />
         </View>
+        <SettingsSection
+          title="Thread groups (BD)"
+          footer="Row height inside your groups on this device. One-line rows show the project icon, title, bolt, and time or status. A folded group lists only the threads it keeps in view."
+        >
+          <Menu
+            title="Rows in groups"
+            actions={CustomThreadGroupRows.literals.map((id) => ({
+              id,
+              title: CUSTOM_GROUP_ROW_LABELS[id],
+              state: id === customGroupRows ? ("on" as const) : ("off" as const),
+            }))}
+            onPressAction={({ nativeEvent }) => {
+              const rows = CustomThreadGroupRows.literals.find((id) => id === nativeEvent.event);
+              if (rows) void save({ sidebarCustomGroupRows: rows });
+            }}
+          >
+            <SettingsRow
+              disabled={!ready}
+              icon="list.bullet.indent"
+              label="Rows in groups"
+              valuePosition="trailing"
+              value={CUSTOM_GROUP_ROW_LABELS[customGroupRows]}
+            />
+          </Menu>
+        </SettingsSection>
         <SettingsSection
           title={gt`Swipe actions`}
           footer={gt`A full swipe runs the first button. Snooze opens a time picker.`}

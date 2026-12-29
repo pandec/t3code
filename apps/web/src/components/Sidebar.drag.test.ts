@@ -442,6 +442,13 @@ describe("sidebar drag projection", () => {
     // So does a bolted thread.
     const bolted = preview({ ...input, keepsFoldedRow: (key) => key === "a2" }, "a2", over);
     expect(bolted.get(sidebarMarkerId("settled-header"))?.y).toBe(0);
+    // Where the group's rows are one line, the card shrinks to a 36px slot.
+    const oneLine = preview(
+      { ...input, routeThreadKey: "a2", isOneLineGroup: (id) => id === "g" },
+      "a2",
+      over,
+    );
+    expect(oneLine.get(sidebarMarkerId("settled-header"))?.y).toBe(-46);
   });
 
   it("uses the canonical settled rank and the destination's slim height", () => {

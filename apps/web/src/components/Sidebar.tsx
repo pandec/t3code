@@ -226,13 +226,18 @@ import {
   sidebarConfigsAtom,
   sidebarListItemsSignature,
   threadGroupFold,
+  useCustomGroupRows,
   useSidebarRowLayout,
   useSidebarThreads,
   withThreadGroupOutlines,
   type SidebarOptimisticDrop,
 } from "./sidebar/forkSidebarThreads";
 import { SidebarRecentArchiveShelf, useSidebarRecentArchive } from "./sidebar/SidebarRecentArchive";
-import { SidebarCustomGroupHeader, SidebarPinnedShelfHeader } from "./sidebar/SidebarShelfHeaders";
+import {
+  SidebarActiveGroupHeader,
+  SidebarCustomGroupHeader,
+  SidebarPinnedShelfHeader,
+} from "./sidebar/SidebarShelfHeaders";
 import {
   useSidebarSplitRow,
   widenScopeForSecondaryRow,
@@ -412,6 +417,7 @@ function SidebarSortableContext({
   snoozedThreadCount,
   foldedGroupIds,
   keepsFoldedRow,
+  isOneLineGroup,
   cardHeight,
   slimHeight,
 }: Required<Parameters<typeof createSidebarSortingStrategy>[0]> & {
@@ -429,6 +435,7 @@ function SidebarSortableContext({
         snoozedThreadCount,
         foldedGroupIds,
         keepsFoldedRow,
+        isOneLineGroup,
         cardHeight,
         slimHeight,
       })
@@ -1175,6 +1182,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRevealSta
     pinnedKeys,
     activeKeys,
     foldedGroupIds,
+    customGroupThreads,
     visibleThreads,
     inboxReturnAt,
   } = useSidebarThreads({
@@ -2052,6 +2060,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRevealSta
   const keepsFoldedRow = useStableCallback(
     (key: string) => threadByKeyRef.current.get(key)?.activeMarkedAt != null,
   );
+  const customGroupRows = useCustomGroupRows(customGroups.groups, foldedGroupIds);
+  const isOneLineGroup = useStableCallback(
+    (id: string | null) => id !== null && customGroupRows.get(id)?.oneLine === true,
+  );
   const startActionSweep = useStableCallback(
     (threadRef: ScopedThreadRef, action: SidebarSweepAction, event: PointerEvent) => {
       const originKey = scopedThreadKey(threadRef);
@@ -2253,8 +2265,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRevealSta
     const firstShelf = list?.querySelector(
       '[data-testid="sidebar-working-header"], [data-testid="sidebar-snoozed-header"], [data-testid="sidebar-settled-header"]',
     );
+    const activeCustomGroupId = threadGroupId(
+      threadByKey.get(activeKey) ?? {},
+      customGroups.groups,
+    );
     const cardGrowth =
-      activeSection === "settled" || activeSection === "snoozed"
+      activeSection === "settled" ||
+      activeSection === "snoozed" ||
+      (activeSection === "active" && isOneLineGroup(activeCustomGroupId))
         ? (draftCardHeightRem(rowLayout) + 0.25 - 2.25) * sidebarRemSize
         : 0;
     const hints =
@@ -2269,7 +2287,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRevealSta
       activeKey,
       activeSection,
       targetSection: activeSection,
-      targetCustomGroupId: threadGroupId(threadByKey.get(activeKey) ?? {}, customGroups.groups),
+      targetCustomGroupId: activeCustomGroupId,
       targetGroup: outlines.get(activeKey)?.group.id ?? null,
       contextDrag: false,
       // The labels, the hints, and a slim row turning into a card, less the space above the shelves
@@ -3869,6 +3887,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRevealSta
                 snoozedThreadCount={snoozedThreads.length}
                 foldedGroupIds={foldedGroupIds}
                 keepsFoldedRow={keepsFoldedRow}
+                isOneLineGroup={isOneLineGroup}
                 // The card plus its py-0.5 list padding.
                 cardHeight={(draftCardHeightRem(rowLayout) + 0.25) * sidebarRemSize}
                 slimHeight={2.25 * sidebarRemSize}
@@ -3906,6 +3925,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRevealSta
                       section: SidebarSection,
                       // The tree row of the project folder this row sits in.
                       folderRow?: string,
+                      customGroupId?: string | null,
                     ) => {
                       const threadKey = scopedThreadKey(
                         scopeThreadRef(thread.environmentId, thread.id),
@@ -3913,13 +3933,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRevealSta
                       const isCard =
                         section === "active" || section === "pinned" || section === "working";
                       const outline = outlines.get(threadKey);
+                      const customGroup =
+                        section === "active" && customGroupId
+                          ? customGroupRows.get(customGroupId)
+                          : undefined;
                       const rowVariant = outline
                         ? "outline"
                         : folderRow
                           ? folderRowsMultiline
                             ? "folder-multiline"
                             : "folder"
-                          : isCard
+                          : isCard && !customGroup?.oneLine
                             ? "card"
                             : "slim";
                       return (
@@ -3948,6 +3972,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRevealSta
                           groupTint={
                             groupTintEnabled ? groupIconColor(outline?.group.icon) : undefined
                           }
+                          customGroupColor={customGroup?.color}
                           layout={rowLayout}
                           section={section}
                           navigationParent={
@@ -4196,7 +4221,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRevealSta
                         // Folders draw active rows in their own place below.
                         if (projectFolders !== null && item.section === "active") continue;
                         if (!item.hidden)
-                          items.push(renderThreadRow(threadByKey.get(item.key)!, item.section));
+                          items.push(
+                            renderThreadRow(
+                              threadByKey.get(item.key)!,
+                              item.section,
+                              undefined,
+                              item.customGroupId,
+                            ),
+                          );
                         continue;
                       }
                       if (projectFolders !== null && item.marker === "active-placeholder") {
@@ -4260,29 +4292,31 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRevealSta
                           (candidate) => `custom-group:${candidate.id}` === item.marker,
                         );
                         const groupId = group?.id ?? null;
+                        const groupThreads = customGroupThreads.get(groupId) ?? [];
+                        const isDropTarget =
+                          dragState !== null &&
+                          dragTargetSection === "active" &&
+                          dragState.targetCustomGroupId === groupId;
                         items.push(
-                          <SidebarCustomGroupHeader
-                            key={item.marker}
-                            marker={item.marker}
-                            label={group?.name ?? "Active"}
-                            count={
-                              activeThreads.filter(
-                                (thread) => threadGroupId(thread, customGroups.groups) === groupId,
-                              ).length
-                            }
-                            expanded={group ? !collapsedGroups.has(group.id) : activeShelfExpanded}
-                            dragging={from !== null}
-                            isDropTarget={
-                              dragState !== null &&
-                              dragTargetSection === "active" &&
-                              dragState.targetCustomGroupId === groupId
-                            }
-                            onToggle={() => {
-                              if (group) toggleCustomGroup(group.id);
-                              else toggleActiveShelf();
-                            }}
-                            onManage={group ? () => openThreadGroupsDialog() : undefined}
-                          />,
+                          group ? (
+                            <SidebarCustomGroupHeader
+                              key={item.marker}
+                              group={group}
+                              threads={groupThreads}
+                              expanded={!collapsedGroups.has(group.id)}
+                              isDropTarget={isDropTarget}
+                              onToggle={() => toggleCustomGroup(group.id)}
+                              onManage={() => openThreadGroupsDialog()}
+                            />
+                          ) : (
+                            <SidebarActiveGroupHeader
+                              key={item.marker}
+                              count={groupThreads.length}
+                              expanded={activeShelfExpanded}
+                              isDropTarget={isDropTarget}
+                              onToggle={toggleActiveShelf}
+                            />
+                          ),
                         );
                         continue;
                       }
@@ -4314,9 +4348,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRevealSta
                         case "active-placeholder": {
                           // Fork: custom groups hold active threads too; count
                           // the Active group's own threads only.
-                          const activeGroupThreadCount = activeThreads.filter(
-                            (thread) => threadGroupId(thread, customGroups.groups) === null,
-                          ).length;
+                          const activeGroupThreadCount = customGroupThreads.get(null)?.length ?? 0;
                           items.push(
                             <SidebarSectionPlaceholder
                               key="active-placeholder"

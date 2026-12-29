@@ -19,6 +19,7 @@ import {
   type ThreadListProjectFolders,
 } from "@t3tools/client-runtime/state/thread-list";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { CustomThreadGroupRows } from "@t3tools/contracts/settings";
 import type { CustomThreadGroup } from "@t3tools/contracts/threadGroups";
 import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
 import { useLocale, useMessages } from "gt-react-native";
@@ -198,6 +199,7 @@ export function useThreadList(input: {
   readonly pinnedShelfExpanded: boolean;
   /** Fork: custom groups split Active into folding sections, as does the built-in Active fold. */
   readonly customGroups: ReadonlyArray<CustomThreadGroup>;
+  readonly customGroupRows: CustomThreadGroupRows;
   readonly collapsedGroupIds: ReadonlySet<string>;
   readonly activeShelfExpanded: boolean;
   readonly selectedThreadKey: string | null;
@@ -443,6 +445,7 @@ export function useThreadList(input: {
       pendingTasks,
       projectFolders: layout.projectFolders,
       customGroups: input.customGroups,
+      customGroupRows: input.customGroupRows,
       // Searching reveals folded groups without touching the saved fold state.
       collapsedGroupIds: searching ? NO_COLLAPSED_GROUPS : input.collapsedGroupIds,
       hideEmptyGroups: activeWork,
@@ -476,6 +479,7 @@ export function useThreadList(input: {
     layout,
     pendingTasks,
     input.customGroups,
+    input.customGroupRows,
     searching,
     input.collapsedGroupIds,
     activeWork,

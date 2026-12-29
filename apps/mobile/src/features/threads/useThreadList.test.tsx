@@ -55,6 +55,7 @@ vi.mock("../../state/atom-registry", () => ({ appAtomRegistry: undefined }));
 const FORK_LIST_INPUT = {
   pinnedShelfExpanded: true,
   customGroups: [],
+  customGroupRows: "cards",
   collapsedGroupIds: new Set<string>(),
   activeShelfExpanded: true,
   selectedThreadKey: null,
@@ -104,6 +105,7 @@ it("reuses a large thread list across tab renders and updates when its inputs ch
     settledShelfExpanded: true,
     pinnedShelfExpanded: true,
     customGroups: [],
+    customGroupRows: "cards",
     collapsedGroupIds: new Set(),
     activeShelfExpanded: true,
     selectedThreadKey: null,
@@ -342,6 +344,7 @@ it("keeps the Active filter's list across tab renders and loads no older settled
     settledShelfExpanded: true,
     pinnedShelfExpanded: true,
     customGroups: [],
+    customGroupRows: "cards",
     collapsedGroupIds: new Set(),
     activeShelfExpanded: true,
     selectedThreadKey: null,

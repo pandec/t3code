@@ -54,6 +54,7 @@ export function useThreadListShelfPreferences() {
     activeShelfExpanded,
     toggleActiveShelf,
     customGroups,
+    customGroupRows: preferences.sidebarCustomGroupRows ?? "cards",
     collapsedThreadGroups,
     settledShelfExpanded,
     snoozedShelfExpanded,
