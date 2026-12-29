@@ -54,6 +54,7 @@ const THREAD_KEYBINDING_COMMANDS = [
   "thread.rename",
   "thread.snooze",
   "thread.snoozeUntilDone",
+  "thread.park",
   "thread.popout",
   "thread.regenerateTitle",
   "thread.undo",

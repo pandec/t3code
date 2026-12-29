@@ -16,15 +16,18 @@ import * as Atom from "effect/reactivity/Atom";
 import { useContext, useMemo } from "react";
 
 import { resolveAccentTintAlphas, type AccentTintAlphas } from "../lib/accentTint";
+import { useStableCallback } from "../lib/useStableCallback";
 import type { Preferences } from "../persistence/mobile-preferences";
 import { appAtomRegistry } from "./atom-registry";
 import { mobilePreferencesAtom, saveMobilePreferences } from "./preferences";
 import {
+  parkedGroupFold,
   resolveThreadShelfExpanded,
   threadGroupFold,
   threadListFoldedAttention,
   threadShelfExpandedPatch,
   toggleCollapsedThreadGroup,
+  toggleParkedThreadGroup,
   type ThreadShelfId,
 } from "./thread-shelf-expansion";
 import { useAtomCommand } from "./use-atom-command";
@@ -105,8 +108,9 @@ export function useThreadShelfExpansion(shelf: ThreadShelfId): {
     ? !activeWorkFolds.has(shelf)
     : resolveThreadShelfExpanded({ shelf, preferences });
   // A transform reads the optimistic value, so two presses before the next
-  // render still toggle twice instead of writing the same value.
-  const toggle = () => {
+  // render still toggle twice instead of writing the same value. Stable, because a recycled
+  // header keeps the callback of the render that drew it, from before a work filter changed.
+  const toggle = useStableCallback(() => {
     threadListFoldedAttention.acknowledge(shelf);
     if (activeWork) {
       registry.update(activeWorkFoldsAtom, (folds) => toggledFold(folds, shelf));
@@ -119,7 +123,7 @@ export function useThreadShelfExpansion(shelf: ThreadShelfId): {
           !resolveThreadShelfExpanded({ shelf, preferences: current }),
         ),
     });
-  };
+  });
   return { expanded, loaded: hydrated, toggle };
 }
 
@@ -209,6 +213,26 @@ export function useCollapsedThreadGroups() {
     void save({ transform: (current) => toggleCollapsedThreadGroup(current, id) });
   };
   return { ids, toggle };
+}
+
+/** Fork: which groups are open inside Parked. A work filter opens them all, like every section. */
+export function useParkedThreadGroups() {
+  const { preferences } = useMobilePreferences();
+  const save = useAtomCommand(saveMobilePreferences);
+  const registry = useContext(RegistryContext);
+  const activeWorkFolds = useAtomValue(activeWorkFoldsAtom);
+  const activeWork = workFilterOf(preferences) !== null;
+  const expandedIds = new Set(preferences.expandedParkedThreadGroups ?? []);
+  const isExpanded = (id: string) =>
+    activeWork ? !activeWorkFolds.has(parkedGroupFold(id)) : expandedIds.has(id);
+  const toggle = useStableCallback((id: string) => {
+    if (activeWork) {
+      registry.update(activeWorkFoldsAtom, (folds) => toggledFold(folds, parkedGroupFold(id)));
+      return;
+    }
+    void save({ transform: (current) => toggleParkedThreadGroup(current, id) });
+  });
+  return { isExpanded, toggle };
 }
 
 /** Fork: the thread list's work filters (bolt and flame), remembered on this device. */

@@ -1,3 +1,5 @@
+import { useThreadListActions } from "../home/useThreadListActions";
+import { parksThread } from "@t3tools/client-runtime/state/thread-parked";
 import { leadingBoundary } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { ChildThreadApprovals } from "./ChildThreadApprovals";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
@@ -37,7 +39,6 @@ import { useAppActive } from "../../lib/appState";
 import {
   effectiveSnoozed,
   threadWokeAt,
-  isIndefiniteSnooze,
   isThreadWokeUnseen,
   snoozeWakeLabel,
 } from "@t3tools/client-runtime/state/thread-settled";
@@ -748,6 +749,7 @@ function ThreadDetailBody(
     reportFailure: false,
   });
   const unsnoozeThread = useAtomCommand(threadEnvironment.unsnooze, { reportFailure: false });
+  const threadListActions = useThreadListActions();
   const unsettleThread = useAtomCommand(threadEnvironment.unsettle, { reportFailure: false });
   const canTriageThread = !useEnvironmentScopeDenied(
     props.environmentId,
@@ -959,30 +961,39 @@ function ThreadDetailBody(
   const userActionLine = workLine("user-action", userAction, backgroundLine === null);
   const lifecycleLine = ((): ThreadStatusLineModel | null => {
     if (contentPresentationKind !== "ready" || !(lifecycleSnoozed || settled || woke)) return null;
-    const actionLabel = lifecycleSnoozed
-      ? gt`Wake now`
-      : settled
-        ? gt({ context: "verb, thread action" })`Un-settle`
-        : gt`Dismiss`;
+    const parked = lifecycleSnoozed && parksThread(props.selectedThread);
+    const actionLabel = parked
+      ? "Unpark"
+      : lifecycleSnoozed
+        ? gt`Wake now`
+        : settled
+          ? gt({ context: "verb, thread action" })`Un-settle`
+          : gt`Dismiss`;
     const wake =
       lifecycleSnoozed &&
       snoozedUntil !== null &&
-      !isIndefiniteSnooze(snoozedUntil) &&
+      !parked &&
       Date.parse(snoozedUntil) > Date.parse(lifecycleNow)
         ? snoozeWakeLabel(snoozedUntil, { now: lifecycleNow }, messages)
         : null;
     return {
       key: "lifecycle",
-      icon: settled && !lifecycleSnoozed ? "checkmark.circle" : "alarm",
-      label: lifecycleSnoozed
-        ? snoozedUntil === null
-          ? "Snoozed until it's done"
-          : wake === null
-            ? gt({ context: "thread state" })`Snoozed`
-            : gt`Snoozed, ${{ time: wake }} left`
-        : settled
-          ? gt({ context: "thread state" })`Settled`
-          : gt`Woke from snooze`,
+      icon: parked
+        ? "parkingsign.circle"
+        : settled && !lifecycleSnoozed
+          ? "checkmark.circle"
+          : "alarm",
+      label: parked
+        ? "Parked"
+        : lifecycleSnoozed
+          ? snoozedUntil === null
+            ? "Snoozed until it's done"
+            : wake === null
+              ? gt({ context: "thread state" })`Snoozed`
+              : gt`Snoozed, ${{ time: wake }} left`
+          : settled
+            ? gt({ context: "thread state" })`Settled`
+            : gt`Woke from snooze`,
       action: {
         label: statusPending
           ? lifecycleSnoozed
@@ -996,7 +1007,9 @@ function ThreadDetailBody(
           !(lifecycleSnoozed || settled ? canTriageThread : props.canOperateThread) ||
           statusPending,
         onPress: () =>
-          void runStatusAction(lifecycleSnoozed ? "wake" : settled ? "unsettle" : "dismiss"),
+          parked
+            ? void threadListActions.unsnoozeThread(props.selectedThread)
+            : void runStatusAction(lifecycleSnoozed ? "wake" : settled ? "unsettle" : "dismiss"),
       },
     };
   })();

@@ -234,7 +234,7 @@ export function useRetainedValue<T>(key: string | null, value: T | null): T | nu
 export const animateSidebarLayoutChanges: AnimateLayoutChanges = (args) =>
   args.isSorting ? defaultAnimateLayoutChanges(args) : false;
 
-// Snoozed rows cannot accept drops without a wake time. Working rows only drag out as chat context.
+// Snoozed rows cannot accept drops without a wake time, and Parked takes the Park action. Working rows only drag out as chat context.
 
 export type SidebarSection = ThreadListSection;
 
@@ -246,12 +246,15 @@ export type SidebarListMarker =
   /** Fork: custom group headers and the built-in Active group header. */
   | `custom-group:${string}`
   | "active-header"
+  /** Fork: a custom group's header inside Parked. */
+  | `parked-group:${string}`
   | "pinned-header"
   | "active-placeholder"
   | "settled-placeholder"
   | "pinned-divider"
   | "working-header"
   | "snoozed-header"
+  | "parked-header"
   | "settled-header";
 
 /** Fork: the Active header or a custom group header. */
@@ -302,6 +305,7 @@ function sectionAtSidebarSlot(items: readonly SidebarListItem[], index: number):
       section = "active";
     else if (item.marker === "working-header") section = "working";
     else if (item.marker === "snoozed-header") section = "snoozed";
+    else if (item.marker === "parked-header") section = "parked";
     else if (item.marker === "settled-header") section = "settled";
   }
   return section;
@@ -414,7 +418,7 @@ export function resolveSidebarDropTarget(
   }
   const moved = [...rest.slice(0, at), ...block, ...rest.slice(at)];
   const section = sectionAtSidebarSlot(moved, at);
-  if (section === "working" || section === "snoozed") return null;
+  if (section === "working" || section === "snoozed" || section === "parked") return null;
   if (active.kind === "group" && (section !== active.section || section === "settled")) return null;
   let customGroupId: string | null = null;
   for (const item of moved.slice(0, at)) {
@@ -442,6 +446,7 @@ export function resolveSidebarDropTarget(
       } else if (
         item.marker === "working-header" ||
         item.marker === "snoozed-header" ||
+        item.marker === "parked-header" ||
         item.marker === "settled-header"
       )
         break;
@@ -566,17 +571,19 @@ type SidebarThreadDropPlan =
     }
   | { readonly kind: "settle" };
 
-export type SidebarDropVerb = "pin" | "unpin" | "settle" | "unsettle" | "wake";
+export type SidebarDropVerb = "pin" | "unpin" | "settle" | "unsettle" | "wake" | "unpark";
 
 export function resolveSidebarDropVerb(
   from: SidebarSection,
   to: SidebarSection | null,
 ): SidebarDropVerb | null {
-  if (to === null || to === from || to === "working" || to === "snoozed") return null;
+  if (to === null || to === from || to === "working" || to === "snoozed" || to === "parked")
+    return null;
   if (to === "pinned") return "pin";
   if (to === "settled") return "settle";
   if (from === "pinned") return "unpin";
   if (from === "settled") return "unsettle";
+  if (from === "parked") return "unpark";
   return "wake";
 }
 
@@ -839,7 +846,7 @@ export function planSidebarThreadDrop(input: {
         assignments,
         unpin: activePinned,
         unsettle: activeSettled,
-        unsnooze: activeSection === "snoozed",
+        unsnooze: activeSection === "snoozed" || activeSection === "parked",
       };
     }
     case "settled":

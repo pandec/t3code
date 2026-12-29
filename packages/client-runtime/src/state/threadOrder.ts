@@ -553,19 +553,20 @@ export function threadDropLifecycle(
   };
 }
 
-export type ThreadDragSection = "pinned" | "active" | "snoozed" | "settled";
+export type ThreadDragSection = "pinned" | "active" | "snoozed" | "parked" | "settled";
 
 export function threadDragAction(
   source: ThreadDragSection,
   destination: ThreadDragSection,
   resolve: M = mSource,
 ) {
-  if (destination === "snoozed") return null;
+  if (destination === "snoozed" || destination === "parked") return null;
   if (destination === "settled")
     return source === "settled" ? null : resolve(msg({ context: "verb, thread action" })`Settle`);
   if (source === destination) return resolve(msg({ context: "verb, thread action" })`Reorder`);
   if (destination === "pinned") return resolve(msg({ context: "verb, thread action" })`Pin`);
   if (source === "pinned") return resolve(msg({ context: "verb, thread action" })`Unpin`);
   if (source === "settled") return resolve(msg({ context: "verb, thread action" })`Unsettle`);
+  if (source === "parked") return "Unpark";
   return resolve(msg({ context: "verb, thread action" })`Unsnooze`);
 }

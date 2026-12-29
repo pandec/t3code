@@ -20,7 +20,8 @@ type UndoResult =
   | { readonly _tag: "Refused"; readonly message: string };
 
 type UndoOptions = {
-  action: "Settled" | "Snoozed" | "Unpinned" | "Archived" | "Discarded";
+  /** Fork: Parked and Unparked. */
+  action: "Settled" | "Snoozed" | "Parked" | "Unparked" | "Unpinned" | "Archived" | "Discarded";
   undo: () => Promise<UndoResult>;
   failureTitle: string;
   claim: ReturnType<typeof ThreadUndo.begin>;
@@ -52,6 +53,8 @@ const SUMMARY = {
         other: part`${{ count }} threads`,
       },
     )}`,
+  Parked: ({ count }: { count: number }) => `Parked ${count} thread${count === 1 ? "" : "s"}`,
+  Unparked: ({ count }: { count: number }) => `Unparked ${count} thread${count === 1 ? "" : "s"}`,
   Unpinned: ({ count }: { count: number }) =>
     msg`Unpinned ${plural(
       { count },
@@ -95,6 +98,10 @@ const UNDONE = {
         other: part`${{ count }} threads`,
       },
     )}`,
+  Parked: ({ count }: { count: number }) =>
+    `Undid park of ${count} thread${count === 1 ? "" : "s"}`,
+  Unparked: ({ count }: { count: number }) =>
+    `Undid unpark of ${count} thread${count === 1 ? "" : "s"}`,
   Unpinned: ({ count }: { count: number }) =>
     msg`Undid unpin of ${plural(
       { count },

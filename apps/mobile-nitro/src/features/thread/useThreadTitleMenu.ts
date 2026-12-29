@@ -7,6 +7,7 @@ import {
 } from "@t3tools/client-runtime/state/thread-list";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { INDEFINITE_SNOOZE_UNTIL } from "@t3tools/contracts/settings";
 import { msg } from "gt-i18n";
 import { useMessages } from "../../i18n/messages.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
@@ -40,17 +41,22 @@ export function useThreadTitleMenu(
     id: menu.primary,
     title:
       menu.primary === "unsnoozeThread"
-        ? m(msg("Wake thread"))
+        ? menu.parked
+          ? "Unpark thread"
+          : m(msg("Wake thread"))
         : menu.primary === "unsettleThread"
           ? m(msg({ context: "verb, thread action" })`Un-settle`)
           : m(msg({ context: "verb, thread action" })`Settle`),
   };
   const snooze = { id: "snooze", title: m(msg("Snooze until")) };
-  const items = menu.snooze ? [pin, snooze, primary] : [pin, primary];
+  const park = { id: "park", title: "Park thread" };
+  const items = [pin, ...(menu.snooze ? [snooze] : []), ...(menu.park ? [park] : []), primary];
   return {
     items: items.map(({ id, title }) => ({ id, title, group: "thread", on: false })),
     onSelect: async (id: string) => {
       if (id === pin.id) return void Actions[pin.id](thread);
+      if (id === park.id) return void Actions.snoozeThread(thread, INDEFINITE_SNOOZE_UNTIL);
+      if (id === "unsnoozeThread") return void Actions.unsnoozeThread(thread, menu.parked);
       if (id === primary.id) return void Actions[primary.id](thread);
       if (id !== snooze.id || !menu.snooze) return;
       const choices = threadTitleSnoozes(new Date(), config.settings.snoozePresets, m);

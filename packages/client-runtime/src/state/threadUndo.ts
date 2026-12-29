@@ -53,7 +53,9 @@ export type ThreadUndoStep =
   /** `orderKey: null` restores a pin saved without a manual order; omitted pins at the top. */
   | { readonly action: "pin"; readonly orderKey?: string | null }
   | { readonly action: "reorderActive"; readonly orderKey: string }
-  | { readonly action: "snooze"; readonly snoozedUntil: string };
+  | { readonly action: "snooze"; readonly snoozedUntil: string }
+  /** Fork: back to "until it's done". Once that work has ended, the thread is due and wakes. */
+  | { readonly action: "snoozeUntilDone" };
 
 export type ThreadUndoPlan = readonly [ThreadUndoStep, ...ThreadUndoStep[]];
 
@@ -71,8 +73,8 @@ export function planThreadUndo(
 ): ThreadUndoPlan {
   // oxlint-disable-next-line effecttsgo/global-date -- synchronous planner; callers can inject `now` and the wall clock is only the default
   const now = options?.now ?? new Date().toISOString();
-  const snoozedUntil =
-    thread?.snoozedUntil != null &&
+  const snoozed =
+    thread != null &&
     effectiveSnoozed(
       {
         ...thread,
@@ -80,13 +82,13 @@ export function planThreadUndo(
         hasPendingUserInput: thread.hasPendingUserInput ?? false,
       },
       { now },
-    )
-      ? thread.snoozedUntil
-      : null;
+    );
+  const snoozedUntil = snoozed ? (thread.snoozedUntil ?? null) : null;
   if (action === "snooze") {
     if (snoozedUntil != null) {
       return [{ action: "snooze", snoozedUntil }];
     }
+    if (snoozed) return [{ action: "snoozeUntilDone" }];
     return [{ action: "unsnooze" }];
   }
   const pin: ThreadUndoStep = {

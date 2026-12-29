@@ -61,7 +61,8 @@ import {
 } from "../state/entities";
 import { usePrimaryEnvironmentId } from "../state/environments";
 import { readLocalApi } from "../localApi";
-import { settleAndAdvance, snoozeAndAdvance } from "../settleAndAdvance";
+import { PARK_CHOICE, settleAndAdvance, snoozeAndAdvance } from "../settleAndAdvance";
+import { isThreadParked } from "@t3tools/client-runtime/state/thread-parked";
 import { configuredHostedAppUrl } from "../hostedPairing";
 import {
   deriveLogicalProjectKeyFromSettings,
@@ -113,6 +114,7 @@ export function useThreadActionMenu(input: {
     unsettleThread,
     snoozeThread,
     unsnoozeThread,
+    unparkThread,
     pinThread,
     confirmAndUnpinThread,
     setThreadAutoSettle,
@@ -193,6 +195,7 @@ export function useThreadActionMenu(input: {
         isSettled: supports.settlement && thread.settledOverride === "settled",
         autoSettleEnabled: thread.autoSettleDisabledAt == null,
         isSnoozed: supports.snooze && effectiveSnoozed(thread, { now: now.toISOString() }),
+        isParked: supports.snooze && isThreadParked(thread, { now: now.toISOString() }),
         canSnoozeNow: canSnooze(thread),
         isRegeneratingTitle,
         isRunning: !threadRuntimeCanArchive(thread.runtime),
@@ -336,6 +339,15 @@ export function useThreadActionMenu(input: {
           return;
         case "unsnooze":
           await reportFailure(m(msg("Failed to wake thread")), () => unsnoozeThread(threadRef));
+          return;
+        case "park":
+          if (snoozeAndAdvance(threadRef, PARK_CHOICE)) return;
+          await reportFailure("Failed to park thread", () =>
+            snoozeThread(threadRef, PARK_CHOICE.snoozedUntil),
+          );
+          return;
+        case "unpark":
+          await reportFailure("Failed to unpark thread", () => unparkThread(threadRef));
           return;
         case "pin":
           await reportFailure(m(msg("Failed to pin thread")), () => pinThread(threadRef));

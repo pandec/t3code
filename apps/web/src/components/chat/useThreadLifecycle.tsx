@@ -31,6 +31,7 @@ import type { EnvironmentId, ThreadId, RunId } from "@t3tools/contracts/baseSche
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import { parksThread } from "@t3tools/client-runtime/state/thread-parked";
 import { effectiveSnoozed, threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
 import {
   BACKGROUND_WORK_STOP_RETRY_AFTER_MS,
@@ -230,8 +231,14 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
   const navigate = useNavigate();
   const router = useRouter();
   const openThreadInPane = useOpenThreadInPane();
-  const { settleThread, pinThread, confirmAndUnpinThread, unarchiveThread, markThreadUnread } =
-    useThreadActions();
+  const {
+    settleThread,
+    unparkThread,
+    pinThread,
+    confirmAndUnpinThread,
+    unarchiveThread,
+    markThreadUnread,
+  } = useThreadActions();
   const view = useOwnerWindow();
   const returnToMainWindow = useReturnToMainWindow();
   const canWriteSourceControl = useEnvironmentScope(environmentId, AuthSourceControlWriteScope);
@@ -327,6 +334,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
     const threadKey = scopedThreadKey(activeThreadRef);
     setUnsnoozingThreadKey(threadKey);
     // Commands settle into a result, so this always runs.
+    const parks = activeThreadShell !== null && parksThread(activeThreadShell);
     const recovery = activeThreadShell?.limitRecovery;
     const recoveryOwnsSnooze =
       recovery?.snooze === true &&
@@ -341,16 +349,18 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
             limitRecovery: { runId: recovery.runId, resetAt: recovery.resetAt, snooze: false },
           },
         })
-      : await unsnoozeThreadMutation({
-          environmentId: activeThreadRef.environmentId,
-          input: { threadId: activeThreadRef.threadId, reason: "user" },
-        });
+      : parks
+        ? await unparkThread(activeThreadRef)
+        : await unsnoozeThreadMutation({
+            environmentId: activeThreadRef.environmentId,
+            input: { threadId: activeThreadRef.threadId, reason: "user" },
+          });
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: messages(msg("Failed to wake thread")),
+          title: parks ? "Failed to unpark thread" : messages(msg("Failed to wake thread")),
           description: thrownErrorMessage(error, messages) ?? messages(msg("An error occurred.")),
         }),
       );

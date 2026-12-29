@@ -1,3 +1,4 @@
+import { createPendingSyncThreadKeysAtom } from "@t3tools/client-runtime/state/thread-parked";
 import { createChildThreadApprovalsAtom } from "@t3tools/client-runtime/state/thread-requests";
 import { useAtomMount } from "@effect/atom-react";
 import {
@@ -44,6 +45,11 @@ export const threadEnvironment = createThreadEnvironmentAtoms(
   threadFamilies.snapshotAtom,
   environmentShell.commandHistoryAtom,
 );
+/** Fork: threads whose settle or snooze waits on this device, across machines. */
+export const pendingSyncThreadKeysAtom = createPendingSyncThreadKeysAtom({
+  catalogValueAtom: environmentCatalog.catalogValueAtom,
+  pendingSyncAtom: threadEnvironment.pendingSyncAtom,
+});
 export const environmentThreads = createEnvironmentThreadStateAtoms(connectionAtomRuntime);
 export const environmentThreadDetails = createEnvironmentThreadDetailAtoms(
   environmentThreads.stateAtom,

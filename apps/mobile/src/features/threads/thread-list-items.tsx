@@ -1,3 +1,4 @@
+import { INDEFINITE_SNOOZE_UNTIL } from "@t3tools/contracts/settings";
 import {
   groupRowLayout,
   threadGroupRowLayout,
@@ -52,11 +53,13 @@ import {
   canForkImportedSessionWith,
 } from "@t3tools/client-runtime/state/thread-fork";
 import {
+  canSnooze,
   canSnoozeUntilDone,
   hasPendingArchive,
   resolveArchiveToggleAction,
   SNOOZE_UNTIL_DONE_PRESET,
   type SnoozePreset,
+  withIndefiniteSnooze,
 } from "@t3tools/client-runtime/state/thread-settled";
 import { canMarkThreadUnread } from "@t3tools/client-runtime/state/thread-selection";
 import { shouldRecedeThreadListRow } from "@t3tools/client-runtime/state/thread-status";
@@ -460,6 +463,8 @@ const MENU_ACTION_BY_ID: Readonly<Record<ThreadListMenuActionId, UnresolvedMenuA
 };
 
 const ACTIVE_MARK_SYMBOL: AppSymbolName = { ios: "bolt.fill", android: "bolt" };
+const PARK_MENU_ACTION = { id: "park", title: "Park", image: "parkingsign.circle" };
+const UNPARK_MENU_ACTION = { id: "unpark", title: "Unpark", image: "arrow.uturn.backward" };
 const UNSNOOZE_MENU_ACTION: UnresolvedMenuAction = {
   id: "unsnooze",
   title: msg("Wake thread"),
@@ -628,7 +633,15 @@ type ThreadListShelfHeaderProps = {
   readonly pane?: "screen" | "sidebar";
 };
 
-const TRIAGE_MENU_ACTION_IDS = new Set(["select", "settle", "snooze", "unsettle", "unsnooze"]);
+const TRIAGE_MENU_ACTION_IDS = new Set([
+  "select",
+  "settle",
+  "snooze",
+  "unsettle",
+  "unsnooze",
+  "park",
+  "unpark",
+]);
 
 const SHELF_COPY = {
   working: {
@@ -656,6 +669,12 @@ const SHELF_COPY = {
       )}`,
     collapse: msg("Collapses the snoozed threads."),
     expand: msg("Expands the snoozed threads."),
+  },
+  parked: {
+    label: "Parked",
+    count: ({ count }: { count: number }) => `${count} parked thread${count === 1 ? "" : "s"}`,
+    collapse: "Collapses the parked threads.",
+    expand: "Expands the parked threads.",
   },
   settled: {
     label: msg({ context: "thread list section" })`Settled`,
@@ -723,6 +742,12 @@ export const ThreadListSnoozedShelfHeader = memo(function ThreadListSnoozedShelf
   props: ThreadListShelfHeaderProps,
 ) {
   return <ThreadListShelfHeader {...props} kind="snoozed" />;
+});
+
+export const ThreadListParkedShelfHeader = memo(function ThreadListParkedShelfHeader(
+  props: ThreadListShelfHeaderProps,
+) {
+  return <ThreadListShelfHeader {...props} kind="parked" />;
 });
 
 export const ThreadListSettledShelfHeader = memo(function ThreadListSettledShelfHeader(
@@ -974,8 +999,11 @@ export const ThreadListGroupHeader = memo(function ThreadListGroupHeader(props: 
   const countLabel = `${heading.count}${heading.partial ? "+" : ""}`;
   const pullRequestLabel = `${heading.pullRequestCount}${heading.partial ? "+" : ""}`;
   const settled = heading.section === "settled";
-  const snoozed = heading.section === "snoozed";
+  const parked = heading.section === "parked";
+  const snoozed = parked || heading.section === "snoozed";
   const pinned = heading.section === "pinned";
+  // This menu has no Park action, so it keeps the indefinite choice.
+  const snoozePresets = withIndefiniteSnooze(props.snoozePresets ?? [], m);
   const destinations = props.newThreadDestinations;
   const newThreadTitle = gt`New thread in group`;
   const menuActions: MenuAction[] = [
@@ -1015,8 +1043,8 @@ export const ThreadListGroupHeader = memo(function ThreadListGroupHeader(props: 
     snoozed
       ? {
           id: GROUP_MENU_ACTION_IDS.wake,
-          title: gt`Wake group`,
-          image: "clock",
+          title: parked ? "Unpark group" : gt`Wake group`,
+          image: parked ? "arrow.uturn.backward" : "clock",
           attributes: { disabled: !props.canSnooze },
         }
       : {
@@ -1026,7 +1054,7 @@ export const ThreadListGroupHeader = memo(function ThreadListGroupHeader(props: 
           attributes: { disabled: !props.canSnooze },
           // Native submenus do not inherit the parent's disabled state.
           subactions: [
-            ...(props.snoozePresets ?? []).map((preset) => ({
+            ...snoozePresets.map((preset) => ({
               id: `snooze:${preset.id}`,
               title: preset.label,
               subtitle: preset.whenLabel,
@@ -1075,7 +1103,7 @@ export const ThreadListGroupHeader = memo(function ThreadListGroupHeader(props: 
     }
     const selection = resolveThreadListSnoozeMenuSelection({
       event,
-      displayedPresets: props.snoozePresets ?? [],
+      displayedPresets: snoozePresets,
       now: new Date(),
       presets: props.snoozePresetSettings,
       resolve: m,
@@ -1651,6 +1679,8 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   readonly customGroupColor?: string | null | undefined;
   readonly hasQueuedMessages?: boolean;
   readonly snoozed?: boolean;
+  /** A snoozed row that lists under Parked: it reads Unpark, and its time is the parking's age. */
+  readonly parked?: boolean | undefined;
   readonly pinned?: boolean;
   readonly wokeAt: string | null;
   readonly snoozeWakeLabelText?: string;
@@ -1769,6 +1799,8 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     onToggleMultiSelect,
   } = props;
   const snoozedRow = props.snoozed === true;
+  const parkedRow = props.parked === true;
+  const parkable = props.snoozeSupported && canSnooze(thread);
   const pinnedRow = props.pinned === true;
   const activeMarkedRow = thread.activeMarkedAt != null;
   const selectionMode = props.selectionMode === true;
@@ -2003,6 +2035,10 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     [onSnoozeThread, thread],
   );
   const handleUnsnooze = useCallback(() => onUnsnoozeThread(thread), [onUnsnoozeThread, thread]);
+  const handlePark = useCallback(
+    () => onSnoozeThread(thread, INDEFINITE_SNOOZE_UNTIL),
+    [onSnoozeThread, thread],
+  );
   const handleUnsettle = useCallback(() => onUnsettleThread(thread), [onUnsettleThread, thread]);
   const handlePin = useCallback(() => onPinThread(thread), [onPinThread, thread]);
   const handleUnpin = useCallback(() => onUnpinThread(thread), [onUnpinThread, thread]);
@@ -2357,7 +2393,12 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       return layoutThreadListRowMenuActions(
         {
           ...shared,
-          direct: [localized(UNSNOOZE_MENU_ACTION), ...quickTail],
+          direct: [
+            ...(parkedRow
+              ? [UNPARK_MENU_ACTION]
+              : [localized(UNSNOOZE_MENU_ACTION), ...(parkable ? [PARK_MENU_ACTION] : [])]),
+            ...quickTail,
+          ],
           organize: organizeBase,
           trailing: trailingWithArchive,
         },
@@ -2404,6 +2445,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
                   image: "clock",
                   subactions: snoozePresetActions,
                 },
+                PARK_MENU_ACTION,
               ]
             : []),
           ...pinMenuItems,
@@ -2433,6 +2475,8 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     secondaryMetaItems,
     snoozePresetActions,
     snoozedRow,
+    parkedRow,
+    parkable,
     gt,
     m,
     swipeActions.secondary,
@@ -2456,7 +2500,8 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       }
       if (nativeEvent.event === "settle") handleSettle();
       if (nativeEvent.event === "unsettle") handleUnsettle();
-      if (nativeEvent.event === "unsnooze") handleUnsnooze();
+      if (nativeEvent.event === "unsnooze" || nativeEvent.event === "unpark") handleUnsnooze();
+      if (nativeEvent.event === "park") handlePark();
       if (nativeEvent.event === "pin") handlePin();
       if (nativeEvent.event === "unpin") handleUnpin();
       if (nativeEvent.event === "mark-active") handleSetActiveMark(true);
@@ -2566,6 +2611,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       handleUnpin,
       handleUnsettle,
       handleUnsnooze,
+      handlePark,
       markThreadUnread,
       onSnoozeThread,
       setCustomSnoozeOpen,
@@ -2580,6 +2626,14 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         icon: "archivebox" as const,
         label: gt({ context: "verb, thread action" })`Archive`,
         onPress: handleArchive,
+      };
+    }
+    if (swipeActions.primary === "unsnooze" && parkedRow) {
+      return {
+        accessibilityLabel: `Unpark ${thread.title}`,
+        icon: "arrow.uturn.backward" as const,
+        label: "Unpark",
+        onPress: handleUnsnooze,
       };
     }
     if (swipeActions.primary === "unsnooze") {
@@ -2609,6 +2663,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     handleSettle,
     handleUnsettle,
     handleUnsnooze,
+    parkedRow,
     swipeActions.primary,
     thread.title,
   ]);
@@ -3276,7 +3331,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     customGroupColor === undefined ? (
       row
     ) : (
-      <CustomGroupRowFrame color={customGroupColor} pane={props.pane}>
+      <CustomGroupRowFrame color={customGroupColor} quiet={parkedRow} pane={props.pane}>
         {row}
       </CustomGroupRowFrame>
     );

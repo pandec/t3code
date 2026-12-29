@@ -6,7 +6,14 @@ import type { Preferences } from "../persistence/mobile-preferences";
  * The thread list's collapsible shelves, in the order they render. `working`
  * only renders while the Working section beta is enabled.
  */
-export type ThreadShelfId = "pinned" | "active" | "working" | "snoozed" | "settled" | "archived";
+export type ThreadShelfId =
+  | "pinned"
+  | "active"
+  | "working"
+  | "snoozed"
+  | "parked"
+  | "settled"
+  | "archived";
 
 const SHELF_PREFERENCE_KEYS = {
   pinned: "sidebarPinnedShelfExpanded",
@@ -14,13 +21,14 @@ const SHELF_PREFERENCE_KEYS = {
   // Upstream's key, as on web: the Working shelf has no fork predecessor.
   working: "threadListWorkingShelfExpanded",
   snoozed: "sidebarSnoozedShelfExpanded",
+  parked: "sidebarParkedShelfExpanded",
   settled: "sidebarSettledShelfExpanded",
   archived: "sidebarArchivedShelfExpanded",
 } as const satisfies Record<ThreadShelfId, keyof Preferences>;
 
 /**
  * Fold state for one shelf. Pinned, active, and settled start expanded;
- * working, snoozed, and archived start folded. A stored choice overrides these defaults, including
+ * working, snoozed, parked, and archived start folded. A stored choice overrides these defaults, including
  * while preferences are still loading: `preferences` is empty until they
  * arrive, so an untouched shelf never latches the pre-hydration default.
  */
@@ -48,6 +56,11 @@ export function threadGroupFold(groupId: string | null): string {
   return groupId === null ? "active" : `group:${groupId}`;
 }
 
+/** The fold key of a custom group inside Parked, apart from the same group in the main list. */
+export function parkedGroupFold(groupId: string): string {
+  return `parked:${groupId}`;
+}
+
 /** The preference patch a shelf toggle writes. */
 export function threadShelfExpandedPatch(
   shelf: ThreadShelfId,
@@ -70,5 +83,18 @@ export function toggleCollapsedThreadGroup(
     collapsedThreadGroups: collapsed.includes(groupId)
       ? collapsed.filter((id) => id !== groupId)
       : [...collapsed, groupId],
+  };
+}
+
+/** Opens or folds one group inside Parked; see `toggleCollapsedThreadGroup`. */
+export function toggleParkedThreadGroup(
+  preferences: Preferences,
+  groupId: string,
+): Partial<Preferences> {
+  const expanded = preferences.expandedParkedThreadGroups ?? [];
+  return {
+    expandedParkedThreadGroups: expanded.includes(groupId)
+      ? expanded.filter((id) => id !== groupId)
+      : [...expanded, groupId],
   };
 }

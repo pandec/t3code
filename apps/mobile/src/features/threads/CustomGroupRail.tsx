@@ -23,6 +23,8 @@ export function useCustomGroupAccent(color: string | null): string | null {
 /** Indents a row under its group's header and draws the header's rail beside it. */
 export function CustomGroupRowFrame(props: {
   readonly color: string | null;
+  /** Inside Parked, whose groups stay in the background. */
+  readonly quiet?: boolean;
   readonly pane?: "screen" | "sidebar" | undefined;
   readonly children: ReactNode;
 }) {
@@ -32,7 +34,11 @@ export function CustomGroupRowFrame(props: {
     <View style={{ paddingLeft: props.pane === "sidebar" ? 10 : 20 }}>
       <View
         pointerEvents="none"
-        className={cn("absolute inset-y-0 w-0.5", accent === null && "bg-foreground/30")}
+        className={cn(
+          "absolute inset-y-0 w-0.5",
+          accent === null && "bg-foreground/30",
+          props.quiet && "opacity-60",
+        )}
         style={{
           left: customGroupInset(props.pane) + 4,
           ...(accent === null ? {} : { backgroundColor: accent }),

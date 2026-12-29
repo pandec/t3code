@@ -9,8 +9,10 @@ export interface ThreadUndoClaim {
   readonly finish: () => void;
 }
 
+export type ThreadUndoAction = "Settled" | "Snoozed" | "Parked" | "Unparked" | "Unpinned";
+
 type UndoNotice = {
-  readonly action: "Settled" | "Snoozed" | "Unpinned";
+  readonly action: ThreadUndoAction;
   readonly count?: number;
   readonly sequence?: number;
   readonly claim: ThreadUndoClaim;
@@ -20,11 +22,14 @@ type UndoNotice = {
 const MESSAGES: Record<UndoNotice["action"], string> = {
   Settled: msg("Settled thread"),
   Snoozed: msg("Snoozed thread"),
+  Parked: "Parked thread",
+  Unparked: "Unparked thread",
   Unpinned: msg("Unpinned thread"),
 };
 
 function noticeMessage(action: UndoNotice["action"], count: number): string {
   if (count <= 1) return m(MESSAGES[action]);
+  if (action === "Parked" || action === "Unparked") return `${action} ${count} threads`;
   if (action === "Settled") {
     return m(
       msg`${plural(

@@ -2,6 +2,7 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 
 import { threadRuntimeCanArchive } from "./models.ts";
 import type { EnvironmentThreadShell } from "./shell.ts";
+import { parksThread } from "./threadParked.ts";
 import { canSnooze, effectiveSnoozed } from "./threadSettled.ts";
 
 export type ThreadSelectionState =
@@ -107,14 +108,17 @@ export function pruneThreadSelection(
 }
 
 export type BulkPrimaryThreadAction = "settle" | "unsettle" | "archive" | null;
-export type BulkSecondaryThreadAction = "snooze" | "unsnooze";
+export type BulkSecondaryThreadAction = "snooze" | "unsnooze" | "unpark";
 
 export interface BulkThreadActionsPlan {
   readonly selectedThreads: ReadonlyArray<EnvironmentThreadShell>;
   readonly settle: ReadonlyArray<EnvironmentThreadShell>;
   readonly unsettle: ReadonlyArray<EnvironmentThreadShell>;
   readonly snooze: ReadonlyArray<EnvironmentThreadShell>;
+  /** Snoozed threads that come back by themselves; parked ones are in `unpark`. */
   readonly unsnooze: ReadonlyArray<EnvironmentThreadShell>;
+  readonly park: ReadonlyArray<EnvironmentThreadShell>;
+  readonly unpark: ReadonlyArray<EnvironmentThreadShell>;
   readonly pin: ReadonlyArray<EnvironmentThreadShell>;
   readonly unpin: ReadonlyArray<EnvironmentThreadShell>;
   readonly regenerateTitle: ReadonlyArray<EnvironmentThreadShell>;
@@ -157,6 +161,8 @@ export function resolveBulkThreadActions(input: {
   const unsettle: EnvironmentThreadShell[] = [];
   const snooze: EnvironmentThreadShell[] = [];
   const unsnooze: EnvironmentThreadShell[] = [];
+  const park: EnvironmentThreadShell[] = [];
+  const unpark: EnvironmentThreadShell[] = [];
   const pin: EnvironmentThreadShell[] = [];
   const unpin: EnvironmentThreadShell[] = [];
   const regenerateTitle: EnvironmentThreadShell[] = [];
@@ -183,8 +189,13 @@ export function resolveBulkThreadActions(input: {
       }
     }
     if (canTriage && snoozeSupported) {
-      if (isSnoozed) unsnooze.push(thread);
-      if (canSnooze(thread)) snooze.push(thread);
+      const isParked = isSnoozed && parksThread(thread);
+      if (isParked) unpark.push(thread);
+      else if (isSnoozed) unsnooze.push(thread);
+      if (canSnooze(thread)) {
+        snooze.push(thread);
+        if (!isParked) park.push(thread);
+      }
     }
     if (canOperate && pinningSupported) {
       if (thread.pinnedAt != null) unpin.push(thread);
@@ -217,7 +228,13 @@ export function resolveBulkThreadActions(input: {
           : null;
 
   const secondaryAction: BulkSecondaryThreadAction =
-    input.threads.length > 0 && unsnooze.length === input.threads.length ? "unsnooze" : "snooze";
+    input.threads.length === 0
+      ? "snooze"
+      : unpark.length === input.threads.length
+        ? "unpark"
+        : unsnooze.length === input.threads.length
+          ? "unsnooze"
+          : "snooze";
 
   return {
     selectedThreads: input.threads,
@@ -225,6 +242,8 @@ export function resolveBulkThreadActions(input: {
     unsettle,
     snooze,
     unsnooze,
+    park,
+    unpark,
     pin,
     unpin,
     regenerateTitle,

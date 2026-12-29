@@ -12,6 +12,7 @@ import {
   threadGroupPinnable,
   type ThreadGroupDestination,
 } from "@t3tools/client-runtime/state/thread-groups";
+import { withIndefiniteSnooze } from "@t3tools/client-runtime/state/thread-settled";
 import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
 import { flattenThemeColor, themeColorWithAlpha } from "@t3tools/shared/mobileTheme";
 import { msg, plural, part } from "gt-i18n";
@@ -44,6 +45,7 @@ import { chooseCustomSnooze } from "./threadListActions.ts";
 const SHELF_LABELS = {
   working: msg({ context: "thread list section" })`Working`,
   snoozed: msg({ context: "thread list section" })`Snoozed`,
+  parked: "Parked",
   settled: msg({ context: "thread list section" })`Settled`,
 } as const;
 
@@ -164,7 +166,8 @@ export function ThreadGroupHeader(props: {
   const pullRequestLabel = `${heading.pullRequestCount}${heading.partial ? "+" : ""}`;
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
   const settled = heading.section === "settled";
-  const snoozed = heading.section === "snoozed";
+  const parked = heading.section === "parked";
+  const snoozed = parked || heading.section === "snoozed";
   const pinned = heading.section === "pinned";
   const snoozeTitle = m(msg("Snooze group"));
   const customSnoozeTitle = m(msg({ context: "custom snooze time" })`Custom…`);
@@ -206,8 +209,8 @@ export function ThreadGroupHeader(props: {
   ];
   const wakeEntry: MenuEntry = {
     id: GROUP_MENU_ACTION_IDS.wake,
-    title: m(msg("Wake group")),
-    systemImage: "clock",
+    title: parked ? "Unpark group" : m(msg("Wake group")),
+    systemImage: parked ? "arrow.uturn.backward" : "clock",
     disabled: !props.canSnooze,
   };
   // The long-press menu lists the snooze presets in a submenu.
@@ -232,8 +235,12 @@ export function ThreadGroupHeader(props: {
             disabled: destinations.length === 0,
           };
     if (snoozed) return [newThreadEntry, ...leadingEntries, wakeEntry, ...editEntries];
-    const presets = resolveThreadListSnoozePresets(
-      { secondary: "snooze", now: new Date().toISOString(), presets: props.snoozePresetSettings },
+    // This menu has no Park action, so it keeps the indefinite choice.
+    const presets = withIndefiniteSnooze(
+      resolveThreadListSnoozePresets(
+        { secondary: "snooze", now: new Date().toISOString(), presets: props.snoozePresetSettings },
+        m,
+      ),
       m,
     );
     shownSnoozePresets.current = presets;

@@ -56,7 +56,8 @@ import {
   useThreadShelfExpansion,
 } from "../../state/use-mobile-preferences";
 import { useThreadListShelfPreferences } from "./use-thread-list-shelf-preferences";
-import { ThreadCustomGroupHeader } from "./ThreadCustomGroupHeader";
+import { ThreadCustomGroupHeader, ThreadParkedGroupHeader } from "./ThreadCustomGroupHeader";
+import { useCustomGroupActions } from "./useCustomGroupActions";
 import { useThreadListNow } from "./use-thread-list-now";
 import { usePendingThreadOrder } from "../../state/thread-order";
 import { threadListEnvironmentsAtom } from "../../state/presentation";
@@ -116,6 +117,7 @@ import {
   ThreadListRow,
   ThreadListSettledShelfHeader,
   ThreadListShowMoreRow,
+  ThreadListParkedShelfHeader,
   ThreadListSnoozedShelfHeader,
   ThreadListWorkingShelfHeader,
 } from "./thread-list-items";
@@ -417,6 +419,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     collapsedThreadGroups,
     settledShelfExpanded,
     snoozedShelfExpanded,
+    parkedShelfExpanded,
     workingShelfEnabled,
     workingShelfExpanded,
     boringSidebarEnabled,
@@ -425,6 +428,8 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     toggleThreadGroup,
     toggleSettledShelf,
     toggleSnoozedShelf,
+    toggleParkedShelf,
+    parkedThreadGroups,
     toggleWorkingShelf,
     toggleProjectFolder,
   } = useThreadListShelfPreferences();
@@ -516,6 +521,8 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     workingShelfExpanded,
     projectFolders,
     snoozedShelfExpanded,
+    parkedShelfExpanded,
+    isParkedGroupExpanded: parkedThreadGroups.isExpanded,
     settledShelfExpanded,
     pinnedShelfExpanded,
     customGroups,
@@ -525,6 +532,11 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     selectedThreadKey,
     observesAttention: true,
     toggledGroupKeys,
+  });
+  const { parkGroup, unparkGroup } = useCustomGroupActions({
+    layout: threadListLayout,
+    customGroups,
+    actions: threadListActions,
   });
   const visibleThreads = threadListItems.flatMap((item) =>
     item.type === "list-thread" ? [item.item.thread] : [],
@@ -803,6 +815,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             threadGroups={listedThreadGroups}
             hasQueuedMessages={item.hasQueuedMessages}
             snoozed={item.item.snoozed}
+            parked={item.item.parked}
             pinned={item.item.pinned}
             wokeAt={item.item.wokeAt}
             snoozePresetMinute={snoozePresetMinute}
@@ -890,6 +903,9 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             color={item.color}
             dot={item.dot}
             pane="sidebar"
+            onPark={() => {
+              if (groupId !== null) parkGroup(groupId);
+            }}
             onToggle={
               groupId === null ? toggleActiveShelf : () => collapsedThreadGroups.toggle(groupId)
             }
@@ -944,6 +960,28 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             expanded={item.expanded}
             onToggle={toggleWorkingShelf}
             pane="sidebar"
+          />
+        );
+      case "list-parked-shelf":
+        return (
+          <ThreadListParkedShelfHeader
+            count={item.count}
+            disabled={item.disabled}
+            expanded={item.expanded}
+            onToggle={toggleParkedShelf}
+            pane="sidebar"
+          />
+        );
+      case "list-parked-group":
+        return (
+          <ThreadParkedGroupHeader
+            name={item.name}
+            countLabel={item.countLabel}
+            expanded={item.expanded}
+            color={item.color}
+            pane="sidebar"
+            onToggle={() => parkedThreadGroups.toggle(item.groupId)}
+            onUnpark={() => unparkGroup(item.groupId)}
           />
         );
       case "list-snoozed-shelf":

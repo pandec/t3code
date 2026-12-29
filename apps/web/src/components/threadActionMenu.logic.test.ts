@@ -15,6 +15,7 @@ const baseState: ThreadActionMenuState = {
   isSettled: false,
   autoSettleEnabled: true,
   isSnoozed: false,
+  isParked: false,
   canSnoozeNow: true,
   isRegeneratingTitle: false,
   isRunning: false,
@@ -55,6 +56,7 @@ describe("buildThreadActionMenuItems", () => {
             "unpin",
             "unsettle",
             "unsnooze",
+            "park",
             "rename",
             "regenerate-title",
             "auto-settle",
@@ -65,6 +67,7 @@ describe("buildThreadActionMenuItems", () => {
             "pin",
             "settle",
             "snooze",
+            "park",
             "rename",
             "regenerate-title",
             "auto-settle",
@@ -79,6 +82,12 @@ describe("buildThreadActionMenuItems", () => {
     },
   );
 
+  it("offers a parked thread only the way back, under its own name", () => {
+    const parked = ids({ ...baseState, isSnoozed: true, isParked: true });
+    expect(parked).toContain("unpark");
+    for (const id of ["park", "snooze", "unsnooze"]) expect(parked).not.toContain(id);
+  });
+
   const forkExtras = { fork: true };
 
   it("omits the fork-only entries for surfaces that pass no extras", () => {
@@ -91,6 +100,7 @@ describe("buildThreadActionMenuItems", () => {
       "pin",
       "settle",
       "snooze",
+      "park",
       "rename",
       "regenerate-title",
       "mark-unread",

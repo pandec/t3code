@@ -1,4 +1,5 @@
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { INDEFINITE_SNOOZE_UNTIL } from "@t3tools/contracts/settings";
 
 import type { SnoozePreset } from "./components/Sidebar.snooze";
 
@@ -21,6 +22,9 @@ export function settleAndAdvance(threadRef: ScopedThreadRef): boolean {
 }
 
 type SnoozeChoice = Pick<SnoozePreset, "snoozedUntil" | "untilDone">;
+/** Fork: Park is a snooze that no time ends. */
+export const PARK_CHOICE = { snoozedUntil: INDEFINITE_SNOOZE_UNTIL } as const;
+
 type SnoozeAndAdvance = (threadRef: ScopedThreadRef, choice: SnoozeChoice) => void;
 
 let registeredSnoozeAndAdvance: SnoozeAndAdvance | null = null;

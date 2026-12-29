@@ -139,7 +139,7 @@ export function useSidebarWorkFilter() {
   return { workFilter, toggleWorkFilter, clearWorkFilter };
 }
 
-export type SidebarShelfKey = "pinned" | "active" | "working" | "snoozed" | "settled";
+export type SidebarShelfKey = "pinned" | "active" | "working" | "snoozed" | "parked" | "settled";
 
 interface ActiveWorkFoldState {
   readonly filter: ThreadWorkFilter | null;

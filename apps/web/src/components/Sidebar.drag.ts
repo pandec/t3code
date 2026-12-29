@@ -28,6 +28,7 @@ const isShelfHeader = (item: SidebarListItem | undefined) =>
   item?.kind === "marker" &&
   (item.marker === "working-header" ||
     item.marker === "snoozed-header" ||
+    item.marker === "parked-header" ||
     item.marker === "settled-header");
 
 const endsSection = (item: SidebarListItem) =>
@@ -154,7 +155,8 @@ export function createSidebarCollisionDetection(
       // The divider itself is a slot on the far side of the source.
       const firstActive = divider + (source.section === "pinned" ? 0 : 1);
       const from = section === "pinned" ? 0 : firstActive;
-      const fromShelf = source.section === "settled" || source.section === "snoozed";
+      const fromShelf =
+        source.section === "settled" || source.section === "snoozed" || source.section === "parked";
       const to = section === "pinned" ? firstActive : shelf + (fromShelf ? 1 : 0);
       if (section === "pinned" || (shelfTop !== undefined && pointer.y < shelfTop)) {
         const y = collisionRect.top + collisionRect.height / 2;
@@ -205,6 +207,8 @@ export function createSidebarSortingStrategy(input: {
   keepsFoldedRow?: (key: string) => boolean;
   /** Fork: groups whose rows are one line, so a row changes height as it moves in or out. */
   isOneLineGroup?: (id: string | null) => boolean;
+  /** Fork: headers that hide once the dragged row leaves them, as its group's last row there. */
+  hidesWithoutRow?: (marker: SidebarListMarker, key: string) => boolean;
 }): SortingStrategy {
   if (input.enabled === false) return () => stationary;
   const { items } = input;
@@ -235,6 +239,7 @@ export function createSidebarSortingStrategy(input: {
       active: [],
       working: [],
       snoozed: [],
+      parked: [],
       settled: [],
     };
     let cardHeight = input.cardHeight;
@@ -333,9 +338,11 @@ export function createSidebarSortingStrategy(input: {
           (item.marker !== "active-header" && !item.marker.startsWith("custom-group:"))
         )
           continue;
-        marker(item.marker);
         const id =
           item.marker === "active-header" ? null : item.marker.slice("custom-group:".length);
+        const keepsRow = target.section === "active" && (target.customGroupId ?? null) === id;
+        if (!keepsRow && input.hidesWithoutRow?.(item.marker, active.key) === true) continue;
+        marker(item.marker);
         const folded = input.foldedGroupIds?.has(id) === true;
         const rows = groups.active.filter(
           (row) =>
@@ -362,6 +369,17 @@ export function createSidebarSortingStrategy(input: {
     ) {
       marker("snoozed-header");
       projected.push(...groups.snoozed);
+    }
+    // Fork: Parked takes no drops, so its headers and rows keep their order around the dragged row.
+    const parkedRows = new Set(groups.parked);
+    let inParked = false;
+    for (const item of items) {
+      if (item.kind === "marker") {
+        if (item.marker === "parked-header") inParked = true;
+        else if (!item.marker.startsWith("parked-group:")) inParked = false;
+        if (inParked && input.hidesWithoutRow?.(item.marker, active.key) !== true)
+          marker(item.marker);
+      } else if (inParked && parkedRows.has(item)) projected.push(item);
     }
     marker("settled-header");
     section("settled");

@@ -630,7 +630,10 @@ export function resolveSnoozePreset(
   };
 }
 
-/** The snooze menu: soonest first, one row per wake minute. */
+/**
+ * The snooze menu: soonest first, one row per wake minute. Fork: Park is its own action, so the
+ * indefinite choice is left to `withIndefiniteSnooze`.
+ */
 export function resolveSnoozePresets(
   now: Date,
   options: SnoozePresetOptions = {},
@@ -653,13 +656,23 @@ export function resolveSnoozePresets(
         seen.add(wakeMinute(preset));
         return true;
       })
-      .concat({
-        id: "indefinite",
-        label: resolve(msg({ context: "snooze until woken by hand" })`Indefinitely`),
-        whenLabel: "",
-        snoozedUntil: INDEFINITE_SNOOZE_UNTIL,
-      })
   );
+}
+
+/** Fork: adds the indefinite choice, for a snooze menu whose surface has no Park action. */
+export function withIndefiniteSnooze(
+  presets: ReadonlyArray<SnoozePreset>,
+  resolve: M = mSource,
+): ReadonlyArray<SnoozePreset> {
+  return [
+    ...presets,
+    {
+      id: "indefinite",
+      label: resolve(msg({ context: "snooze until woken by hand" })`Indefinitely`),
+      whenLabel: "",
+      snoozedUntil: INDEFINITE_SNOOZE_UNTIL,
+    },
+  ];
 }
 
 /**

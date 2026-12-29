@@ -20,7 +20,7 @@ import {
   type ThreadSelectionState,
 } from "@t3tools/client-runtime/state/thread-selection";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
+import { INDEFINITE_SNOOZE_UNTIL, type SnoozePresetSetting } from "@t3tools/contracts/settings";
 import * as Haptics from "expo-haptics";
 import { part, plural, useGT, useMessages } from "gt-react-native";
 import { useEffect, useState, type ReactNode } from "react";
@@ -228,6 +228,16 @@ export function useThreadListSelection(input: {
     cancelSelection();
     void input.actions.unsnoozeThreads(plan.unsnooze);
   };
+  const handlePark = () => {
+    if (deleting || plan.park.length === 0) return;
+    cancelSelection();
+    void input.actions.snoozeThreads(plan.park, INDEFINITE_SNOOZE_UNTIL);
+  };
+  const handleUnpark = () => {
+    if (deleting || plan.unpark.length === 0) return;
+    cancelSelection();
+    void input.actions.unsnoozeThreads(plan.unpark);
+  };
   const handlePin = () => {
     if (deleting || plan.pin.length === 0) return;
     cancelSelection();
@@ -274,6 +284,8 @@ export function useThreadListSelection(input: {
       onUnsettle={handleUnsettle}
       onSnooze={handleSnooze}
       onUnsnooze={handleUnsnooze}
+      onPark={handlePark}
+      onUnpark={handleUnpark}
       onPin={handlePin}
       onUnpin={handleUnpin}
       onRegenerateTitles={handleRegenerateTitles}
@@ -316,6 +328,8 @@ function ThreadListSelectionBar(props: {
   readonly onUnsettle: () => void;
   readonly onSnooze: (snoozedUntil: string) => void;
   readonly onUnsnooze: () => void;
+  readonly onPark: () => void;
+  readonly onUnpark: () => void;
   readonly onPin: () => void;
   readonly onUnpin: () => void;
   readonly onRegenerateTitles: () => void;
@@ -379,6 +393,8 @@ function ThreadListSelectionBar(props: {
   const wakeLabel = isSubset(plan.unsnooze.length)
     ? gt`Wake (${{ count: plan.unsnooze.length }})`
     : gt({ context: "verb, thread action" })`Wake`;
+  const parkLabel = isSubset(plan.park.length) ? `Park (${plan.park.length})` : "Park";
+  const unparkLabel = isSubset(plan.unpark.length) ? `Unpark (${plan.unpark.length})` : "Unpark";
   const pinLabel = isSubset(plan.pin.length)
     ? gt`Pin (${{ count: plan.pin.length }})`
     : gt({ context: "verb, thread action" })`Pin`;
@@ -422,9 +438,15 @@ function ThreadListSelectionBar(props: {
             onPress: props.onSettle,
           };
 
-  const secondaryIsWake = plan.secondaryAction === "unsnooze";
+  const secondaryIsUnpark = plan.secondaryAction === "unpark";
+  const secondaryIsWake = secondaryIsUnpark || plan.secondaryAction === "unsnooze";
+  const wakes = secondaryIsUnpark ? plan.unpark : plan.unsnooze;
   const snoozeEnabled = !busy && plan.snooze.length > 0;
-  const secondaryLabel = secondaryIsWake ? wakeLabel : snoozeLabel;
+  const secondaryLabel = secondaryIsUnpark
+    ? unparkLabel
+    : secondaryIsWake
+      ? wakeLabel
+      : snoozeLabel;
 
   const moreMenuActions: MenuAction[] = [
     ...(plan.primaryAction !== "unsettle" && plan.unsettle.length > 0
@@ -442,6 +464,12 @@ function ThreadListSelectionBar(props: {
             subactions: snoozePresetActions,
           },
         ]
+      : []),
+    ...(plan.park.length > 0
+      ? [{ id: "park", title: parkLabel, image: "parkingsign.circle" }]
+      : []),
+    ...(!secondaryIsUnpark && plan.unpark.length > 0
+      ? [{ id: "unpark", title: unparkLabel, image: "arrow.uturn.backward" }]
       : []),
     ...(plan.pin.length > 0 ? [{ id: "pin", title: pinLabel, image: "pin" }] : []),
     ...(plan.unpin.length > 0 ? [{ id: "unpin", title: unpinLabel, image: "pin.slash" }] : []),
@@ -474,6 +502,8 @@ function ThreadListSelectionBar(props: {
     const event = nativeEvent.event;
     if (event === "unsettle") props.onUnsettle();
     else if (event === "unsnooze") props.onUnsnooze();
+    else if (event === "park") props.onPark();
+    else if (event === "unpark") props.onUnpark();
     else if (event === "pin") props.onPin();
     else if (event === "unpin") props.onUnpin();
     else if (event === "regenerate-title") props.onRegenerateTitles();
@@ -502,7 +532,7 @@ function ThreadListSelectionBar(props: {
       )}
     >
       <SymbolView
-        name="clock"
+        name={secondaryIsUnpark ? "arrow.uturn.backward" : "clock"}
         size={15}
         tintColorClassName={enabled ? "accent-secondary-foreground" : "accent-foreground-muted"}
         type="monochrome"
@@ -631,12 +661,12 @@ function ThreadListSelectionBar(props: {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={secondaryLabel}
-              accessibilityState={{ disabled: busy || plan.unsnooze.length === 0 }}
-              disabled={busy || plan.unsnooze.length === 0}
-              onPress={props.onUnsnooze}
+              accessibilityState={{ disabled: busy || wakes.length === 0 }}
+              disabled={busy || wakes.length === 0}
+              onPress={secondaryIsUnpark ? props.onUnpark : props.onUnsnooze}
               className="flex-1 active:opacity-75"
             >
-              {secondaryButtonFace(!busy && plan.unsnooze.length > 0)}
+              {secondaryButtonFace(!busy && wakes.length > 0)}
             </Pressable>
           ) : snoozeEnabled ? (
             <Menu
