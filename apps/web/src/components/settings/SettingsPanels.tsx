@@ -592,6 +592,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.sidebarHideSettleButton !== DEFAULT_UNIFIED_SETTINGS.sidebarHideSettleButton
       ? ["Hide Settle button"]
       : []),
+    ...(settings.sidebarCustomGroupRows !== DEFAULT_UNIFIED_SETTINGS.sidebarCustomGroupRows
+      ? ["Thread groups (BD) rows"]
+      : []),
     ...(settings.sidebarThreadGroupsButton !== DEFAULT_UNIFIED_SETTINGS.sidebarThreadGroupsButton
       ? ["Thread groups button"]
       : []),
@@ -850,6 +853,7 @@ export function useSettingsRestore(onRestored?: () => void) {
         DEFAULT_UNIFIED_SETTINGS.sidebarThreadProviderIconVisibility,
       sidebarV2CompactCards: DEFAULT_UNIFIED_SETTINGS.sidebarV2CompactCards,
       sidebarHideSettleButton: DEFAULT_UNIFIED_SETTINGS.sidebarHideSettleButton,
+      sidebarCustomGroupRows: DEFAULT_UNIFIED_SETTINGS.sidebarCustomGroupRows,
       sidebarThreadGroupsButton: DEFAULT_UNIFIED_SETTINGS.sidebarThreadGroupsButton,
       showPanelToggleButtons: DEFAULT_UNIFIED_SETTINGS.showPanelToggleButtons,
       chatWideTables: DEFAULT_UNIFIED_SETTINGS.chatWideTables,

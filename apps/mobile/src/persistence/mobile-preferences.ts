@@ -4,7 +4,11 @@ import { IssueInvolvement, IssueListSort, IssueListState } from "@t3tools/contra
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { PullRequestMergeMethod } from "@t3tools/contracts/pullRequest";
 import { ReadAloudSettings } from "@t3tools/contracts/readAloud";
-import { type SidebarProjectGroupingMode, ToolCallVisibility } from "@t3tools/contracts/settings";
+import {
+  CustomThreadGroupRows,
+  type SidebarProjectGroupingMode,
+  ToolCallVisibility,
+} from "@t3tools/contracts/settings";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -42,6 +46,7 @@ const encodeJson = Schema.encodeUnknownEffect(Schema.fromJsonString(Schema.Unkno
 export { PullRequestListControls, PullRequestSavedView };
 const isThreadSwipePreferences = Schema.is(ThreadSwipePreferences);
 const isPullRequestSavedView = Schema.is(PullRequestSavedView);
+const isCustomThreadGroupRows = Schema.is(CustomThreadGroupRows);
 
 export const IssueSavedView = Schema.Struct({
   ...SavedViewIdentity.fields,
@@ -208,6 +213,8 @@ export interface Preferences {
   /** When `threadRowLayout` was last set here or by an agent; only newer agent sets apply. */
   readonly threadRowLayoutSetAt?: string;
   readonly sidebarThreadGroupTint?: boolean;
+  /** Fork: row height inside Thread groups (BD), like the web client's setting. */
+  readonly sidebarCustomGroupRows?: CustomThreadGroupRows;
   readonly workingShelfEnabled?: boolean;
   readonly boringSidebarEnabled?: boolean;
   readonly foldBackgroundUpdates?: boolean;
@@ -350,6 +357,7 @@ export function sanitizePreferences(parsed: Preferences): Preferences {
     threadRowLayout?: Readonly<Record<string, ReadonlyArray<string>>>;
     threadRowLayoutSetAt?: string;
     sidebarThreadGroupTint?: boolean;
+    sidebarCustomGroupRows?: CustomThreadGroupRows;
     workingShelfEnabled?: boolean;
     sidebarPinnedShelfExpanded?: boolean;
     sidebarActiveShelfExpanded?: boolean;
@@ -600,6 +608,9 @@ export function sanitizePreferences(parsed: Preferences): Preferences {
   }
   if (typeof parsed.sidebarThreadGroupTint === "boolean") {
     preferences.sidebarThreadGroupTint = parsed.sidebarThreadGroupTint;
+  }
+  if (isCustomThreadGroupRows(parsed.sidebarCustomGroupRows)) {
+    preferences.sidebarCustomGroupRows = parsed.sidebarCustomGroupRows;
   }
   if (typeof parsed.workingShelfEnabled === "boolean") {
     preferences.workingShelfEnabled = parsed.workingShelfEnabled;

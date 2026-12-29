@@ -78,6 +78,7 @@ const clientSettings: ClientSettings = {
   threadDetailsUsageEnabled: false,
   threadDetailsItems: {},
   sidebarV2CompactCards: true,
+  sidebarCustomGroupRows: "one-line-folded",
   sidebarThreadGroupsButton: true,
   showPanelToggleButtons: false,
   chatWideTables: false,

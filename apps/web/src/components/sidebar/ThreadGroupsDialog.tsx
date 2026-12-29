@@ -19,6 +19,7 @@ import { CSS } from "@dnd-kit/utilities";
 import { useThreadGroups } from "~/hooks/useThreadGroups";
 import { useThreadGroupsDialog } from "./threadGroupsDialogStore";
 import { ArrowDownIcon, ArrowUpIcon, GripVerticalIcon, TrashIcon } from "lucide-react";
+import { ProviderAccentColorPicker } from "../settings/ProviderAccentColorPicker";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import {
@@ -63,6 +64,7 @@ export function ThreadGroupsDialogHost() {
       initialFocus={request.focus}
       groups={customGroups.groups}
       disabled={!customGroups.canEdit}
+      canEditColor={customGroups.canEditColor}
       update={customGroups.update}
     />
   );
@@ -74,6 +76,7 @@ function ThreadGroupsDialog(props: {
   initialFocus: "new-group" | "none";
   groups: readonly CustomThreadGroup[];
   disabled: boolean;
+  canEditColor: boolean;
   update: (entries: readonly GroupEdit[]) => Promise<boolean>;
 }) {
   const [name, setName] = useState("");
@@ -118,7 +121,8 @@ function ThreadGroupsDialog(props: {
           <DialogTitle>Thread groups (BD)</DialogTitle>
           <DialogDescription>
             Organize threads across projects and connected environments. Groups above the divider
-            show before Active in the sidebar. Removing a group keeps its threads.
+            show before Active in the sidebar. A group's color marks its header and threads.
+            Removing a group keeps its threads.
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
@@ -139,6 +143,7 @@ function ThreadGroupsDialog(props: {
                       key={group.id}
                       group={group}
                       disabled={editsDisabled}
+                      canEditColor={props.canEditColor}
                       canMoveUp={index > 0}
                       canMoveDown={index < sections.length - 1}
                       planMove={(delta) => planMove(index, delta)}
@@ -214,6 +219,8 @@ function rowDragData(active: Active): GroupRowDragData | undefined {
 function GroupRow(props: {
   group: CustomThreadGroup;
   disabled: boolean;
+  /** False while no writable server can keep a color. */
+  canEditColor: boolean;
   canMoveUp: boolean;
   canMoveDown: boolean;
   planMove: (delta: number) => CustomThreadGroup | null;
@@ -221,15 +228,15 @@ function GroupRow(props: {
 }) {
   const { group, disabled } = props;
   const inputRef = useRef<HTMLInputElement>(null);
-  // A rename folded into a reorder. The name input keeps that text until the
+  // A rename folded into a reorder or color change. The name input keeps that text until the
   // catalog catches up, so its blur must not resend it on the pre-move record
-  // and undo the reorder.
+  // and undo that change.
   const submittedName = useRef<string | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears the folded rename once the catalog echoes it
   useEffect(() => {
     if (submittedName.current === group.name) submittedName.current = null;
   }, [group.name]);
-  const reorder = (planned: CustomThreadGroup) => {
+  const saveWithRename = (planned: CustomThreadGroup) => {
     const next = inputRef.current?.value.trim() ?? "";
     const name = next && next !== group.name ? next : null;
     submittedName.current = name;
@@ -253,7 +260,7 @@ function GroupRow(props: {
   } = useSortable({
     id: group.id,
     disabled: { draggable: disabled },
-    data: { reorder } satisfies GroupRowDragData,
+    data: { reorder: saveWithRename } satisfies GroupRowDragData,
   });
   return (
     <div
@@ -279,6 +286,15 @@ function GroupRow(props: {
       >
         <GripVerticalIcon className="size-4" />
       </button>
+      {props.canEditColor ? (
+        <ProviderAccentColorPicker
+          layout="inline"
+          displayName={group.name}
+          value={group.color ?? undefined}
+          // Null, not a missing key: servers read that as an edit by a client without colors.
+          onCommit={(color) => saveWithRename({ ...group, color: color || null })}
+        />
+      ) : null}
       <Input
         ref={inputRef}
         // Remount on external rename so the uncontrolled value follows the server.
@@ -312,7 +328,7 @@ function GroupRow(props: {
         disabled={disabled || !props.canMoveUp}
         onClick={() => {
           const planned = props.planMove(-1);
-          if (planned) reorder(planned);
+          if (planned) saveWithRename(planned);
         }}
       >
         <ArrowUpIcon />
@@ -324,7 +340,7 @@ function GroupRow(props: {
         disabled={disabled || !props.canMoveDown}
         onClick={() => {
           const planned = props.planMove(1);
-          if (planned) reorder(planned);
+          if (planned) saveWithRename(planned);
         }}
       >
         <ArrowDownIcon />

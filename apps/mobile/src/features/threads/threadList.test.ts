@@ -2542,6 +2542,55 @@ describe("custom thread groups", () => {
   const keysOf = (items: ReadonlyArray<ThreadListRowItem>) =>
     items.map((item) => (item.type === "list-thread" ? item.item.thread.id : item.key));
 
+  it("marks group rows with the color and row height, and a folded header with its status", () => {
+    const working = buildThreadListItems({
+      threads: grouped.map((thread) =>
+        thread.id === "r2"
+          ? makeThread({
+              id: thread.id,
+              title: thread.title,
+              customGroupId: "research",
+              runtime: {
+                status: "running",
+                activeRunId: RunId.make("run-r2"),
+                providerInstanceId: ProviderInstanceId.make("codex"),
+                providerName: "Codex",
+                lastError: null,
+                updatedAt: NOW,
+              },
+            })
+          : thread,
+      ),
+      environmentId: null,
+      searchQuery: "",
+      now: NOW,
+    });
+    const build = (customGroupRows: "cards" | "one-line-folded" | "one-line", folded: boolean) =>
+      buildThreadListRowItems({
+        items: working.items,
+        pendingTasks: [],
+        customGroups: [{ ...groups[0]!, color: "#11246a" }],
+        customGroupRows,
+        collapsedGroupIds: new Set(folded ? ["research"] : []),
+        selectedThreadKey: `${environmentId}:r1`,
+      });
+    const row = (items: ReadonlyArray<ThreadListRowItem>, id: string) =>
+      items.find((item) => item.type === "list-thread" && item.item.thread.id === id);
+    expect(row(build("one-line-folded", false), "r1")).toMatchObject({
+      customGroupColor: "#11246a",
+      item: { variant: "card" },
+    });
+    expect(row(build("one-line-folded", true), "r1")).toMatchObject({
+      item: { variant: "folder" },
+    });
+    // Active is not a custom group, so its rows keep their cards and get no rail.
+    const plain = row(build("one-line", false), "plain")!;
+    expect(plain).toMatchObject({ item: { variant: "card" } });
+    expect(plain).not.toHaveProperty("customGroupColor");
+    expect(build("cards", true)[0]).toMatchObject({ dot: "working", count: 2 });
+    expect(build("cards", false)[0]).toMatchObject({ dot: null });
+  });
+
   it("puts groups around Active in placement order, with empty groups shown", () => {
     const mixed = buildThreadListItems({
       threads: [

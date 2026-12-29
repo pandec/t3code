@@ -101,6 +101,7 @@ import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Menu } from "../../components/ui/Menu";
 import { EnvironmentMachineSymbol } from "../../components/EnvironmentMachineSymbol";
+import { CustomGroupRowFrame } from "./CustomGroupRail";
 import { ThreadGroupIcon, ThreadGroupTint } from "./ThreadGroupEditSheet";
 import { ProjectFavicon } from "../../components/ProjectFavicon";
 import { resolveRowAccentTintAlpha, withAccentAlpha } from "../../lib/accentTint";
@@ -730,12 +731,32 @@ export const ThreadListSettledShelfHeader = memo(function ThreadListSettledShelf
   return <ThreadListShelfHeader {...props} kind="settled" />;
 });
 
-const FOLDER_DOT_CLASS_NAME: Record<ProjectFolderDot, string> = {
+export const FOLDER_DOT_CLASS_NAME: Record<ProjectFolderDot, string> = {
   attention: "bg-warning-foreground",
   failed: "bg-danger-foreground",
   unread: "bg-adaptive-emerald-600-400",
   working: "bg-adaptive-sky-600-400",
 };
+
+/** A folded header's name with the status its dot shows. */
+export function folderDotLabel(
+  gt: ReturnType<typeof useGT>,
+  title: string,
+  dot: ProjectFolderDot | null,
+): string {
+  switch (dot) {
+    case "attention":
+      return gt`${{ project: title }}, needs you`;
+    case "failed":
+      return gt`${{ project: title }}, failed`;
+    case "unread":
+      return gt`${{ project: title }}, done`;
+    case "working":
+      return gt`${{ project: title }}, working`;
+    case null:
+      return title;
+  }
+}
 
 const ThreadListProjectFolderHeader = memo(function ThreadListProjectFolderHeader(props: {
   readonly scope: HomeProjectScope;
@@ -754,16 +775,7 @@ const ThreadListProjectFolderHeader = memo(function ThreadListProjectFolderHeade
   const sidebarPane = props.pane === "sidebar";
   const mutedText = sidebarPane ? "text-drawer-foreground-muted" : "text-foreground-muted";
   const mutedTint = sidebarPane ? "accent-drawer-foreground-muted" : "accent-foreground-muted";
-  const folderLabel =
-    props.dot === "attention"
-      ? gt`${{ project: scope.title }}, needs you`
-      : props.dot === "failed"
-        ? gt`${{ project: scope.title }}, failed`
-        : props.dot === "unread"
-          ? gt`${{ project: scope.title }}, done`
-          : props.dot === "working"
-            ? gt`${{ project: scope.title }}, working`
-            : scope.title;
+  const folderLabel = folderDotLabel(gt, scope.title, props.dot);
   return (
     <View className={cn("mt-2 flex-row items-center", sidebarPane ? "pl-3 pr-1" : "pl-5 pr-3")}>
       <Pressable
@@ -1634,6 +1646,9 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   readonly groupActive?: boolean;
   readonly thread: EnvironmentThreadShell;
   readonly variant: ThreadListVariant;
+  /** Fork: rows under a Thread groups (BD) header get an indent and its rail; null is a group
+      without a color. */
+  readonly customGroupColor?: string | null | undefined;
   readonly hasQueuedMessages?: boolean;
   readonly snoozed?: boolean;
   readonly pinned?: boolean;
@@ -1759,6 +1774,10 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   const selectionMode = props.selectionMode === true;
   const multiSelected = selectionMode && props.multiSelected === true;
   const inFolder = variant === "folder";
+  const { customGroupColor } = props;
+  const inCustomGroup = customGroupColor !== undefined;
+  // A one-line row in a custom group still names its project; a project folder's header does it there.
+  const inProjectFolder = inFolder && !inCustomGroup;
   const dormant = useSwipeRowDormant(props.activationKey);
 
   const { providerStack, providerIconUrl } = useMemo(() => {
@@ -2027,7 +2046,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         thread,
         canOperate: canOperateThread,
         preferences: props.threadSwipes,
-        variant,
+        variant: inCustomGroup ? "card" : variant,
         settlementSupported: props.settlementSupported,
         snoozeSupported: props.snoozeSupported,
         snoozed: snoozedRow,
@@ -2039,6 +2058,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       thread,
       canOperateThread,
       props.threadSwipes,
+      inCustomGroup,
       variant,
       props.settlementSupported,
       props.snoozeSupported,
@@ -2783,7 +2803,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     VISIBLE_ROW_LINES.some((line) => rowLayout[line].some((token) => token.id === "projectIcon"));
   const checkboxSize =
     replacesProjectIcon ||
-    (selectionMode && variant !== "card" && !inFolder && Boolean(props.project))
+    (selectionMode && variant !== "card" && !inProjectFolder && Boolean(props.project))
       ? Math.round(metrics.projectIconSize)
       : 22;
   const selectionCheckbox = selectionMode ? (
@@ -3111,7 +3131,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
           style={syncDimmed ? SYNC_DIMMED_STYLE : undefined}
           className={cn(
             "flex-row items-center gap-2",
-            inFolder
+            inProjectFolder
               ? cn(
                   "min-h-[38px] py-1.5",
                   sidebarPane
@@ -3124,19 +3144,19 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
           {selected ? null : (
             <AccentTintOverlay
               accentColor={accentColor}
-              receded
+              receded={!inCustomGroup}
               borderRadius={sidebarPane ? THREAD_LIST_SIDEBAR_ROW_STYLE.borderRadius : undefined}
             />
           )}
-          {selectionMode && !inFolder && props.project ? (
+          {selectionMode && !inProjectFolder && props.project ? (
             selectionCheckbox
           ) : (
             <>
               {selectionCheckbox}
-              {!inFolder &&
+              {!inProjectFolder &&
               props.project &&
               !rowLayout.hidden.some((token) => token.id === "projectIcon") ? (
-                <View className={selected && snoozedRow ? undefined : "opacity-40"}>
+                <View className={inFolder || (selected && snoozedRow) ? undefined : "opacity-40"}>
                   <ProjectFavicon
                     environmentId={thread.environmentId}
                     faviconPath={props.project.faviconPath}
@@ -3252,11 +3272,20 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       </RowPressable>
     );
 
+  const withGroupRail = (row: ReactNode) =>
+    customGroupColor === undefined ? (
+      row
+    ) : (
+      <CustomGroupRowFrame color={customGroupColor} pane={props.pane}>
+        {row}
+      </CustomGroupRowFrame>
+    );
+
   if (props.preview || selectionMode || !canUseMenu)
-    return (
+    return withGroupRail(
       <View style={swipeContainerStyle}>
         {rowContent(() => {}, selectionMode ? undefined : rowAccessibility())}
-      </View>
+      </View>,
     );
 
   const withMenu = (close: () => void, swipe?: ThreadSwipeAccessibility) => {
@@ -3277,7 +3306,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       </Menu>
     );
   };
-  return (
+  return withGroupRail(
     <View collapsable={false} onTouchStart={refreshSnoozeMinute}>
       {customSnoozeOpen && (
         <CustomSnoozeSheet onClose={() => setCustomSnoozeOpen(false)} onSnooze={handleSnooze} />
@@ -3311,7 +3340,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
           {withMenu}
         </ThreadSwipeable>
       )}
-    </View>
+    </View>,
   );
 }, rowPropsEqual);
 

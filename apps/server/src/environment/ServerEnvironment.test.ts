@@ -295,6 +295,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
       expect(second.capabilities.threadCustomGroups).toBe(true);
       expect(second.capabilities.threadCustomGroupCreation).toBe(true);
       expect(second.capabilities.threadGroupPlacement).toBe(true);
+      expect(second.capabilities.threadGroupColor).toBe(true);
       expect(second.capabilities.threadTitleRegeneration).toBe(true);
       expect(second.capabilities.threadPullRequests).toBe(true);
       expect(second.capabilities.threadPullRequestLinking).toBe(true);

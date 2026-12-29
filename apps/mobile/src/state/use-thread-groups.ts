@@ -5,6 +5,7 @@ import {
   customThreadGroupsMode,
   mergeThreadGroups,
   retryThreadGroupSync,
+  threadGroupsSyncSignature,
   visibleThreadGroups,
 } from "@t3tools/shared/threadGroups";
 import { threadGroupReplicationTargets } from "../lib/threadGroupSync";
@@ -57,9 +58,12 @@ export function useThreadGroups() {
       }
     }
     for (const environment of targets) {
+      const capabilities = environment.serverConfig?.environment.capabilities;
       if (
-        JSON.stringify(mergeThreadGroups(environment.serverConfig?.settings.threadGroups ?? [])) ===
-        signature
+        threadGroupsSyncSignature(
+          mergeThreadGroups(environment.serverConfig?.settings.threadGroups ?? []),
+          capabilities,
+        ) === threadGroupsSyncSignature(catalog, capabilities)
       )
         continue;
       if (inFlight.current.get(environment.environmentId)?.signature === signature) continue;

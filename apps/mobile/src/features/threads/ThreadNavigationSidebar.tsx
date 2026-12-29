@@ -124,7 +124,12 @@ import { useThreadRowProviderInstanceResolver } from "./thread-provider-instance
 import type { ThreadPrPresentation } from "../../state/thread-pr-presentation";
 import { ThreadPrDemandProvider } from "../../state/thread-pr-demand";
 import { showMoreOlderSettled } from "../../state/olderSettledShelf";
-import { isThreadListRowItem, threadListRowsAreEqual, type ThreadListRowItem } from "./threadList";
+import {
+  isThreadListRowItem,
+  threadListRowRecyclingType,
+  threadListRowsAreEqual,
+  type ThreadListRowItem,
+} from "./threadList";
 import type { ThreadMoveDestination } from "./threadOrder";
 import {
   insertThreadListShelfSpacer,
@@ -408,6 +413,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     activeShelfExpanded,
     toggleActiveShelf,
     customGroups,
+    customGroupRows,
     collapsedThreadGroups,
     settledShelfExpanded,
     snoozedShelfExpanded,
@@ -513,6 +519,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     settledShelfExpanded,
     pinnedShelfExpanded,
     customGroups,
+    customGroupRows,
     collapsedGroupIds: collapsedThreadGroups.ids,
     activeShelfExpanded,
     selectedThreadKey,
@@ -788,6 +795,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             onNewThreadOnBranch={props.onNewThreadOnBranch}
             thread={thread}
             variant={item.item.variant}
+            customGroupColor={item.customGroupColor}
             outline={item.item.outline}
             groupEnd={item.item.groupEnd}
             groupActive={item.item.groupActive}
@@ -879,6 +887,9 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             count={item.count}
             expanded={item.expanded}
             builtIn={groupId === null}
+            color={item.color}
+            dot={item.dot}
+            pane="sidebar"
             onToggle={
               groupId === null ? toggleActiveShelf : () => collapsedThreadGroups.toggle(groupId)
             }
@@ -1081,7 +1092,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 maintainVisibleContentPosition={maintainVisibleContentPosition}
                 extraData={listExtraData}
                 getItemType={(item) =>
-                  item.type === "list-thread" ? `list-thread:${item.item.variant}` : item.type
+                  item.type === "list-thread" ? threadListRowRecyclingType(item) : item.type
                 }
                 itemsAreEqual={sidebarItemsAreEqual}
                 keyExtractor={(item) => item.key}
@@ -1152,7 +1163,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 maintainVisibleContentPosition={maintainVisibleContentPosition}
                 extraData={listExtraData}
                 getItemType={(item) =>
-                  item.type === "list-thread" ? `list-thread:${item.item.variant}` : item.type
+                  item.type === "list-thread" ? threadListRowRecyclingType(item) : item.type
                 }
                 itemsAreEqual={sidebarItemsAreEqual}
                 keyExtractor={(item) => item.key}

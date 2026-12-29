@@ -17,6 +17,7 @@ import {
   customThreadGroupsMode,
   defaultThreadGroupId,
   mergeThreadGroups,
+  threadGroupsSyncSignature,
   retryThreadGroupSync,
   nextThreadGroupRevision,
   threadGroupId,
@@ -70,6 +71,41 @@ describe("thread group replication", () => {
     // A real newer edit still wins, including deletion from an older client.
     const deleted = { ...stripped, revision: "0000000000000002:b", deleted: true };
     expect(mergeThreadGroups([{ ...stripped, aboveActive: true }], [deleted])).toEqual([deleted]);
+  });
+
+  it("keeps a color that older peers strip, and lets a clear stick", () => {
+    const original = { ...group("a"), aboveActive: true };
+    const colored = { ...original, color: "#11246a", revision: "0000000000000002:b" };
+    const strippedEcho = { ...original, revision: colored.revision };
+    const olderClientRename = { ...original, name: "Renamed", revision: "0000000000000003:c" };
+    const cleared = { ...colored, color: null, revision: "0000000000000004:d" };
+    for (const [older, newer, expected] of [
+      [strippedEcho, colored, colored],
+      [colored, olderClientRename, { ...olderClientRename, color: "#11246a" }],
+      [colored, cleared, cleared],
+      [{ ...cleared, color: undefined }, cleared, cleared],
+    ] as const) {
+      // Settings files and the wire carry a stripped field as a missing key.
+      const [a, b] = decodeSettings({
+        threadGroups: [older, newer].map((entry) => JSON.parse(JSON.stringify(entry))),
+      }).threadGroups as [CustomThreadGroup, CustomThreadGroup];
+      expect(mergeThreadGroups([a], [b])).toEqual([expected]);
+      expect(mergeThreadGroups([b], [a])).toEqual([expected]);
+    }
+    // An older client that never saw the clear cannot bring the color back.
+    expect(mergeThreadGroups([cleared], [colored, strippedEcho])).toEqual([cleared]);
+  });
+
+  it("stops pushing colors to servers that cannot keep them", () => {
+    const colored = [{ ...group("a"), color: "#ebea25" }];
+    const stripped = [group("a")];
+    const signature = threadGroupsSyncSignature;
+    expect(signature(colored, {})).toBe(signature(stripped, {}));
+    const capable = { threadGroupColor: true };
+    expect(signature(colored, capable)).not.toBe(signature(stripped, capable));
+    expect(signature([{ ...colored[0]!, color: null }], capable)).not.toBe(
+      signature(stripped, capable),
+    );
   });
 
   it("defaults old catalogs below Active and syncs placement with each group's revision", () => {

@@ -1,52 +1,94 @@
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import type { CustomThreadGroup } from "@t3tools/contracts/threadGroups";
 import { ChevronDownIcon, InboxIcon } from "lucide-react";
 
 import { cn } from "~/lib/utils";
+import { textDirection } from "~/textDirection";
+import { SidebarStatusDot } from "./SidebarProjectFolderHeader";
+import { ThreadGroupRail, threadGroupFill } from "./ThreadGroupRail";
 import { SortableSidebarMarker } from "./SidebarListMarkers";
 import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
 
-// Fork: a custom group's header, or the built-in Active header. It is a drop
-// target even while folded; a context click opens the group editor. Active
-// carries an inbox icon and a stronger neutral tone so it never reads as a
-// custom group.
-export function SidebarCustomGroupHeader(props: {
-  marker: `custom-group:${string}` | "active-header";
-  label: string;
+/** Fork: the built-in Active header. The inbox icon, the rule and the missing fill keep it from
+ * reading as a custom group. It is a drop target even while folded. */
+export function SidebarActiveGroupHeader(props: {
   count: number;
   expanded: boolean;
-  dragging: boolean;
   isDropTarget: boolean;
   onToggle: () => void;
-  onManage: (() => void) | undefined;
 }) {
-  const { onManage } = props;
-  const isActive = props.marker === "active-header";
   return (
     <SortableSidebarMarker
-      marker={props.marker}
-      data-testid={isActive ? "sidebar-active-header" : undefined}
+      marker="active-header"
+      data-testid="sidebar-active-header"
       className="mx-0.5 h-8"
     >
       <CollapsibleSectionHeader
         onClick={props.onToggle}
-        onContextMenu={
-          onManage
-            ? (event) => {
-                event.preventDefault();
-                onManage();
-              }
-            : undefined
-        }
         expanded={props.expanded}
-        tone={props.isDropTarget ? "accent" : props.dragging || isActive ? "emphasized" : "muted"}
+        tone={props.isDropTarget ? "accent" : "emphasized"}
       >
         <span className="flex items-center gap-1.5">
-          {isActive ? <InboxIcon aria-hidden className="size-3 shrink-0" /> : null}
+          <InboxIcon aria-hidden className="size-3 shrink-0" />
           <span className="block max-w-48 truncate">
-            {props.label}
+            Active
             {props.expanded ? "" : ` (${props.count})`}
           </span>
         </span>
       </CollapsibleSectionHeader>
+    </SortableSidebarMarker>
+  );
+}
+
+/** Fork: a custom group's header, the strongest element of its block. It is a drop target even
+ * while folded; a context click opens the group editor. */
+export function SidebarCustomGroupHeader(props: {
+  group: CustomThreadGroup;
+  /** Every thread of the group, whether or not the fold lists it. */
+  threads: readonly EnvironmentThreadShell[];
+  expanded: boolean;
+  isDropTarget: boolean;
+  onToggle: () => void;
+  onManage: () => void;
+}) {
+  const { group, onManage } = props;
+  const color = group.color ?? null;
+  const fill = threadGroupFill(color);
+  return (
+    // The gap above is padding: the drag preview sums row heights and ignores margins.
+    <SortableSidebarMarker marker={`custom-group:${group.id}`} className="h-9 pt-1">
+      <button
+        type="button"
+        data-testid="sidebar-custom-group-header"
+        aria-expanded={props.expanded}
+        onClick={props.onToggle}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          onManage();
+        }}
+        className={cn(
+          "relative flex size-full cursor-pointer items-center gap-2 overflow-hidden rounded-md ps-3 pe-2 text-left text-sm font-semibold text-sidebar-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+          fill.className,
+          props.isDropTarget && "ring-1 ring-inset ring-primary",
+        )}
+        style={fill.style}
+      >
+        <ThreadGroupRail color={color} className="inset-y-0 start-0 w-0.75" />
+        <span className="min-w-0 flex-1 truncate" dir={textDirection(group.name)}>
+          {group.name}
+        </span>
+        {props.expanded ? null : <SidebarStatusDot threads={props.threads} />}
+        <span className="shrink-0 text-xs font-normal text-sidebar-foreground/70 tabular-nums">
+          {props.threads.length}
+        </span>
+        <ChevronDownIcon
+          aria-hidden
+          className={cn(
+            "size-3 shrink-0 text-sidebar-foreground/70 transition-transform",
+            !props.expanded && "-rotate-90",
+          )}
+        />
+      </button>
     </SortableSidebarMarker>
   );
 }

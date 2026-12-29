@@ -203,9 +203,15 @@ export function createSidebarSortingStrategy(input: {
   foldedGroupIds?: ReadonlySet<string | null>;
   /** Fork: rows a folded group keeps visible, such as bolted threads. */
   keepsFoldedRow?: (key: string) => boolean;
+  /** Fork: groups whose rows are one line, so a row changes height as it moves in or out. */
+  isOneLineGroup?: (id: string | null) => boolean;
 }): SortingStrategy {
   if (input.enabled === false) return () => stationary;
   const { items } = input;
+  const isCard = (item: Row) =>
+    item.section === "pinned" ||
+    item.section === "working" ||
+    (item.section === "active" && input.isOneLineGroup?.(item.customGroupId ?? null) !== true);
   const indices = new Map(items.map((item, index) => [sidebarListItemId(item), index]));
   let previous: Pick<Layout, "rects" | "activeIndex" | "overIndex"> | undefined;
   let transforms: ReturnType<SortingStrategy>[] = [];
@@ -245,8 +251,7 @@ export function createSidebarSortingStrategy(input: {
       if (item.kind === "thread" && item.hidden) continue;
       // Rows under a group heading have their own height.
       if (item.kind === "thread" && item.group === undefined) {
-        if (item.section === "pinned" || item.section === "active" || item.section === "working")
-          cardHeight ??= rects[index]?.height;
+        if (isCard(item)) cardHeight ??= rects[index]?.height;
         else slimHeight ??= rects[index]?.height;
       }
       // A heading whose last listed member is leaving has no row after the drop.
@@ -364,13 +369,13 @@ export function createSidebarSortingStrategy(input: {
       const index = indices.get(sidebarListItemId(item));
       const rect = index === undefined ? undefined : rects[index];
       const fallback =
-        item.kind === "thread" &&
-        item.group === undefined &&
-        (item.section === "pinned" || item.section === "active" || item.section === "working")
+        item.kind === "thread" && item.group === undefined && isCard(item)
           ? cardHeight
           : slimHeight;
       const moved =
-        item.kind === "thread" && item.key === active.key && active.section !== item.section;
+        item.kind === "thread" &&
+        item.key === active.key &&
+        (active.section !== item.section || isCard(active) !== isCard(item));
       if (
         item.kind === "marker" &&
         (item.marker === "pinned-header" || item.marker === "pinned-divider")

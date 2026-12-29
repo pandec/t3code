@@ -1,7 +1,11 @@
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import { isListedThreadLineage } from "@t3tools/contracts/orchestrationV2";
 import type { CustomThreadGroup } from "@t3tools/contracts/threadGroups";
-import { threadGroupId, threadGroupSections } from "@t3tools/shared/threadGroups";
+import {
+  customThreadGroupRowsAreOneLine,
+  threadGroupId,
+  threadGroupSections,
+} from "@t3tools/shared/threadGroups";
 import { backgroundWorkLiveness } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import {
   adjacentGroupMembers,
@@ -46,6 +50,8 @@ import {
   type ThreadListGroupHeadingPlacement,
   type ThreadListGroupListItem,
   projectFolderListItemsAreEqual,
+  resolveProjectFolderDot,
+  type ProjectFolderDot,
   resolveThreadListSection,
   searchThreadList,
   spliceProjectFolderListItems,
@@ -63,7 +69,7 @@ import {
   type ThreadListStatus as SharedThreadListStatus,
   type ThreadListStatusInput,
 } from "@t3tools/client-runtime/state/thread-status";
-import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
+import type { CustomThreadGroupRows, SnoozePresetSetting } from "@t3tools/contracts/settings";
 import { mSource, msg, part as gtPart, plural } from "gt-react-native";
 
 import { threadGroupFold } from "../../state/thread-shelf-expansion";
@@ -317,6 +323,8 @@ export interface ThreadListThreadRow {
   readonly type: "list-thread";
   readonly key: string;
   readonly item: ThreadListItem;
+  /** Fork: set under a Thread groups (BD) header; null is a group without a color. */
+  readonly customGroupColor?: string | null;
   readonly snoozeWakeLabelText: string | undefined;
   readonly timeLabel: string;
   readonly showTrailingDivider: boolean;
@@ -386,6 +394,10 @@ export interface ThreadListCustomGroupListItem {
   readonly name: string;
   readonly count: number;
   readonly expanded: boolean;
+  /** Null draws the neutral header. */
+  readonly color: string | null;
+  /** The most urgent status inside a folded custom group. */
+  readonly dot: ProjectFolderDot | null;
 }
 
 export type ThreadListRowItem =
@@ -417,6 +429,12 @@ export function isThreadListRowItem(value: { readonly type: string }): value is 
   );
 }
 
+/** Recycling group: rows of one type share a view tree, so switching between them never remounts. */
+export function threadListRowRecyclingType(item: ThreadListThreadRow): string {
+  const type = `list-thread:${item.item.variant}`;
+  return item.customGroupColor === undefined ? type : `${type}:custom-group`;
+}
+
 /** Compare rebuilt items by content so minute ticks and partition runs do not re-render every mounted row. */
 export function threadListRowsAreEqual(
   previous: ThreadListRowItem,
@@ -432,6 +450,7 @@ export function threadListRowsAreEqual(
         previous.item.groupEnd === item.item.groupEnd &&
         previous.item.groupActive === item.item.groupActive &&
         previous.item.variant === item.item.variant &&
+        previous.customGroupColor === item.customGroupColor &&
         previous.item.snoozed === item.item.snoozed &&
         previous.item.pinned === item.item.pinned &&
         previous.item.wokeAt === item.item.wokeAt &&
@@ -471,7 +490,9 @@ export function threadListRowsAreEqual(
         previous.groupId === item.groupId &&
         previous.name === item.name &&
         previous.count === item.count &&
-        previous.expanded === item.expanded
+        previous.expanded === item.expanded &&
+        previous.color === item.color &&
+        previous.dot === item.dot
       );
     case "list-project-folder":
     case "list-project-folder-more":
@@ -507,6 +528,8 @@ export function buildThreadListRowItems(input: {
       web or desktop. */
   readonly customGroups?: ReadonlyArray<CustomThreadGroup>;
   readonly collapsedGroupIds?: ReadonlySet<string>;
+  /** Fork: which custom group rows are one line; absent keeps full cards. */
+  readonly customGroupRows?: CustomThreadGroupRows;
   /** Fork: the Active work filter hides groups it leaves empty. */
   readonly hideEmptyGroups?: boolean;
   /** False folds the built-in Active group; absent or true keeps it open. */
@@ -699,15 +722,34 @@ export function buildThreadListRowItems(input: {
           : count;
       }, 0),
       expanded,
+      color: group?.color ?? null,
+      dot:
+        group === null || expanded
+          ? null
+          : resolveProjectFolderDot(
+              rows.flatMap((row) => (row.type === "list-thread" ? [row.item.thread] : [])),
+            ),
     });
+    const listed = expanded
+      ? rows
+      : rows.filter(
+          (row) =>
+            isSelected(row) ||
+            (row.type === "list-thread" &&
+              input.surfacesAttention?.(row.item.thread, threadGroupFold(id)) === true),
+        );
+    const oneLine = customThreadGroupRowsAreOneLine(input.customGroupRows ?? "cards", !expanded);
     result.push(
-      ...(expanded
-        ? rows
-        : rows.filter(
-            (row) =>
-              isSelected(row) ||
-              (row.type === "list-thread" &&
-                input.surfacesAttention?.(row.item.thread, threadGroupFold(id)) === true),
+      ...(group === null
+        ? listed
+        : listed.map((row) =>
+            row.type === "list-thread"
+              ? {
+                  ...row,
+                  item: oneLine ? { ...row.item, variant: "folder" as const } : row.item,
+                  customGroupColor: group.color ?? null,
+                }
+              : row,
           )),
     );
   }

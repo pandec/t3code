@@ -90,10 +90,13 @@ On web and desktop, set **Settings → General → Project order** to **Manual**
 Organize threads from any project or connected environment into named groups. Only one group system runs on a machine: turning on **Settings → Labs → Thread groups** switches Thread groups (BD) off there. Its threads then list as if they had no group, and its project's default group does not apply to new threads. The groups, memberships, and defaults stay saved and come back when you turn the Labs setting off.
 
 - **Manage** (web/desktop): Choose **New thread group (BD)** or **Manage Thread groups (BD)** in the command palette, or add a **Thread groups (BD)** toolbar button in **Settings → Extras → Sidebar**. Each group gets its own foldable header. In the dialog, drag a group across the Active divider (or use the arrows) to place it above or below Active; new groups start below.
+- **Color**: In the dialog, pick a color beside a group's name, or clear it there. It marks the group's header and a rail beside its threads. The fill of a thread still shows its project's accent. If the color button is missing, update the server. Connected servers that are not updated keep syncing groups without colors.
+- **Status**: A folded group shows a dot for its most urgent thread: needs you, failed, working, or done and unread.
+- **Row height**: Threads in groups show as full cards by default. In **Settings → Extras → Sidebar → Thread groups (BD) rows** (**Settings → Thread rows** on mobile), choose one-line rows for folded groups or for all groups. Each device has its own setting. On one-line rows, hover shows snooze, settle, mark as active, and archive; pin and fork are in the thread menu.
 - **Move threads**: Drag a thread onto a group header or between its rows, or use **Move to group (BD)** from the thread menu or **Move current thread to group (BD)** in the palette. Cmd/Ctrl-click several threads to move them together; failed threads stay selected so you can retry.
 - **New threads**: Start in Active. Pick a group below the new-thread heading, or use **New thread in group (BD)…** in the palette. Forks join their source thread's group.
 - **State**: Each thread belongs to one group, saved on its server so every connected device sees it. Pinned, snoozed, settled, and archived threads remember their group and return to it. Grouped threads still auto-settle. Removing a group returns its active threads to Active. Requires an updated server.
-- **Mobile**: Shows the same groups and order. Use **Arrange threads** to move threads between groups; **Move up** and **Move down** stay within the current group. Create and manage groups on web or desktop.
+- **Mobile**: Shows the same groups, colors, and order. Use **Arrange threads** to move threads between groups; **Move up** and **Move down** stay within the current group. Create and manage groups on web or desktop.
 
 ## Filter threads
 

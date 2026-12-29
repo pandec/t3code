@@ -4,7 +4,7 @@
  */
 import { liveShellEnvironmentIdsAtom } from "../../state/shell";
 import { useThreadGroupCatalog } from "../../hooks/useThreadGroups";
-import { threadGroupId } from "@t3tools/shared/threadGroups";
+import { customThreadGroupRowsAreOneLine, threadGroupId } from "@t3tools/shared/threadGroups";
 import { useAtomValue } from "@effect/atom-react";
 import * as Equal from "effect/Equal";
 import * as Atom from "effect/reactivity/Atom";
@@ -704,7 +704,8 @@ export function useSidebarThreads(input: {
   // in catalog placement order; without groups, Active is the only section.
   // A folded section keeps its foldedRows, and search shows every match.
   // The Active filter leaves out groups it emptied.
-  const activeGroupSections = customGroupActiveSections(activeThreads, groups)
+  const activeSections = customGroupActiveSections(activeThreads, groups);
+  const activeGroupSections = activeSections
     .filter(({ group, threads }) => !activeWorkFilter || group === null || threads.length > 0)
     .map(({ group, threads }) => {
       const id = group?.id ?? null;
@@ -900,12 +901,34 @@ export function useSidebarThreads(input: {
     settledThreadKeys: new Set(settledThreads.map(threadShellKey)),
     snoozedThreadKeys: new Set(snoozedThreads.map(threadShellKey)),
     sectionByThreadKey,
+    /** Every active thread by custom group (null: Active), folded or not. */
+    customGroupThreads: new Map(
+      activeSections.map((section) => [section.group?.id ?? null, section.threads] as const),
+    ),
     pinnedKeys: visiblePinnedThreads.map(threadShellKey),
     activeKeys: activeThreads.map(threadShellKey),
     foldedGroupIds: new Set<string | null>(
       activeShelfExpanded ? collapsedGroups : [...collapsedGroups, null],
     ),
   };
+}
+
+/** Fork: how rows under each custom group's header look. Its own hook so the compiler caches the
+ * map, which the drag strategy and every row read. */
+export function useCustomGroupRows(
+  groups: ReturnType<typeof useThreadGroupCatalog>["groups"],
+  foldedGroupIds: ReadonlySet<string | null>,
+) {
+  const mode = useClientSettings((settings) => settings.sidebarCustomGroupRows);
+  return new Map(
+    groups.map((group) => [
+      group.id,
+      {
+        color: group.color ?? null,
+        oneLine: customThreadGroupRowsAreOneLine(mode, foldedGroupIds.has(group.id)),
+      },
+    ]),
+  );
 }
 
 /** Changes when a row or header moves. Fork: a row's custom group is part of its slot. */

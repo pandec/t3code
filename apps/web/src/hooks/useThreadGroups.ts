@@ -8,6 +8,7 @@ import {
   customThreadGroupsMode,
   mergeThreadGroups,
   retryThreadGroupSync,
+  threadGroupsSyncSignature,
   nextThreadGroupRevision,
   visibleThreadGroups,
 } from "@t3tools/shared/threadGroups";
@@ -75,9 +76,12 @@ export function useThreadGroups() {
       }
     }
     for (const environment of targets) {
+      const capabilities = environment.serverConfig?.environment.capabilities;
       if (
-        JSON.stringify(mergeThreadGroups(environment.serverConfig?.settings.threadGroups ?? [])) ===
-        signature
+        threadGroupsSyncSignature(
+          mergeThreadGroups(environment.serverConfig?.settings.threadGroups ?? []),
+          capabilities,
+        ) === threadGroupsSyncSignature(catalog, capabilities)
       )
         continue;
       if (inFlight.current.get(environment.environmentId)?.signature === signature) continue;
@@ -115,5 +119,11 @@ export function useThreadGroups() {
     if (success) latest.current = mergeThreadGroups(latest.current, patch);
     return success;
   };
-  return { groups, update, active, canEdit };
+  // Colors reach the other servers once they update; at least one must be able to keep an edit.
+  const canEditColor =
+    canEdit &&
+    targets.some(
+      (environment) => environment.serverConfig?.environment.capabilities.threadGroupColor === true,
+    );
+  return { groups, update, active, canEdit, canEditColor };
 }

@@ -295,6 +295,7 @@ export const make = Effect.gen(function* () {
       threadCustomGroups: true,
       threadCustomGroupCreation: true,
       threadGroupPlacement: true,
+      threadGroupColor: true,
       threadAutoSettleOptOut: true,
       threadActiveMark: true,
       threadProjectFromScratch: true,

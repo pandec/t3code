@@ -192,6 +192,9 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   /** Server preserves each group's placement around Active. Older group servers
       strip it on decode, so clients must not replicate catalogs to them. */
   threadGroupPlacement: Schema.optionalKey(Schema.Boolean),
+  /** Server stores each group's color. Others drop it on decode, which merges tolerate, so clients
+      still replicate to them and ignore the missing color. */
+  threadGroupColor: Schema.optionalKey(Schema.Boolean),
   threadAutoSettleOptOut: Schema.optionalKey(Schema.Boolean),
   threadActiveMark: Schema.optionalKey(Schema.Boolean),
   threadProjectFromScratch: Schema.optionalKey(Schema.Boolean),

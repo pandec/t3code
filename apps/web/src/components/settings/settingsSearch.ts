@@ -1886,6 +1886,12 @@ const SETTINGS_ROWS = [
     searchTerms: ["sidebar toolbar show hide manage custom groups"],
   },
   {
+    id: "sidebar-custom-group-rows",
+    title: "Thread groups (BD) rows",
+    to: "/settings/extras",
+    searchTerms: ["sidebar row height one line compact cards folded custom groups"],
+  },
+  {
     id: "sidebar-active-filter-include-done",
     title: "Include Done threads in active filter",
     to: "/settings/extras",

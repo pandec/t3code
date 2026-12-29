@@ -1,6 +1,6 @@
 import * as Effect from "effect/Effect";
 import type { ExecutionEnvironmentCapabilities } from "@t3tools/contracts/environment";
-import type { ServerSettings } from "@t3tools/contracts/settings";
+import type { CustomThreadGroupRows, ServerSettings } from "@t3tools/contracts/settings";
 import type { CustomThreadGroup } from "@t3tools/contracts/threadGroups";
 
 /** Only write catalogs where placement survives decoding, including repair pushes. */
@@ -58,6 +58,38 @@ export function customThreadGroupsMode(
   };
 }
 
+/** The part of a catalog a server can hold, as a comparable string. A server without
+ * `threadGroupColor` never returns colors, so comparing them would push to it forever. */
+export function threadGroupsSyncSignature(
+  catalog: ReadonlyArray<CustomThreadGroup>,
+  capabilities: Pick<ExecutionEnvironmentCapabilities, "threadGroupColor"> | undefined,
+): string {
+  const color = capabilities?.threadGroupColor === true;
+  // Tuples, because a merged group's keys can be in another order than a decoded one's.
+  return JSON.stringify(
+    catalog.map((group) => [
+      group.id,
+      group.name,
+      group.orderKey,
+      group.aboveActive,
+      group.revision,
+      group.deleted,
+      ...(color ? [group.color === undefined ? "unset" : group.color] : []),
+    ]),
+  );
+}
+
+/** Older peers strip fields they do not know and echo the rest under the same revision, so between
+ * equal revisions the entry that states more wins. */
+function threadGroupSupersedes(group: CustomThreadGroup, previous: CustomThreadGroup): boolean {
+  if (group.revision !== previous.revision) return group.revision > previous.revision;
+  for (const field of ["aboveActive", "color"] as const) {
+    if ((group[field] === undefined) !== (previous[field] === undefined))
+      return group[field] !== undefined;
+  }
+  return JSON.stringify(group) > JSON.stringify(previous);
+}
+
 /** Merge per group so edits on disconnected servers preserve unrelated groups.
  * Deleted entries remain in the catalog to prevent resurrection on reconnect. */
 export function mergeThreadGroups(
@@ -67,17 +99,21 @@ export function mergeThreadGroups(
   for (const catalog of catalogs) {
     for (const group of catalog) {
       const previous = groups.get(group.id);
-      if (
-        !previous ||
-        group.revision > previous.revision ||
-        (group.revision === previous.revision &&
-          // Older clients can echo the same revision with placement stripped.
-          ((group.aboveActive === undefined) === (previous.aboveActive === undefined)
-            ? JSON.stringify(group) > JSON.stringify(previous)
-            : group.aboveActive !== undefined))
-      ) {
+      if (!previous) {
         groups.set(group.id, group);
+        continue;
       }
+      const [newer, older] = threadGroupSupersedes(group, previous)
+        ? [group, previous]
+        : [previous, group];
+      // A newer edit without the field comes from a peer that never saw the color, such as a rename
+      // on an older client. Clearing a color writes null instead.
+      groups.set(
+        group.id,
+        newer.color === undefined && older.color !== undefined
+          ? { ...newer, color: older.color }
+          : newer,
+      );
     }
   }
   return [...groups.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
@@ -104,6 +140,14 @@ export function threadGroupSections(
     null,
     ...groups.filter((group) => group.aboveActive !== true),
   ];
+}
+
+/** Whether a group's rows are one line under the client's row setting. */
+export function customThreadGroupRowsAreOneLine(
+  mode: CustomThreadGroupRows,
+  folded: boolean,
+): boolean {
+  return mode === "one-line" || (mode === "one-line-folded" && folded);
 }
 
 export function nextThreadGroupRevision(
