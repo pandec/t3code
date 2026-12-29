@@ -1,4 +1,5 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import { resolveProjectFolderDot } from "@t3tools/client-runtime/state/thread-list";
 import type { CustomThreadGroup } from "@t3tools/contracts/threadGroups";
 import { ChevronDownIcon, InboxIcon } from "lucide-react";
 
@@ -77,7 +78,9 @@ export function SidebarCustomGroupHeader(props: {
         <span className="min-w-0 flex-1 truncate" dir={textDirection(group.name)}>
           {group.name}
         </span>
-        {props.expanded ? null : <SidebarStatusDot threads={props.threads} />}
+        {props.expanded ? null : (
+          <SidebarStatusDot threads={props.threads} resolveDot={resolveProjectFolderDot} />
+        )}
         <span className="shrink-0 text-xs font-normal text-sidebar-foreground/70 tabular-nums">
           {props.threads.length}
         </span>

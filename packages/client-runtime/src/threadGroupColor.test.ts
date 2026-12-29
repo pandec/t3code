@@ -13,3 +13,10 @@ it.each(["#11246a", "#ebea25", "#000000", "#ffffff"])(
       expect(themeColorContrastRatio(accent.dark, surface)).toBeGreaterThanOrEqual(3);
   },
 );
+
+it("keeps gray picks gray", () => {
+  for (const color of ["#000000", "#ffffff", "#808080"]) {
+    for (const accent of Object.values(threadGroupAccent(color)))
+      expect(accent).toMatch(/^#(..)\1\1$/);
+  }
+});

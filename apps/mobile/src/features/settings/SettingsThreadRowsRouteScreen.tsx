@@ -503,6 +503,22 @@ export function SettingsThreadRowsRouteScreen() {
             />
           </View>
         </View>
+        <View className="rounded-full bg-grouped-card">
+          <Button
+            label={gt`Reset to default`}
+            tone="text"
+            fullWidth
+            disabled={!ready || isDefaultSidebarRowLayout(layout, MOBILE_DEFAULT_STORED_LAYOUT)}
+            onPress={() => {
+              void save({
+                transform: (current) => ({
+                  threadRowLayout: {},
+                  threadRowLayoutSetAt: editedAt(current),
+                }),
+              });
+            }}
+          />
+        </View>
         <SettingsSection
           title="Thread groups (BD)"
           footer="Row height inside your groups on this device. One-line rows show the project icon, title, bolt, and time or status. A folded group lists only the threads it keeps in view."
@@ -528,22 +544,6 @@ export function SettingsThreadRowsRouteScreen() {
             />
           </Menu>
         </SettingsSection>
-        <View className="rounded-full bg-grouped-card">
-          <Button
-            label={gt`Reset to default`}
-            tone="text"
-            fullWidth
-            disabled={!ready || isDefaultSidebarRowLayout(layout, MOBILE_DEFAULT_STORED_LAYOUT)}
-            onPress={() => {
-              void save({
-                transform: (current) => ({
-                  threadRowLayout: {},
-                  threadRowLayoutSetAt: editedAt(current),
-                }),
-              });
-            }}
-          />
-        </View>
         <SettingsSection
           title={gt`Swipe actions`}
           footer={gt`A full swipe runs the first button. Snooze opens a time picker.`}

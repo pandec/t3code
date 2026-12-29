@@ -33,11 +33,14 @@ const FOLDER_DOT_LABEL = {
   working: msg({ context: "project folder status, read after its name" })`, working`,
 } as const;
 
-/** The most urgent status of the threads a folded header hides, or nothing when none needs a look. */
-export function SidebarStatusDot(props: { threads: readonly EnvironmentThreadShell[] }) {
+/** The status `resolveDot` ranks most urgent among the threads, or nothing when none needs a look. */
+export function SidebarStatusDot(props: {
+  threads: readonly EnvironmentThreadShell[];
+  resolveDot: typeof resolveSidebarFolderDot;
+}) {
   const m = useMessages();
   const localLastVisitedAtById = useUiStateStore((state) => state.threadLastVisitedAtById);
-  const dot = resolveSidebarFolderDot(
+  const dot = props.resolveDot(
     props.threads.map((thread) => ({
       ...thread,
       lastVisitedAt: resolveThreadLastVisitedAt(
@@ -174,7 +177,9 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
             className="size-3 shrink-0 text-sidebar-muted-foreground"
           />
         ) : null}
-        {hiddenThreads.length > 0 ? <SidebarStatusDot threads={hiddenThreads} /> : null}
+        {hiddenThreads.length > 0 ? (
+          <SidebarStatusDot threads={hiddenThreads} resolveDot={resolveSidebarFolderDot} />
+        ) : null}
         {/* Widens to the new-thread button while it shows; empty, it also gives back its flex gap. */}
         <span
           className={cn(
