@@ -65,7 +65,7 @@ const run = Effect.fn("nitroRelease.run")(function* (
   }
 }, Effect.scoped);
 
-const buildNitroRelease = Effect.fn("buildNitroRelease")(function* (input: {
+export const buildNitroRelease = Effect.fn("buildNitroRelease")(function* (input: {
   readonly revision: string;
   readonly outputDir: string;
 }) {

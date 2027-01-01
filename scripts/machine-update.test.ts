@@ -422,8 +422,8 @@ it("builds one release for the NitroPCs that are behind dev and reports a rolled
   assert.include(deploy?.stdin, "function Invoke-Deploy");
 });
 
-it("builds nothing when every NitroPC runs dev, and stops all of them when the build fails", async () => {
-  const run = async (release: string) => {
+it("builds nothing when every NitroPC runs dev, and fails only the ones behind it when the build fails", async () => {
+  const run = async (release: string, otherRelease = release) => {
     const commands: string[] = [];
     const runner: CommandRunner = {
       dryRun: false,
@@ -445,7 +445,7 @@ it("builds nothing when every NitroPC runs dev, and stops all of them when the b
             target,
             local: false,
             branch: "dev",
-            release,
+            release: target === "one-nitropc" ? release : otherRelease,
             stage: { stage: "preflight", status: "OK" },
           })),
       },
@@ -464,12 +464,12 @@ it("builds nothing when every NitroPC runs dev, and stops all of them when the b
       ["OK", "SKIPPED", "SKIPPED"],
     ],
   });
-  assert.deepStrictEqual(await run("bbbbbbbb"), {
+  assert.deepStrictEqual(await run("bbbbbbbb", "aaaaaaaa"), {
     commands: ["git", "node"],
     exitCode: 1,
     stages: [
       ["OK", "FAILED", "SKIPPED"],
-      ["OK", "FAILED", "SKIPPED"],
+      ["OK", "SKIPPED", "SKIPPED"],
     ],
   });
 });

@@ -1565,7 +1565,7 @@ export async function runRemoteTarget(
 type NitroBuild =
   | { readonly status: "current" }
   | { readonly status: "built"; readonly revision: string; readonly release: NitroRelease }
-  | { readonly status: "failed"; readonly stage: StageResult };
+  | { readonly status: "failed"; readonly revision?: string; readonly stage: StageResult };
 
 /** One build serves every NitroPC in the run. Nothing is built when all of them run dev already. */
 async function buildNitroRelease(
@@ -1596,7 +1596,7 @@ async function buildNitroRelease(
   });
   const release = parseNitroRelease(build.stdoutTail);
   if (build.exitCode !== 0 || build.cancelled || release === undefined) {
-    return { status: "failed", stage: commandFailure("build", build) };
+    return { status: "failed", revision, stage: commandFailure("build", build) };
   }
   return { status: "built", revision, release };
 }
@@ -1624,6 +1624,12 @@ async function runNitroTarget(
   };
   dependencies.progress?.start(jobId, label, "build");
   const built = await build;
+  if (built.status === "current" || preflight.release === built.revision?.slice(0, 8)) {
+    return finish([
+      { stage: "build", status: "SKIPPED", detail: `already runs ${preflight.release ?? "dev"}` },
+      { stage: "service", status: "SKIPPED" },
+    ]);
+  }
   if (built.status === "failed") {
     return finish(
       [
@@ -1636,22 +1642,28 @@ async function runNitroTarget(
       buildLogPath,
     );
   }
-  if (built.status === "current" || preflight.release === built.revision.slice(0, 8)) {
-    return finish([
-      { stage: "build", status: "SKIPPED", detail: `already runs ${preflight.release ?? "dev"}` },
-      { stage: "service", status: "SKIPPED" },
-    ]);
-  }
   dependencies.progress?.stage(jobId, "service");
   const { archive, digest, nodeVersion } = built.release;
   const upload = await dependencies.runner.run({
     target,
     stage: "remote",
     command: "scp",
-    args: ["-q", ...SSH_OPTIONS, archive, `${target}:AppData/Local/Programs/NitroDev/downloads/`],
+    args: [
+      "-q",
+      ...SSH_OPTIONS,
+      archive,
+      `${target}:AppData/Local/Programs/NitroDev/downloads/nitro-${built.revision.slice(0, 8)}-${digest.slice(0, 8)}.tgz`,
+    ],
     logPath,
   });
-  if (upload.exitCode !== 0 || upload.cancelled) return finish(remoteResults(target, upload));
+  const serviceResult = (result: CommandResult): TargetResult =>
+    finish([
+      { stage: "build", status: "OK" },
+      result.exitCode === 0 && !result.cancelled
+        ? { stage: "service", status: "OK" }
+        : commandFailure("service", result),
+    ]);
+  if (upload.exitCode !== 0 || upload.cancelled) return serviceResult(upload);
   const deploy = buildNitroCommand(target, "remote", [
     "-Mode",
     "Deploy",
@@ -1662,7 +1674,7 @@ async function runNitroTarget(
     "-NodeVersion",
     nodeVersion,
   ]);
-  return finish(remoteResults(target, await dependencies.runner.run({ ...deploy, logPath })));
+  return serviceResult(await dependencies.runner.run({ ...deploy, logPath }));
 }
 
 function remainingLocalStages(

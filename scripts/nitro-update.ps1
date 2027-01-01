@@ -68,6 +68,25 @@ console.log(runs + ' ' + (tasks + agents));
   }
 }
 
+# Returns stdout. A tool that hangs after the server stopped must fail here, or no rollback runs.
+function Invoke-Tool($file, $arguments) {
+  $info = New-Object Diagnostics.ProcessStartInfo $file, $arguments
+  $info.UseShellExecute = $false
+  $info.RedirectStandardInput = $true
+  $info.RedirectStandardOutput = $true
+  $process = [Diagnostics.Process]::Start($info)
+  try {
+    $process.StandardInput.Close()
+    $output = $process.StandardOutput.ReadToEndAsync()
+    if (!$process.WaitForExit(30000) -or !$output.Wait(5000)) {
+      cmd.exe /d /c "taskkill.exe /PID $($process.Id) /T /F >nul 2>&1"
+      throw "$file did not finish in time"
+    }
+    if ($process.ExitCode) { throw "$file failed with exit code $($process.ExitCode)" }
+    $output.Result.Trim()
+  } finally { $process.Dispose() }
+}
+
 function Get-CpaToken($claude) {
   # The unsigned launchers in bin read the sealed token themselves. Without them, Claude Code and
   # Codex call the helper, so use the command that they are configured with.
@@ -84,9 +103,7 @@ function Get-CpaToken($claude) {
   if ([IO.File]::ReadAllText("$HOME\.codex\config.toml") -notmatch '(?m)^auth = .*Get-CpaToken\.ps1') {
     throw 'Codex is not set up for CLIProxyAPI'
   }
-  $token = cmd.exe /d /c $settings.apiKeyHelper
-  if ($LASTEXITCODE) { throw 'The CLIProxyAPI token helper failed' }
-  return $token
+  return Invoke-Tool "$env:SystemRoot\System32\cmd.exe" "/d /c $($settings.apiKeyHelper)"
 }
 
 # Errors here must never contain the token.
@@ -95,11 +112,12 @@ function Assert-Agents {
   if (!$line) { throw 'serve.cmd sets no PATH' }
   $inherited = $env:Path
   try {
-    # The T3 server looks in the registry PATH first, then in the PATH that serve.cmd gave it.
+    # The order of readWindowsRegistryPath in packages/shared/src/shell.ts: the PATH that serve.cmd
+    # gives the server, then the registry.
     $env:Path = @(
+      $line.Replace('%PATH%', '')
       [Environment]::GetEnvironmentVariable('Path', 'Machine')
       [Environment]::GetEnvironmentVariable('Path', 'User')
-      $line.Replace('%PATH%', '')
     ) -join ';'
     $paths = @{}
     foreach ($tool in 'claude', 'codex') {
@@ -107,8 +125,8 @@ function Assert-Agents {
       if (!$found -or !$found.Source.StartsWith("$root\", [StringComparison]::OrdinalIgnoreCase)) {
         throw "T3 Code does not find the NitroDev $tool on its PATH"
       }
-      $version = & $found.Source --version
-      if ($LASTEXITCODE -or !$version) { throw "$($found.Source) does not start" }
+      $version = Invoke-Tool $found.Source '--version'
+      if (!$version) { throw "$($found.Source) does not start" }
       $paths[$tool] = $found.Source
       "${tool}: $version ($($found.Source))"
     }
@@ -194,13 +212,27 @@ function Invoke-Deploy {
   if ($Revision -notmatch '^[a-f0-9]{40}$' -or $Digest -notmatch '^[a-f0-9]{64}$' -or
     $NodeVersion -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid release' }
   $ref = $Revision.Substring(0, 8)
+  $archive = "$root\downloads\nitro-$ref-$($Digest.Substring(0, 8)).tgz"
+  try {
+    # Windows releases the lock when this process ends. The task covers a switch that outlived it.
+    try { $lock = [IO.File]::Open("$root\update.lock", 'OpenOrCreate', 'ReadWrite', 'None') } catch { throw 'Another update is still running' }
+    $running = Get-ScheduledTask -TaskName $switchTask -ErrorAction SilentlyContinue
+    if ($running -and $running.State -in 'Running', 'Queued') { throw 'Another update is still running' }
+    Install-Release $ref $archive
+    Invoke-SwitchTask
+  } finally {
+    Remove-Item -LiteralPath $archive -ErrorAction SilentlyContinue
+    if ($lock) { $lock.Dispose() }
+  }
+}
+
+function Install-Release($ref, $archive) {
   $active = Get-ActiveRelease
   if ($active.Release -eq $ref) { throw "$ref is already active" }
   $newNode = "node-v$NodeVersion-win-x64"
   $node = "$root\$newNode\node.exe"
   if (!(Test-Path $node)) { throw "Install $newNode in $root first" }
 
-  $archive = "$root\downloads\nitro-$ref.tgz"
   if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $Digest) { throw 'Archive checksum mismatch' }
   $runtime = "$root\releases\$ref"
   # A release that never became active, or was rolled back, is safe to replace.
@@ -208,7 +240,6 @@ function Invoke-Deploy {
   New-Item -ItemType Directory $runtime | Out-Null
   & "$env:SystemRoot\System32\tar.exe" -xzf $archive -C $runtime
   if ($LASTEXITCODE -or !(Test-Path "$runtime\dist\client\index.html")) { throw 'Extraction failed' }
-  Remove-Item -LiteralPath $archive
   & $node "$runtime\dist\bin.mjs" --version
   if ($LASTEXITCODE) { throw 'Runtime check failed' }
   Push-Location $runtime
@@ -223,13 +254,9 @@ function Invoke-Deploy {
   if ($LASTEXITCODE) { throw 'Could not fetch dev' }
   git merge --quiet --ff-only $Revision
   if ($LASTEXITCODE -or (git rev-parse HEAD) -ne $Revision) { throw 'Could not fast-forward the checkout' }
-
-  Invoke-SwitchTask
 }
 
 function Invoke-SwitchTask {
-  $existing = Get-ScheduledTask -TaskName $switchTask -ErrorAction SilentlyContinue
-  if ($existing -and $existing.State -eq 'Running') { throw 'Another update is still running' }
   if (Test-Path $result) { Remove-Item -LiteralPath $result }
   $file = "$root\update.ps1"
   [IO.File]::WriteAllText($file, $source, $utf8)
@@ -290,7 +317,9 @@ function Restore-Release($before, $saved) {
       Remove-Item "$data\statev2.sqlite*"
       Copy-Item "$saved\statev2.sqlite*" $data
     }
-  } catch { throw (@($problems) + "The database was not restored from ${saved}, so the server stays down: $_" -join '. ') }
+    # The new release would migrate the restored database again.
+    if (![IO.File]::ReadAllText($launcher).Contains("\releases\$($before.Release)\")) { throw "$launcher still starts the new release" }
+  } catch { throw (@($problems) + "The server stays down. Its database backup is in ${saved}: $_" -join '. ') }
   Start-ScheduledTask -TaskName $task
   try { Wait-Server $before.Release } catch { $problems += "$_" }
   if ($problems) { throw ($problems -join '. ') }
