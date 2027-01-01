@@ -1574,7 +1574,11 @@ async function buildNitroRelease(
   dependencies: UpdateDependencies,
   logPath: string | undefined,
 ): Promise<NitroBuild> {
-  const target = preflights[0]!.target;
+  // A dry run simulates failures per target, and any NitroPC's build failure fails the shared build.
+  const { target } =
+    preflights.find((preflight) =>
+      dependencies.runner.simulatedFailure?.(preflight.target, "build"),
+    ) ?? preflights[0]!;
   const request = { target, stage: "build", logPath } as const;
   const remote = await dependencies.runner.run({
     ...request,
@@ -1624,7 +1628,10 @@ async function runNitroTarget(
   };
   dependencies.progress?.start(jobId, label, "build");
   const built = await build;
-  if (built.status === "current" || preflight.release === built.revision?.slice(0, 8)) {
+  if (
+    built.status === "current" ||
+    (preflight.release !== undefined && preflight.release === built.revision?.slice(0, 8))
+  ) {
     return finish([
       { stage: "build", status: "SKIPPED", detail: `already runs ${preflight.release ?? "dev"}` },
       { stage: "service", status: "SKIPPED" },

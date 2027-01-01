@@ -474,6 +474,28 @@ it("builds nothing when every NitroPC runs dev, and fails only the ones behind i
   });
 });
 
+it.each(["one-nitropc", "two-nitropc"] as const)(
+  "a dry run reports a simulated build failure on %s for the shared build",
+  async (host) => {
+    const failures = parseSimulatedFailures([`${host}:build`]);
+    const execution = await executeUpdatePlan(
+      { remoteTargets: ["one-nitropc", "two-nitropc"] },
+      {
+        ...testDependencies(createDryRunRunner(failures, () => undefined)),
+        inspectPlan: undefined,
+      },
+    );
+    assert.deepStrictEqual(
+      execution.results.map(({ stages }) => stages.map(({ status }) => status)),
+      [
+        ["OK", "FAILED", "SKIPPED"],
+        ["OK", "FAILED", "SKIPPED"],
+      ],
+    );
+    assert.equal(resultExitCode(execution), 1);
+  },
+);
+
 it("constructs and classifies the remote desktop command", () => {
   const command = buildRemoteCommand("grey-mac");
   assert.equal(command.command, "ssh");
