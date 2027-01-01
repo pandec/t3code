@@ -42,6 +42,8 @@
         "mobile-behavior/fake-fx.ts",
         "mobile-behavior/run.ts",
         "mobile-native-client.ts",
+        // machine-update.ts spawns it by path.
+        "nitro-release.ts",
         // e2e loads its config and the scenarios by path, and starts the app script.
         "e2e.config.ts",
         "prove-scenario.ts",
