@@ -1,7 +1,8 @@
-# Private fork: runs on a NitroPC. machine-update.ts sends it over SSH on stdin, so nothing is
-# installed there and Preflight leaves no file behind. Windows PowerShell 5.1, ASCII only.
+# Private fork: runs on a NitroPC. machine-update.ts sends it over SSH on stdin, and Preflight leaves
+# no file behind. Deploy prepares the release, then runs Switch as a scheduled task, because a lost
+# SSH session kills its processes and would leave the server down. Windows PowerShell 5.1, ASCII only.
 param(
-  [Parameter(Mandatory = $true)][ValidateSet('Preflight', 'Deploy')][string]$Mode,
+  [Parameter(Mandatory = $true)][ValidateSet('Preflight', 'Deploy', 'Switch')][string]$Mode,
   [string]$Revision,
   [string]$Digest,
   [string]$NodeVersion
@@ -13,6 +14,9 @@ $repo = "$HOME\repos\t3code"
 $data = "$HOME\.t3\userdata"
 $launcher = "$root\bin\t3.cmd"
 $task = "T3 Code - $env:USERNAME"
+$switchTask = "T3 Code update - $env:USERNAME"
+$result = "$root\update-result.txt"
+$source = $MyInvocation.MyCommand.ScriptBlock.ToString()
 $utf8 = New-Object Text.UTF8Encoding $false
 $latin1 = [Text.Encoding]::GetEncoding(28591)
 
@@ -36,22 +40,31 @@ function Test-Server($release) {
 function Assert-Idle($active) {
   # The task can read Ready while its server still runs, so ask the server.
   if (!(Test-Server $active.Release)) { throw "T3 Code is not running on $($active.Release)" }
-  # Single quotes and backticks only: PowerShell 5.1 drops double quotes from native arguments.
+  # Like hasProviderWork in apps/server/src/background/KeepAwake.ts, plus monitors and background
+  # commands, which a restart ends too. Single quotes and backticks only, because PowerShell 5.1
+  # drops double quotes from native arguments.
   $query = @'
 const { DatabaseSync } = require('node:sqlite');
 const db = new DatabaseSync(process.argv[1], { readOnly: true });
 const count = (sql) => db.prepare(sql).get().n;
-const runs = count(`SELECT count(*) n FROM orchestration_v2_projection_runs
-  WHERE status IN ('preparing', 'starting', 'running', 'waiting')`);
-const tasks = count(`SELECT count(*) n FROM orchestration_v2_projection_provider_threads
-  WHERE json_array_length(payload_json, '$.pendingBackgroundTasks') > 0`);
-console.log(runs + ' ' + tasks);
+const live = `EXISTS (SELECT 1 FROM orchestration_v2_projection_threads t
+  WHERE t.thread_id = work.thread_id AND t.deleted_at IS NULL)`;
+const runs = count(`SELECT count(*) n FROM orchestration_v2_projection_runs work
+  WHERE status IN ('queued', 'preparing', 'starting', 'running', 'waiting') AND ${live}
+    AND NOT (status = 'queued' AND json_extract(payload_json, '$.queueHeld') IS 1)`);
+const tasks = count(`SELECT count(*) n FROM orchestration_v2_projection_provider_threads work
+  WHERE json_array_length(payload_json, '$.pendingBackgroundTasks') > 0 AND ${live}`);
+const agents = count(`SELECT count(*) n FROM orchestration_v2_projection_subagents work
+  WHERE origin = 'provider_native' AND status = 'running' AND ${live}
+    AND NOT EXISTS (SELECT 1 FROM orchestration_v2_projection_threads t
+      WHERE t.thread_id = work.thread_id AND t.archived_at IS NOT NULL)`);
+console.log(runs + ' ' + (tasks + agents));
 '@
   $counts = & "$root\$($active.Node)\node.exe" -e $query "$data\statev2.sqlite"
   if ($LASTEXITCODE -or $counts -notmatch '^\d+ \d+$') { throw 'Could not read the thread state' }
   if ($counts -ne '0 0') {
     $runs, $tasks = $counts -split ' '
-    throw "T3 Code is busy: $runs active runs, $tasks threads with background work"
+    throw "T3 Code is busy: $runs active runs, $tasks background tasks or subagents"
   }
 }
 
@@ -160,12 +173,8 @@ function Set-NodePin($from, $to) {
     $text = $latin1.GetString([IO.File]::ReadAllBytes($file))
     if ($text.Contains($from)) { [IO.File]::WriteAllBytes($file, $latin1.GetBytes($text.Replace($from, $to))) }
   }
-  # [Environment]::SetEnvironmentVariable would flatten %VAR% entries.
-  $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
-  try {
-    $userPath = [string]$key.GetValue('Path', '', 'DoNotExpandEnvironmentNames')
-    if ($userPath.Contains($from)) { $key.SetValue('Path', $userPath.Replace($from, $to), $key.GetValueKind('Path')) }
-  } finally { $key.Close() }
+  $userPath = Get-UserPath
+  if ($userPath.Contains($from)) { Set-UserPath $userPath.Replace($from, $to) }
 }
 
 function Invoke-Preflight {
@@ -215,13 +224,93 @@ function Invoke-Deploy {
   git merge --quiet --ff-only $Revision
   if ($LASTEXITCODE -or (git rev-parse HEAD) -ne $Revision) { throw 'Could not fast-forward the checkout' }
 
+  Invoke-SwitchTask
+}
+
+function Invoke-SwitchTask {
+  $existing = Get-ScheduledTask -TaskName $switchTask -ErrorAction SilentlyContinue
+  if ($existing -and $existing.State -eq 'Running') { throw 'Another update is still running' }
+  if (Test-Path $result) { Remove-Item -LiteralPath $result }
+  $file = "$root\update.ps1"
+  [IO.File]::WriteAllText($file, $source, $utf8)
+  $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument (
+    "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$file`" -Mode Switch -Revision $Revision -NodeVersion $NodeVersion")
+  # S4U is how the server itself runs. By default a task would not start, or would stop, on battery.
+  $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType S4U -RunLevel Highest
+  $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 30)
+  Register-ScheduledTask -TaskName $switchTask -Action $action -Principal $principal -Settings $settings -Force | Out-Null
+  Start-ScheduledTask -TaskName $switchTask
+  $deadline = (Get-Date).AddMinutes(12)
+  while (!(Test-Path $result)) {
+    if ((Get-Date) -gt $deadline) { throw "The update still runs. Its result will be in $result" }
+    Start-Sleep -Seconds 1
+  }
+  Unregister-ScheduledTask -TaskName $switchTask -Confirm:$false
+  $code, $text = [IO.File]::ReadAllText($result) -split "`n", 2
+  if ($code.Trim() -ne '0') { throw $text.Trim() }
+  $text.Trim()
+}
+
+# Antivirus and indexing can hold a file for a moment.
+function Invoke-Retry($action) {
+  for ($try = 1; ; $try++) {
+    try { & $action; return } catch { if ($try -ge 10) { throw }; Start-Sleep -Seconds 1 }
+  }
+}
+
+function Get-UserPath {
+  $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment')
+  try { [string]$key.GetValue('Path', '', 'DoNotExpandEnvironmentNames') } finally { $key.Close() }
+}
+
+function Set-UserPath($value) {
+  # [Environment]::SetEnvironmentVariable would flatten %VAR% entries.
+  $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
+  try { $key.SetValue('Path', $value, $key.GetValueKind('Path')) } finally { $key.Close() }
+}
+
+function Restore-Release($before, $saved) {
+  # Without the stop, the new server still owns the database, so nothing may be restored under it.
+  Stop-Server
+  $problems = @()
+  foreach ($file in $before.Files.Keys) {
+    try {
+      Invoke-Retry {
+        if ([Convert]::ToBase64String([IO.File]::ReadAllBytes($file)) -cne [Convert]::ToBase64String($before.Files[$file])) {
+          [IO.File]::WriteAllBytes($file, $before.Files[$file])
+        }
+      }
+    } catch { $problems += "$file was not restored: $_" }
+  }
+  try { if ((Get-UserPath) -cne $before.UserPath) { Set-UserPath $before.UserPath } } catch { $problems += "The user PATH was not restored: $_" }
+  # The new server may have migrated the database, which the old one cannot be trusted to open. An
+  # old server without its database would start an empty one, so a failure here must end the rollback.
+  try {
+    Invoke-Retry {
+      Remove-Item "$data\statev2.sqlite*"
+      Copy-Item "$saved\statev2.sqlite*" $data
+    }
+  } catch { throw (@($problems) + "The database was not restored from ${saved}, so the server stays down: $_" -join '. ') }
+  Start-ScheduledTask -TaskName $task
+  try { Wait-Server $before.Release } catch { $problems += "$_" }
+  if ($problems) { throw ($problems -join '. ') }
+}
+
+function Invoke-Switch {
+  $ref = $Revision.Substring(0, 8)
+  $newNode = "node-v$NodeVersion-win-x64"
+  $active = Get-ActiveRelease
   # A failure here, before the stop, leaves the old server running. It also proves that a failure
   # of the same check after the switch comes from the update.
   Assert-Agents | Out-Null
-  Assert-Idle $active
+  $before = @{ Release = $active.Release; Files = @{}; UserPath = Get-UserPath }
+  foreach ($file in $launcher, "$root\serve.cmd", "$root\open-t3.ps1", "$root\Sync-NitroAccess.ps1") {
+    if (Test-Path $file) { $before.Files[$file] = [IO.File]::ReadAllBytes($file) }
+  }
   $next = $active.Text.Replace("\releases\$($active.Release)\", "\releases\$ref\").Replace($active.Node, $newNode)
   $saved = "$root\backups\before-$ref"
   $switched = $false
+  Assert-Idle $active
   try {
     Stop-Server
     New-Item -ItemType Directory $saved -Force | Out-Null
@@ -231,21 +320,15 @@ function Invoke-Deploy {
     $switched = $true
     [IO.File]::WriteAllText($launcher, $next, $utf8)
     if ($active.Node -ne $newNode) { Set-NodePin $active.Node $newNode }
+    # Before the start: once clients reach the new server, restoring the database would lose their work.
+    Assert-Agents
     Start-ScheduledTask -TaskName $task
     Wait-Server $ref
-    Assert-Agents
   } catch {
     $reason = "$_"
-    if ($switched) {
-      Stop-Server
-      [IO.File]::WriteAllText($launcher, $active.Text, $utf8)
-      if ($active.Node -ne $newNode) { Set-NodePin $newNode $active.Node }
-      # The new server may have migrated the database, which the old one cannot be trusted to open.
-      Remove-Item "$data\statev2.sqlite*"
-      Copy-Item "$saved\statev2.sqlite*" $data
-    }
-    Start-ScheduledTask -TaskName $task
-    try { Wait-Server $active.Release } catch { throw "$reason. Then the rollback failed: $_" }
+    try {
+      if ($switched) { Restore-Release $before $saved } else { Start-ScheduledTask -TaskName $task; Wait-Server $active.Release }
+    } catch { throw "$reason. The rollback to $($active.Release) had problems: $_" }
     throw "$reason. Rolled back to $($active.Release)"
   }
   "$env:COMPUTERNAME now runs $ref"
@@ -254,7 +337,11 @@ function Invoke-Deploy {
 try {
   if ($env:COMPUTERNAME -notlike '*-NitroPC' -or !(Test-Path $launcher)) { throw 'This is not a NitroPC with T3 Code' }
   $env:Path = "$root\Git\cmd;$env:Path"
-  if ($Mode -eq 'Preflight') { Invoke-Preflight } else { Invoke-Deploy }
+  if ($Mode -eq 'Switch') {
+    try { $report = "0`n$(Invoke-Switch | Out-String)" } catch { $report = "47`n$_" }
+    [IO.File]::WriteAllText("$result.tmp", $report, $utf8)
+    Move-Item -LiteralPath "$result.tmp" -Destination $result -Force
+  } elseif ($Mode -eq 'Deploy') { Invoke-Deploy } else { Invoke-Preflight }
   exit 0
 } catch {
   [Console]::Error.WriteLine("$_")
