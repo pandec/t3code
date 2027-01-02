@@ -1341,7 +1341,11 @@ export function ExistingThreadSettingsRouteScreen({
       onPromptChange={(text) => setComposerDraftText(draftKey, text)}
       reportedModelSelection={reportedModelSelection}
       onSelectModel={(option) => {
-        const selection = withStoredThreadModelOptions(option, selectedThread.modelSelection);
+        const selection = withStoredThreadModelOptions(
+          option,
+          selectedThread.modelSelection,
+          modelSelection,
+        );
         rememberModelOptions(selection);
         updateModelSelection(selection);
       }}

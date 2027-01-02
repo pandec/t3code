@@ -2019,6 +2019,30 @@ describe("composerDraftStore modelSelection", () => {
     );
   });
 
+  it("keeps a conversation's own option on its draft and out of every remembered pick", () => {
+    const store = useComposerDraftStore.getState();
+    const picked = { effort: "max", autoCompact: "full" };
+    const model = "claude-opus-5-6";
+    store.setProviderModelOptions(threadRef, CLAUDE_AGENT_DRIVER, toSelections(picked), {
+      model,
+      persistSticky: true,
+    });
+    const remembered = modelSelection(CLAUDE_AGENT_DRIVER, model, { effort: "max" });
+    expect(
+      draftFor(threadId, TEST_ENVIRONMENT_ID)?.modelSelectionByProvider[CLAUDE_AGENT_INSTANCE],
+    ).toEqual(modelSelection(CLAUDE_AGENT_DRIVER, model, picked));
+    expect(
+      useComposerDraftStore.getState().stickyOptionsByModelByProvider[CLAUDE_AGENT_INSTANCE]?.[
+        model
+      ],
+    ).toEqual(remembered.options);
+
+    store.setStickyModelSelection(modelSelection(CLAUDE_AGENT_DRIVER, model, picked));
+    expect(
+      useComposerDraftStore.getState().stickyModelSelectionByProvider[CLAUDE_AGENT_INSTANCE],
+    ).toEqual(remembered);
+  });
+
   describe("seeded draft model on a started thread", () => {
     const providers: ReadonlyArray<ServerProvider> = [
       {

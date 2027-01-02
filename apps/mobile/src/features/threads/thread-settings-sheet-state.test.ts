@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
 
+import { withStoredModelOptions } from "@t3tools/client-runtime/model-option-memory";
 import type { ProviderOptionSelection } from "@t3tools/contracts/model";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { getProviderOptionDescriptors } from "@t3tools/shared/model";
@@ -108,6 +109,25 @@ describe("thread settings sheet state", () => {
       remembered,
     );
     expect(pending?.selection).toEqual(withRememberedModelOptions(pressed.selection));
+  });
+
+  it("keeps a thread's own option across a model switch without remembering it", () => {
+    const own = { id: "autoCompact", value: "full" };
+    const effort = { id: "effort", value: "high" };
+    const pressed = modelOption("gpt-other");
+    rememberModelOptions({ ...pressed.selection, options: [effort, own] });
+
+    const restored = withRememberedModelOptions(pressed.selection);
+    expect(restored.options).toEqual([effort]);
+    // The thread still stores what it ran with before the pick that is being saved.
+    const thread = { ...pressed.selection, model: "gpt-thread" };
+    const full = { ...thread, options: [own] };
+    const cleared = { ...thread, options: [{ id: "autoCompact", value: "default" }] };
+    expect(withStoredModelOptions(restored, thread, full).options).toEqual([effort, own]);
+    expect(withStoredModelOptions(restored, full, cleared).options).toEqual([
+      effort,
+      ...cleared.options,
+    ]);
   });
 
   it("cannot select a model after sign-out removes it from the catalog", () => {

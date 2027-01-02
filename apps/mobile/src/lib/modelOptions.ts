@@ -330,9 +330,10 @@ export function resolveThreadModelSelection(
 export function withStoredThreadModelOptions(
   option: ModelOption,
   stored: ModelSelection,
+  shown: ModelSelection,
 ): ModelSelection {
   return normalizeSelectionOptions(
-    withStoredModelOptions(option.selection, stored),
+    withStoredModelOptions(option.selection, stored, shown),
     option.providerDriver,
     option.capabilities,
   );

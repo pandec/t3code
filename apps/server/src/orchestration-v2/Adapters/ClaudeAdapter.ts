@@ -2958,16 +2958,44 @@ function claudeModelCatalogForSettings(settings: ClaudeSettings | undefined): Cl
     : scopeClaudeModelCatalog(BUNDLED_CLAUDE_MODEL_CATALOG, settings.customModels);
 }
 
-/** Thinking requires a new process. Clearing effort also requires one to reload user settings instead of model defaults. */
+/** The thread's window, else the instance's. Undefined leaves Claude's own settings in charge. */
+function claudeAutoCompactWindow(
+  selection: CompiledClaudeModelSelection,
+  settings: Pick<ClaudeSettings, "autoCompactWindow"> | undefined,
+): string | undefined {
+  return selection.autoCompactWindow ?? (settings?.autoCompactWindow || undefined);
+}
+
+/**
+ * Thinking requires a new process. Clearing effort also requires one to reload user settings instead of model defaults.
+ * So does clearing the auto-compact window, whose env var Claude Code keeps, unless another value replaces it.
+ */
 function canApplyClaudeSelectionLive(
   live: CompiledClaudeModelSelection,
   next: CompiledClaudeModelSelection,
+  settings: Pick<ClaudeSettings, "autoCompactWindow">,
 ): boolean {
   return (
     live.settings.alwaysThinkingEnabled === next.settings.alwaysThinkingEnabled &&
     (next.effort !== undefined || live.effort === undefined) &&
-    live.pinnedAlias === next.pinnedAlias
+    live.pinnedAlias === next.pinnedAlias &&
+    (live.autoCompactWindow === next.autoCompactWindow ||
+      claudeAutoCompactWindow(next, settings) !== undefined)
   );
+}
+
+function claudeAutoCompactSettings(
+  autoCompactWindow: string,
+  settings: ClaudeAgentSdkQueryOptions["settings"],
+) {
+  return {
+    autoCompactWindow: Number(autoCompactWindow),
+    env: {
+      ...(typeof settings === "object" ? settings.env : {}),
+      // Claude Code ranks this env var above the autoCompactWindow setting.
+      CLAUDE_CODE_AUTO_COMPACT_WINDOW: autoCompactWindow,
+    },
+  };
 }
 
 function claudeLiveSelectionFlagSettings(
@@ -3238,10 +3266,7 @@ export function makeClaudeQueryOptions(input: {
       : typeof input.sdkSettings === "object" && input.sdkSettings !== null
         ? ({ ...input.sdkSettings, ...selectionSettings } as ClaudeSdkSettings)
         : selectionSettings;
-  const autoCompactWindow =
-    input.settings?.autoCompactWindow === undefined || input.settings.autoCompactWindow.length === 0
-      ? undefined
-      : input.settings.autoCompactWindow;
+  const autoCompactWindow = claudeAutoCompactWindow(compiledSelection, input.settings);
   const compactQuerySettings =
     autoCompactWindow === undefined
       ? querySettings
@@ -6555,7 +6580,7 @@ interface ActiveClaudeTurnContext {
   input: ProviderAdapter.ProviderAdapterTurnInput;
   // Loaded at turn start; a catalog refresh applies from the next turn.
   readonly modelCatalog: ClaudeModelCatalog;
-  readonly autoCompactWindow: string;
+  autoCompactWindow: string;
   readonly canPrepareCompaction: Deferred.Deferred<boolean>;
   nativeThreadId: string;
   readonly nativeTurnId: string;
@@ -7639,6 +7664,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
     cwd: string | null,
     modelSelection: ModelSelection,
     launchArgSettings: ClaudeSdkSettings | undefined,
+    processSelection: CompiledClaudeModelSelection,
   ) {
     const launchEnvString = (name: string) => {
       const value = launchArgSettings?.env?.[name];
@@ -7668,8 +7694,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
       (entry) => typeof entry?.autoCompactEnabled === "boolean",
     );
     if (explicitEnabled?.autoCompactEnabled === false) return "";
-    if (adapterOptions.settings.autoCompactWindow !== "")
-      return adapterOptions.settings.autoCompactWindow;
+    const configuredWindow = claudeAutoCompactWindow(processSelection, adapterOptions.settings);
+    if (configuredWindow !== undefined) return configuredWindow;
     const validWindow = (value: unknown) => {
       const selected = Option.getOrUndefined(decodeClaudeCompactWindow(value));
       return typeof selected === "number" && selected >= 100_000 && selected <= 1_000_000
@@ -15022,11 +15048,13 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                   liveQuery.contextMeter.contextWindow = undefined;
                 }
                 // The CLI switched but kept its effort and settings: the next turn applies the thread's.
+                const { autoCompactWindow } = liveQuery.selection;
                 liveQuery.selection = {
                   ...compileClaudeModelSelection(
                     { ...selection, model: to },
                     yield* routedCatalogFor(liveQuery),
                   ),
+                  autoCompactWindow,
                   queryIdentity: "",
                 };
                 autoCompactThresholds.delete(liveQuery.nativeThreadId);
@@ -17295,6 +17323,11 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         const routedCatalogFor = (live: ClaudeLiveQueryContext) =>
           routeModelCatalog(modelCatalog, live.settingsCwd, live.launchArgSettings);
 
+        const canAdoptSelectionLive = (
+          live: CompiledClaudeModelSelection,
+          next: CompiledClaudeModelSelection,
+        ) => canApplyClaudeSelectionLive(live, next, adapterOptions.settings);
+
         const applySelectionLiveUnlocked = Effect.fnUntraced(function* (
           live: ClaudeLiveQueryContext,
           selection: CompiledClaudeModelSelection,
@@ -17305,6 +17338,12 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             const running = yield* Ref.get(activeTurn);
             if (running !== null) running.fastRequested = false;
           }
+          // An unknown identity leaves the window unknown too.
+          const autoCompactWindow =
+            live.selection.queryIdentity === "" ||
+            live.selection.autoCompactWindow !== selection.autoCompactWindow
+              ? claudeAutoCompactWindow(selection, adapterOptions.settings)
+              : undefined;
           // Preserve launcher-selected models unless the model changed or a failed update left it unknown.
           yield* (
             live.selection.queryIdentity === "" ||
@@ -17313,7 +17352,12 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               : Effect.void
           ).pipe(
             Effect.andThen(
-              live.query.applyFlagSettings(claudeLiveSelectionFlagSettings(selection)),
+              live.query.applyFlagSettings({
+                ...claudeLiveSelectionFlagSettings(selection),
+                ...(autoCompactWindow === undefined
+                  ? {}
+                  : claudeAutoCompactSettings(autoCompactWindow, live.options.settings)),
+              }),
             ),
             Effect.tapError(() =>
               Effect.sync(() => {
@@ -17332,7 +17376,17 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           autoCompactThresholds.delete(live.nativeThreadId);
           // The running turn reads the new model's point on its next usage.
           const turn = yield* Ref.get(activeTurn);
-          if (turn !== null) autoCompactThresholdReads.delete(turn);
+          if (turn !== null) {
+            autoCompactThresholdReads.delete(turn);
+            if (autoCompactWindow !== undefined) {
+              turn.autoCompactWindow = yield* resolveAutoCompactWindow(
+                live.settingsCwd,
+                turn.input.modelSelection,
+                live.launchArgSettings,
+                selection,
+              );
+            }
+          }
         });
         const applySelectionLive = (
           live: ClaudeLiveQueryContext,
@@ -17433,7 +17487,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             yield* awaitSelectionApply;
             if (
               existing.selection.queryIdentity !== continuationSelection.queryIdentity &&
-              canApplyClaudeSelectionLive(existing.selection, continuationSelection) &&
+              canAdoptSelectionLive(existing.selection, continuationSelection) &&
               (existing.selection.apiModelId === continuationSelection.apiModelId ||
                 existing.openedPermissionMode === queryPolicy.permissionMode)
             ) {
@@ -17540,7 +17594,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             !hasClaudeQueryEnded(existing) &&
             !replaceIdleProcess &&
             (existing.selection.queryIdentity === compiledSelection.queryIdentity ||
-              (canApplyClaudeSelectionLive(existing.selection, compiledSelection) &&
+              (canAdoptSelectionLive(existing.selection, compiledSelection) &&
                 (existing.selection.apiModelId === compiledSelection.apiModelId ||
                   existing.openedPermissionMode === queryPolicy.permissionMode)));
           // Switching off the gateway revokes the CLI's URLs without changing the configured commands.
@@ -18302,6 +18356,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               querySession.settingsCwd,
               turnInput.modelSelection,
               querySession.launchArgSettings,
+              querySession.selection,
             );
             const context: ActiveClaudeTurnContext = {
               input:
@@ -18925,7 +18980,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             const liveSteerSelection =
               steerSelection !== undefined &&
               existing.selection.queryIdentity !== steerSelection.queryIdentity &&
-              canApplyClaudeSelectionLive(existing.selection, steerSelection) &&
+              canAdoptSelectionLive(existing.selection, steerSelection) &&
               (existing.selection.apiModelId === steerSelection.apiModelId ||
                 existing.openedPermissionMode === currentTurn.queryPolicy.permissionMode)
                 ? steerSelection
@@ -19353,6 +19408,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             ...baseSettings
           } = typeof settings === "object" ? settings : {};
           const selection = live.selection;
+          const autoCompactWindow = claudeAutoCompactWindow(selection, adapterOptions.settings);
           const query = yield* Effect.acquireRelease(
             queryRunner.open({
               threadId,
@@ -19369,6 +19425,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 ),
                 settings: {
                   ...baseSettings,
+                  ...(autoCompactWindow === undefined
+                    ? {}
+                    : claudeAutoCompactSettings(autoCompactWindow, settings)),
                   ...selection.settings,
                   precomputeCompactionEnabled: false,
                 },
@@ -20073,7 +20132,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             );
             if (
               live.selection.queryIdentity === selection.queryIdentity ||
-              !canApplyClaudeSelectionLive(live.selection, selection)
+              !canAdoptSelectionLive(live.selection, selection)
             ) {
               live.pendingSelection = undefined;
               return;

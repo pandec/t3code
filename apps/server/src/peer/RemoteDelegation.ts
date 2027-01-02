@@ -40,6 +40,7 @@ import * as Stream from "effect/Stream";
 import * as Tool from "effect/ai/Tool";
 import { withExecutedModelNote } from "@t3tools/provider-core/server/subagentProjection";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
+import { withoutThreadOnlyOptions } from "@t3tools/shared/model";
 import { projectsWithRepository } from "@t3tools/shared/repositoryProjects";
 
 import type * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
@@ -316,7 +317,7 @@ const make = Effect.gen(function* () {
       const { target } = input;
       // The provider and model inherit as they do for a task here. Another
       // provider there has no model to inherit, so the caller names one.
-      const inherited = parent.thread.modelSelection;
+      const inherited = withoutThreadOnlyOptions(parent.thread.modelSelection);
       const instanceId =
         target.driverKind === undefined
           ? (target.providerInstanceId ?? inherited.instanceId)

@@ -246,6 +246,30 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     }).pipe(Effect.provide(layerServerSettings())),
   );
 
+  it.effect("never saves a choice about one conversation as a default model option", () =>
+    Effect.gen(function* () {
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      const projectId = ProjectId.make("project-auto-compact");
+      const effort = { id: "effort", value: "high" };
+      const picked = createModelSelection(ProviderInstanceId.make("claudeAgent"), "opus", [
+        effort,
+        { id: "autoCompact", value: "full" },
+      ]);
+      const settings = yield* service.updateSettings({
+        defaultModelSelection: picked,
+        textGenerationModelSelection: picked,
+        projectSettingsOverrides: { [projectId]: { defaultModelSelection: picked } },
+      });
+      for (const saved of [
+        settings.defaultModelSelection,
+        settings.textGenerationModelSelection,
+        settings.projectSettingsOverrides[projectId]?.defaultModelSelection,
+      ]) {
+        assert.deepEqual(saved?.options, [effort]);
+      }
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
   it.effect("reads telemetry as off from a settings file that exists but cannot be read", () =>
     Effect.gen(function* () {
       const { settingsPath } = yield* ServerConfig.ServerConfig;

@@ -653,6 +653,39 @@ export function createModelSelection(
   return selections.length > 0 ? { ...base, options: selections } : base;
 }
 
+/** Claude's per-thread choice of when to compact. */
+export const AUTO_COMPACT_OPTION_ID = "autoCompact";
+
+// Choices about one conversation. Defaults, remembered picks, new threads, and delegated tasks
+// start without them.
+const THREAD_ONLY_OPTION_IDS: ReadonlySet<string> = new Set([AUTO_COMPACT_OPTION_ID]);
+
+export function isThreadOnlyOption(option: { readonly id: string }): boolean {
+  return THREAD_ONLY_OPTION_IDS.has(option.id);
+}
+
+export function withoutThreadOnlyOptions(selection: ModelSelection): ModelSelection {
+  if (!selection.options?.some(isThreadOnlyOption)) return selection;
+  return createModelSelection(
+    selection.instanceId,
+    selection.model,
+    selection.options.filter((option) => !isThreadOnlyOption(option)),
+  );
+}
+
+/** A model switch inside one conversation keeps the choices `current` shows for it. */
+export function withThreadOnlyOptionsFrom(
+  selection: ModelSelection,
+  current: ModelSelection | null | undefined,
+): ModelSelection {
+  if (current?.instanceId !== selection.instanceId) return selection;
+  const own = current.options?.filter(isThreadOnlyOption) ?? [];
+  const rest = withoutThreadOnlyOptions(selection);
+  return own.length === 0
+    ? rest
+    : createModelSelection(rest.instanceId, rest.model, [...(rest.options ?? []), ...own]);
+}
+
 // A queued turn keeps its other explicit choices even if the catalog changed while offline.
 export function normalizeQueuedCodexEffort(
   selection: ModelSelection,

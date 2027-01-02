@@ -43,7 +43,9 @@ When Claude enters or leaves a worktree during a session, the thread follows it:
 
 ## Compact long conversations
 
-- **Auto-compact threshold**: Set **Auto-compact after** (`100000`–`1000000` tokens) in the Claude instance settings to trigger summarization earlier without changing the model's context window.
+- **Auto-compact threshold**: Set **Auto-compact after** (`100000`–`1000000` tokens) in the Claude instance settings to trigger summarization earlier without changing the model's context window. The context meter then counts up to the point where Claude compacts, and turns red only past it.
+- **One long thread**: In a thread's model options, set **Auto-compact** to **Full 1M** to let that conversation fill a 1M window before Claude compacts it, at about 967k tokens. It overrides **Auto-compact after** for that thread only. New threads and delegated tasks start on **Default**, and a fork keeps the choice. Opus 4.6 and Sonnet 4.6, where you pick the context window yourself, don't have it. Switching the thread to a model without the option and back returns it to **Default**. It doesn't turn compaction back on if you disabled it in Claude's settings.
+  - Changing it keeps the conversation. If **Auto-compact after** is empty, going back to **Default** restarts Claude with your next message, so finish or stop its background commands first.
 - **Background compaction** in **Settings → Labs** lets T3 prepare a summary on a copy of the conversation. Each summary [counts toward Claude usage](https://code.claude.com/docs/en/settings-reference#precomputecompactionenabled), even if you never use it. Set `"precomputeCompactionEnabled": false` in Claude's settings to skip background summaries while keeping automatic and manual compaction. While a server the agent started is running, such as a dev server or a database, Claude compacts the conversation in place, because switching to the copy would stop that server.
 - **Manual compaction**: Send `/compact` in chat.
 - **Idle compaction (>200k tokens)**: Configure **Settings → Providers → Advanced → Compact idle threads** (overridable per instance):

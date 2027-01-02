@@ -70,7 +70,7 @@ function warnIfGatewayUsageNotRefreshed(
 
 /**
  * Quota rings for the composer meter: the thread's account, its same-driver
- * siblings or gateway pool, the Fable ring, and the opt-in OpenRouter balance.
+ * siblings or gateway pool, and the opt-in OpenRouter balance.
  */
 export function useComposerProviderUsage(input: {
   readonly environmentId: EnvironmentId;

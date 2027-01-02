@@ -20,6 +20,7 @@ import {
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { formatUsd } from "@t3tools/shared/usageFormat";
 import { CircleDollarSignIcon, Minimize2Icon, RefreshCwIcon } from "lucide-react";
+import { useMessages } from "gt-react";
 import { Fragment, useRef, useState } from "react";
 
 import { useNowMinute } from "~/hooks/useNowMinute";
@@ -27,7 +28,10 @@ import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { useProviderUsageThresholds } from "~/hooks/useSettings";
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
-import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
+import {
+  contextWindowMeter,
+  type ContextWindowSnapshot,
+} from "@t3tools/client-runtime/state/context-window";
 import { formatContextWindowTokens } from "~/lib/contextWindow";
 import { formatProviderUsageEmail } from "~/providerUsageEmail";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
@@ -36,12 +40,13 @@ import {
   formatMeterCompactionMessage,
   openRouterCreditsBudgetWindow,
 } from "./ContextWindowMeter.logic";
+import { formatAutoCompactLimitNote } from "./compaction.logic";
 import { composerFloatingLayerProps } from "./composerEventScope";
 
 /**
- * Outer ring: the thread's context window; inner ring: subscription quota. Only
- * the quota ring uses warning/critical colour, since a filling context window is
- * normal and self-correcting.
+ * Outer ring: the thread's context, measured against the point where it compacts;
+ * inner ring: subscription quota. Only the quota ring warns early, since a filling
+ * context is normal and self-correcting.
  */
 
 const MUTED_RING = "color-mix(in oklab, var(--color-muted-foreground) 72%, transparent)";
@@ -86,28 +91,6 @@ function MeterRing(props: {
         strokeDashoffset={circumference * (1 - props.percentage / 100)}
         className="transition-[stroke-dashoffset,stroke] duration-500 ease-out motion-reduce:transition-none"
       />
-    </>
-  );
-}
-
-function MeterPie(props: { readonly percentage: number; readonly color: string }) {
-  const radius = 2.5;
-  const angle = (props.percentage / 100) * Math.PI * 2;
-  const endX = 12 + radius * Math.cos(angle);
-  const endY = 12 + radius * Math.sin(angle);
-
-  return (
-    <>
-      <circle cx="12" cy="12" r={radius} className="fill-muted-foreground/24" />
-      {props.percentage >= 100 ? (
-        <circle cx="12" cy="12" r={radius} fill={props.color} />
-      ) : props.percentage > 0 ? (
-        <path
-          d={`M 12 12 L ${12 + radius} 12 A ${radius} ${radius} 0 ${props.percentage > 50 ? 1 : 0} 1 ${endX} ${endY} Z`}
-          fill={props.color}
-          className="transition-colors duration-500 motion-reduce:transition-none"
-        />
-      ) : null}
     </>
   );
 }
@@ -261,8 +244,6 @@ export interface ProviderUsageAccountRow {
 export function ContextWindowMeter(props: {
   usage: ContextWindowSnapshot | null;
   providerUsage?: ProviderUsageSnapshot | null;
-  fableUsage?: ProviderUsageWindow | null;
-  fableAccountName?: string | null;
   providerUsageAccounts?: ReadonlyArray<ProviderUsageAccountRow>;
   providerUsageRefreshing?: boolean;
   /**
@@ -302,14 +283,12 @@ export function ContextWindowMeter(props: {
   // change applies to whatever is already on screen.
   const usageThresholds = useProviderUsageThresholds();
   const formattingLocale = useFormattingLocale();
+  const messages = useMessages();
   const providerUsage = applyProviderUsageThresholds(props.providerUsage ?? null, usageThresholds);
   const providerUsageAccounts = (props.providerUsageAccounts ?? []).map((account) => ({
     ...account,
     usage: applyProviderUsageThresholds(account.usage, usageThresholds),
   }));
-  const fableUsage = props.fableUsage
-    ? applyProviderUsageWindowThresholds(props.fableUsage, usageThresholds)
-    : null;
   const openRouterBalanceUsd = props.openRouterCredits?.balanceUsd ?? null;
   const openRouterBudgetUsd = props.openRouterCredits?.budgetUsd ?? null;
   const openRouterRawBudgetWindow = openRouterCreditsBudgetWindow(
@@ -334,35 +313,19 @@ export function ContextWindowMeter(props: {
   // about a minute, so a hover-triggered popover must not re-ask faster.
   const lastOpenRouterRefreshAskedAtRef = useRef(0);
 
-  const usedPercentage = usage ? formatProviderUsagePercent(usage.usedPercentage) : null;
-  const normalizedPercentage = Math.max(0, Math.min(100, usage?.usedPercentage ?? 0));
+  const meter = usage ? contextWindowMeter(usage) : null;
   const totalProcessedTokens = usage?.totalProcessedTokens ?? null;
   const showTotalProcessed = totalProcessedTokens !== null && totalProcessedTokens > 0;
-  // Unchanged context-window colour rule: neutral until overloaded, then red.
-  const contextColor =
-    normalizedPercentage > 90
-      ? "var(--color-error)"
-      : "color-mix(in oklab, var(--color-muted-foreground) 72%, transparent)";
+  const contextColor = meter?.overloaded ? "var(--color-error)" : MUTED_RING;
 
   const quotaWindow = providerUsage ? primaryProviderUsageWindow(providerUsage) : null;
   // The value stays on the primary session/weekly window, but the ring must
   // never render a calmer state than the windows it is the only signal for.
-  // Fable is excluded: its own sub-ring carries that signal.
-  const quotaStatus = providerUsageRingStatus(providerUsage, fableUsage?.id ?? null);
+  const quotaStatus = providerUsageRingStatus(providerUsage);
   const quotaColor = QUOTA_RING_COLOR[quotaStatus];
   const quotaPercentage = providerUsageBarPercent(quotaWindow);
   const quotaPercentLabel = quotaWindow
     ? formatProviderUsagePercent(quotaWindow.usedPercent)
-    : null;
-  const fablePercentage = providerUsageBarPercent(fableUsage);
-  // The Fable account is named by its email, so it obeys the masking preference
-  // exactly like the account rows do — including in the accessible label.
-  const fableAccountName =
-    props.fableAccountName && props.fableAccountName.includes("@")
-      ? formatProviderUsageEmail(props.fableAccountName, props.maskProviderUsageEmails)
-      : (props.fableAccountName ?? null);
-  const fableAriaLabel = fableUsage
-    ? `Weekly Fable${fableAccountName ? ` on ${fableAccountName}` : ""} at ${describeProviderUsageWindowValue(fableUsage)}`
     : null;
   const quotaAriaLabel = quotaWindow
     ? quotaPercentLabel
@@ -395,18 +358,15 @@ export function ContextWindowMeter(props: {
             ? "OpenRouter credits"
             : "OpenRouter credits not configured"
     : null;
-  const showOpenRouterOnlyIndicator = Boolean(
-    props.openRouterCredits && !usage && !quotaWindow && !fableUsage,
-  );
+  const showOpenRouterOnlyIndicator = Boolean(props.openRouterCredits && !usage && !quotaWindow);
 
   const ariaLabel = [
     usage
-      ? usage.maxTokens !== null && usedPercentage !== null
-        ? `Context window ${usedPercentage} used`
+      ? meter?.usedPercent != null
+        ? `Context window ${meter.usedPercent}% used`
         : `Context window ${formatContextWindowTokens(usage.usedTokens, formattingLocale)} tokens used`
       : null,
     quotaAriaLabel,
-    fableAriaLabel,
     openRouterAriaLabel,
   ]
     .filter(Boolean)
@@ -478,21 +438,11 @@ export function ContextWindowMeter(props: {
                 className="-rotate-90 absolute inset-0 size-full transform-gpu mx-0!"
                 aria-hidden="true"
               >
-                {usage ? (
-                  <MeterRing
-                    radius={10.25}
-                    percentage={normalizedPercentage}
-                    color={contextColor}
-                  />
+                {meter ? (
+                  <MeterRing radius={10.25} percentage={meter.barPercent} color={contextColor} />
                 ) : null}
                 {quotaWindow ? (
                   <MeterRing radius={6} percentage={quotaPercentage} color={quotaColor} />
-                ) : null}
-                {fableUsage ? (
-                  <MeterPie
-                    percentage={fablePercentage}
-                    color={QUOTA_RING_COLOR[fableUsage.status]}
-                  />
                 ) : null}
               </svg>
               {showOpenRouterOnlyIndicator ? (
@@ -669,17 +619,17 @@ export function ContextWindowMeter(props: {
               <div className="h-px w-full shrink-0 bg-border/60" />
             ) : null}
 
-            {usage ? (
+            {usage && meter ? (
               <div className="flex shrink-0 flex-col gap-2">
                 <div className="flex items-center justify-between gap-3">
                   <div className="font-medium text-muted-foreground text-xs">Context Window</div>
-                  {usage.maxTokens !== null && usedPercentage !== null ? (
+                  {meter.usedPercent !== null ? (
                     <div className="text-secondary-label text-2xs tabular-nums">
-                      <span>{usedPercentage}</span>
+                      <span>{meter.usedPercent}%</span>
                       <span className="mx-1">·</span>
                       <span>
                         {formatContextWindowTokens(usage.usedTokens, formattingLocale)}/
-                        {formatContextWindowTokens(usage.maxTokens ?? null, formattingLocale)}
+                        {formatContextWindowTokens(meter.limitTokens, formattingLocale)}
                       </span>
                     </div>
                   ) : (
@@ -688,18 +638,18 @@ export function ContextWindowMeter(props: {
                     </div>
                   )}
                 </div>
-                {usage.maxTokens !== null ? (
+                {meter.limitTokens !== null ? (
                   <div
                     className="h-1.5 w-full overflow-hidden rounded-full bg-muted/60"
                     role="progressbar"
                     aria-valuemin={0}
                     aria-valuemax={100}
-                    aria-valuenow={Math.round(normalizedPercentage)}
+                    aria-valuenow={Math.round(meter.barPercent)}
                     aria-label="Context window usage"
                   >
                     <div
                       className="h-full rounded-full transition-[width,background-color] duration-500 ease-out motion-reduce:transition-none"
-                      style={{ width: `${normalizedPercentage}%`, backgroundColor: contextColor }}
+                      style={{ width: `${meter.barPercent}%`, backgroundColor: contextColor }}
                     />
                   </div>
                 ) : null}
@@ -719,9 +669,11 @@ export function ContextWindowMeter(props: {
                     </span>
                   </div>
                 ) : null}
-                {usage.compactsAutomatically ? (
+                {meter.limitedByAutoCompact || usage.compactsAutomatically ? (
                   <div className="mt-1 text-pretty text-secondary-label text-2xs font-medium">
-                    {formatMeterCompactionMessage(modelDisplayName, usage.autoCompactThreshold)}
+                    {meter.limitedByAutoCompact
+                      ? formatAutoCompactLimitNote(usage.maxTokens, messages, formattingLocale)
+                      : formatMeterCompactionMessage(modelDisplayName, usage.autoCompactThreshold)}
                   </div>
                 ) : null}
                 {onCompact ? (

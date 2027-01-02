@@ -33,6 +33,7 @@ import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Equal from "effect/Equal";
 import * as Effect from "effect/Effect";
+import { withoutThreadOnlyOptions } from "@t3tools/shared/model";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
@@ -159,12 +160,37 @@ function migrateProviderDisplayNames(settings: ServerSettings): ServerSettings {
   return { ...settings, providerInstances, providerDisplayNamesMigrated: true };
 }
 
+// A saved model starts many threads, so it cannot hold a choice about one conversation.
+function withoutThreadOnlySavedOptions(settings: ServerSettings): ServerSettings {
+  const strip = <Settings extends object>(
+    source: Settings,
+    keys: ReadonlyArray<keyof Settings>,
+  ): Settings => {
+    const next = { ...source };
+    for (const key of keys) {
+      const selection = source[key] as ModelSelection | null | undefined;
+      if (selection) Object.assign(next, { [key]: withoutThreadOnlyOptions(selection) });
+    }
+    return next;
+  };
+  return {
+    ...strip(settings, [...NULLABLE_MODEL_SELECTION_KEYS, "textGenerationModelSelection"]),
+    projectSettingsOverrides: Object.fromEntries(
+      Object.entries(settings.projectSettingsOverrides).map(([projectId, overrides]) => [
+        projectId,
+        strip(overrides, PROJECT_MODEL_SELECTION_KEYS),
+      ]),
+    ),
+  };
+}
+
 const normalizeServerSettings = (
   settings: ServerSettings,
 ): Effect.Effect<ServerSettings, ServerSettingsError> =>
   encodeServerSettings(settings).pipe(
     Effect.flatMap(decodeServerSettings),
     Effect.map(normalizeProviderInstances),
+    Effect.map(withoutThreadOnlySavedOptions),
     Effect.map((next) => withIdleCompaction(next, globalIdleCompaction(next))),
     Effect.map((next) => ({ ...next, ...deriveLegacyProjectOverrides(next) })),
     Effect.mapError(

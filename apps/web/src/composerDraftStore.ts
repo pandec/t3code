@@ -72,8 +72,10 @@ import * as Types from "effect/Types";
 import {
   createModelSelection,
   draftModelPickMatchesThread,
+  isThreadOnlyOption,
   normalizeCustomModelSlug,
   normalizeModelSlug,
+  withoutThreadOnlyOptions,
 } from "@t3tools/shared/model";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
@@ -3626,7 +3628,8 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
           });
         },
         setStickyModelSelection: (modelSelection) => {
-          const normalized = normalizeModelSelection(modelSelection);
+          const picked = normalizeModelSelection(modelSelection);
+          const normalized = picked && withoutThreadOnlyOptions(picked);
           set((state) => {
             if (!normalized) {
               return state;
@@ -3866,19 +3869,20 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               // Traits for another shown model belong in per-model memory only;
               // the sticky selection keeps its own model's traits.
               const appliesToSticky = rememberedModel === stickyBase.model;
-              if (providerOpts) {
+              const rememberedOpts = providerOpts?.filter((option) => !isThreadOnlyOption(option));
+              if (rememberedOpts?.length) {
                 if (appliesToSticky) {
                   nextStickyMap[instanceKey] = createModelSelection(
                     instanceKey,
                     stickyBase.model,
-                    providerOpts,
+                    rememberedOpts,
                   );
                 }
                 nextOptionsByModel = {
                   ...state.stickyOptionsByModelByProvider,
                   [instanceKey]: {
                     ...state.stickyOptionsByModelByProvider[instanceKey],
-                    [rememberedModel]: providerOpts,
+                    [rememberedModel]: rememberedOpts,
                   },
                 };
               } else {
