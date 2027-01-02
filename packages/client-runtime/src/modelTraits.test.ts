@@ -33,6 +33,33 @@ describe("buildTraitsTriggerDisplay", () => {
     expect(getDescriptorStringValue(descriptor)).toBe(input.value);
   });
 
+  it.each([
+    ["default", ""],
+    ["full", "Auto-compact Full 1M"],
+  ])(
+    "names a thread's auto-compact choice only when it is not the default (%s)",
+    (value, label) => {
+      expect(
+        buildTraitsTriggerDisplay({
+          descriptors: [
+            {
+              id: "autoCompact",
+              label: "Auto-compact",
+              type: "select",
+              options: [
+                { id: "default", label: "Default", isDefault: true },
+                { id: "full", label: "Full 1M" },
+              ],
+              currentValue: value,
+            },
+          ],
+          primarySelectDescriptorId: null,
+          ultrathinkPromptControlled: false,
+        }).label,
+      ).toBe(label);
+    },
+  );
+
   it("keeps the Fast indicator when a custom preset's tier labels are translated", () => {
     const display = buildTraitsTriggerDisplay({
       descriptors: [

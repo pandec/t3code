@@ -1,6 +1,7 @@
 import type { ProviderOptionChoice, ProviderOptionDescriptor } from "@t3tools/contracts/model";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
+  AUTO_COMPACT_OPTION_ID,
   buildProviderOptionSelectionsFromDescriptors,
   getProviderOptionCurrentLabel,
   getProviderOptionCurrentValue,
@@ -136,6 +137,11 @@ export function buildTraitsTriggerDisplay(
         ultracodeLabelIndex = labels.length;
         labels.push(descriptor.label);
       }
+      continue;
+    }
+    if (descriptor.id === AUTO_COMPACT_OPTION_ID && descriptor.type === "select") {
+      const choice = descriptor.options.find(({ id }) => id === descriptor.currentValue);
+      if (choice && !choice.isDefault) labels.push(`${descriptor.label} ${choice.label}`);
       continue;
     }
     if (descriptor.id === "serviceTier" && descriptor.type === "select") {

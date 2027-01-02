@@ -674,6 +674,7 @@ function CleanupModelRow() {
                   modelOptions={selection.options ?? []}
                   allowPromptInjectedEffort={false}
                   triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
+                  hideThreadOnlyOptions
                   onModelOptionsChange={(options) =>
                     setModel(createModelSelection(selection.instanceId, selection.model, options))
                   }

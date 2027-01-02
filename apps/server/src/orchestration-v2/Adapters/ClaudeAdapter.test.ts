@@ -140,6 +140,14 @@ import {
 const layerAdapterTest = AdapterHarness.testLayer();
 
 const DEFAULT_CLAUDE_SETTINGS = Schema.decodeSync(ClaudeSettings)({});
+function compactSettings(settings: unknown) {
+  const { autoCompactWindow, env } = (settings ?? {}) as {
+    readonly autoCompactWindow?: number;
+    readonly env?: Record<string, string>;
+  };
+  return { window: autoCompactWindow, env: env?.CLAUDE_CODE_AUTO_COMPACT_WINDOW };
+}
+
 const AUTO_COMPACT_CLAUDE_SETTINGS = Schema.decodeSync(ClaudeSettings)({
   autoCompactWindow: "300000",
 });
@@ -5757,6 +5765,62 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
       }).pipe(Effect.provide(layerAdapterTest)),
   );
 
+  it.effect(
+    "switches a thread's auto-compact window live when the instance sets one to go back to",
+    () =>
+      Effect.gen(function* () {
+        const opus: ModelSelection = {
+          instanceId: ClaudeAdapter.CLAUDE_DEFAULT_INSTANCE_ID,
+          model: "claude-opus-5-5",
+        };
+        const full: ModelSelection = { ...opus, options: [{ id: "autoCompact", value: "full" }] };
+        const usage = {
+          input_tokens: 1_000,
+          output_tokens: 75,
+          cache_creation_input_tokens: 0,
+          cache_read_input_tokens: 0,
+        };
+        const withInstance = yield* makeClaudeHarness({
+          settings: { ...DEFAULT_CLAUDE_SETTINGS, autoCompactWindow: "400000" },
+        });
+        yield* withInstance.startTurn("Request 1", { modelSelection: opus });
+        const process = withInstance.claude.latestOptions();
+        yield* withInstance.claude.emitAndWait(wakeTaskStarted);
+        yield* withInstance.finishTurn();
+        for (const [index, modelSelection] of [full, opus].entries()) {
+          yield* withInstance.startTurn("Next", { modelSelection });
+          yield* withInstance.claude.emitAndWait(
+            F.assistantText("Working.", { messageId: `msg_${index}`, usage }),
+          );
+          yield* withInstance.finishTurn();
+        }
+        const thresholds = withInstance.harness
+          .eventsOf("provider_turn.updated")
+          .flatMap(({ providerTurn: { tokenUsage } }) =>
+            tokenUsage ? [tokenUsage.autoCompactThreshold] : [],
+          );
+        assert.deepEqual(withInstance.claude.selectionWrites().map(compactSettings), [
+          { window: 1_000_000, env: "1000000" },
+          { window: 400_000, env: "400000" },
+        ]);
+        assert.deepEqual(thresholds, [undefined, 367_000]);
+        assert.strictEqual(withInstance.claude.latestOptions(), process);
+
+        // Claude Code keeps the env var, so only a new process returns to the user's own settings.
+        const withoutInstance = yield* makeClaudeHarness();
+        yield* withoutInstance.startTurn("Request 1", { modelSelection: full });
+        yield* withoutInstance.claude.emitAndWait(wakeTaskStarted);
+        yield* withoutInstance.finishTurn();
+        const refused = yield* withoutInstance
+          .startTurn("Request 2", { modelSelection: opus })
+          .pipe(Effect.flip);
+        assert.instanceOf(
+          refused.cause,
+          ClaudeAdapter.ClaudeBackgroundWorkBlocksQueryReplacementError,
+        );
+      }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
   // regression: #40477 a changed repository list must not fail as a model/setting change
   it.effect.each(["running", "finished before notification"] as const)(
     "keeps background shell work when the project's repositories change (%s)",
@@ -8736,6 +8800,15 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
       environment: { DISABLE_AUTO_COMPACT: "1" },
       threshold: undefined,
     },
+    {
+      // Claude compacts at the window's end, which the meter already shows.
+      name: "thread's full window over the instance's",
+      autoCompactWindow: "400000",
+      model: "claude-opus-5-5",
+      options: [{ id: "autoCompact", value: "full" }],
+      queryWindow: "1000000",
+      threshold: undefined,
+    },
   ])("ignores stale snapshots after compaction and reports autoCompactThreshold ($name)", (row) =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -8761,9 +8834,21 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
         },
         ...("environment" in row ? { environment: row.environment } : {}),
         runtimePolicy: { cwd: project },
-        modelSelection: { ...CLAUDE_TEST_MODEL_SELECTION, model: row.model },
+        modelSelection: {
+          ...CLAUDE_TEST_MODEL_SELECTION,
+          model: row.model,
+          ...("options" in row && row.options !== undefined ? { options: row.options } : {}),
+        },
       });
       yield* h.startTurn("Continue.");
+      const queryWindow =
+        "queryWindow" in row && row.queryWindow !== undefined
+          ? row.queryWindow
+          : row.autoCompactWindow;
+      assert.deepEqual(compactSettings(h.claude.latestOptions()?.settings), {
+        window: queryWindow === "" ? undefined : Number(queryWindow),
+        env: queryWindow === "" ? undefined : queryWindow,
+      });
       const usage = {
         input_tokens: 1_000,
         output_tokens: 75,

@@ -4427,6 +4427,15 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             expected: { ...inherited, options: [...override, inherited.options[1]] },
           },
           {
+            name: "not the parent conversation's own options",
+            parent: {
+              ...inherited,
+              options: [...inherited.options, { id: "autoCompact", value: "full" }],
+            },
+            target: {},
+            expected: inherited,
+          },
+          {
             name: "clear with array",
             target: { options: [] },
             expected: { ...inherited, options: [] },

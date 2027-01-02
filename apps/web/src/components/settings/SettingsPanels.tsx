@@ -2653,6 +2653,7 @@ export function ThreadsSettingsPanel() {
                     allowPromptInjectedEffort={false}
                     includePlanAgent={selectsPlanAgent(textGenModelOptions)}
                     triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
+                    hideThreadOnlyOptions
                     onModelOptionsChange={(nextOptions) => {
                       updateSettings({
                         textGenerationModelSelection: resolveAppModelSelectionState(

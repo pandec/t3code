@@ -63,6 +63,28 @@ describe("compileClaudeModelSelection", () => {
     ).not.toHaveProperty("ultracode");
   });
 
+  it("takes a thread's full auto-compact window only while the selection runs on a 1M window", () => {
+    const full = { id: "autoCompact", value: "full" };
+    const window = (model: string, options: NonNullable<ModelSelection["options"]>) =>
+      compileClaudeModelSelection(selection(model, options)).autoCompactWindow;
+    expect(window("claude-opus-5-6", [full])).toBe("1000000");
+    expect(window("claude-haiku-4-5", [full])).toBeUndefined();
+    expect(window("claude-opus-4-6", [{ id: "contextWindow", value: "1m" }, full])).toBe("1000000");
+    expect(window("claude-opus-4-6", [{ id: "contextWindow", value: "200k" }, full])).toBe(
+      undefined,
+    );
+    // Default must not restart or update a process that started before the option existed.
+    const unset = compileClaudeModelSelection(selection("claude-opus-5-6", []));
+    expect(
+      compileClaudeModelSelection(
+        selection("claude-opus-5-6", [{ id: "autoCompact", value: "default" }]),
+      ),
+    ).toEqual(unset);
+    expect(
+      compileClaudeModelSelection(selection("claude-opus-5-6", [full])).queryIdentity,
+    ).not.toBe(unset.queryIdentity);
+  });
+
   it("uses the model default SDK effort alongside prompt-injected effort", () => {
     expect(
       compileClaudeModelSelection(

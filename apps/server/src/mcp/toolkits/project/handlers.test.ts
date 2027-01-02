@@ -608,34 +608,42 @@ it.effect("launches a review only with PR access and a recognized URL", () =>
   ),
 );
 
-it.effect("a worker launched by a thread starts with that thread's tool overrides", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
-      const toolOverrides = { mcpServers: { github: true }, skills: { "grill-me": false } };
-      const { projectId, modelSelection, call } = yield* clientLaunchHarness({
-        runtimeModeCeiling: "full-access",
-        launched,
-        callerThread: {
-          ...liveThreadShell(ThreadId.make("thread:bot"), {
-            runtimeMode: "full-access",
-            interactionMode: "default",
-            activeRunId: RunId.make("run:bot"),
-          }),
-          projectId: ProjectId.make("project:client-target"),
-          providerInstanceId: ProviderInstanceId.make("claudeAgent"),
-          modelSelection: {
-            instanceId: ProviderInstanceId.make("claudeAgent"),
-            model: "claude-opus",
+it.effect(
+  "a worker launched by a thread starts with that thread's tool overrides and lasting model options",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+        const toolOverrides = { mcpServers: { github: true }, skills: { "grill-me": false } };
+        const { projectId, modelSelection, call } = yield* clientLaunchHarness({
+          runtimeModeCeiling: "full-access",
+          launched,
+          callerThread: {
+            ...liveThreadShell(ThreadId.make("thread:bot"), {
+              runtimeMode: "full-access",
+              interactionMode: "default",
+              activeRunId: RunId.make("run:bot"),
+            }),
+            projectId: ProjectId.make("project:client-target"),
+            providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+            modelSelection: {
+              instanceId: ProviderInstanceId.make("claudeAgent"),
+              model: "claude-opus",
+              options: [
+                { id: "effort", value: "high" },
+                { id: "autoCompact", value: "full" },
+              ],
+            },
+            toolOverrides,
           },
-          toolOverrides,
-        },
-      });
-      yield* call("t3_thread_launch", { projectId, title: "Worker", modelSelection });
+        });
+        yield* call("t3_thread_launch", { projectId, title: "Worker", modelSelection });
+        yield* call("t3_thread_launch", { projectId, title: "Worker on the caller's model" });
 
-      expect(launched[0]?.toolOverrides).toEqual(toolOverrides);
-    }),
-  ),
+        expect(launched[0]?.toolOverrides).toEqual(toolOverrides);
+        expect(launched[1]?.modelSelection?.options).toEqual([{ id: "effort", value: "high" }]);
+      }),
+    ),
 );
 
 it.effect("a launch with a model its provider does not advertise creates no thread", () =>

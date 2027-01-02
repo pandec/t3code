@@ -233,6 +233,7 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
                 closeOnClick={false}
                 allowPromptInjectedEffort={false}
                 triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
+                hideThreadOnlyOptions
                 onModelOptionsChange={(options) =>
                   setModel(createModelSelection(selection.instanceId, selection.model, options))
                 }
@@ -425,6 +426,7 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
                 modelOptions={fallbackSelection.options ?? []}
                 allowPromptInjectedEffort={false}
                 triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
+                hideThreadOnlyOptions
                 onModelOptionsChange={(options) =>
                   updateSettings({
                     fallbackModelSelection: createModelSelection(

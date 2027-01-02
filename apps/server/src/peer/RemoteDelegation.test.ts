@@ -1452,7 +1452,10 @@ it.effect("a task named only by environment inherits the parent's model, within 
       // The parent runs with full access; the link allows less.
       const { thread, a } = yield* setupDelegation({
         access: "auto-accept-edits",
-        parentModelSelection,
+        parentModelSelection: {
+          ...parentModelSelection,
+          options: [...parentModelSelection.options, { id: "autoCompact", value: "full" }],
+        },
       });
 
       const result = yield* a.call("delegate_task", {
@@ -1460,7 +1463,7 @@ it.effect("a task named only by environment inherits the parent's model, within 
         target: { environmentId: box.environmentId },
       });
       expect(result.isError, JSON.stringify(result.content)).toBe(false);
-      // The parent's model and options, and the link's modes rather than the parent's.
+      // The parent's model and options except its own conversation's, and the link's modes rather than the parent's.
       expect(yield* Ref.get(thread.launchedWith)).toEqual({
         modelSelection: parentModelSelection,
         runtimeMode: "auto-accept-edits",

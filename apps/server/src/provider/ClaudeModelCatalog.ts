@@ -8,6 +8,7 @@ import type {
 import type { ModelInfo as ClaudeModelInfo } from "@anthropic-ai/claude-agent-sdk";
 import * as Option from "effect/Option";
 import {
+  AUTO_COMPACT_OPTION_ID,
   createModelCapabilities,
   getModelSelectionStringOptionValue,
   getProviderOptionCurrentValue,
@@ -87,9 +88,13 @@ function tryResolveClaudeModelCatalog(
     const adapter = decodeClaudeModelAdapter(entry.adapter ?? {});
     if (Option.isNone(profile) || Option.isNone(adapter)) return null;
     const model = ModelCatalog.catalogServerModel(resolved, entry);
+    const runtime = profile.value.claudeCode ?? {};
     models.push({
-      model: { ...model, capabilities: withUltracodeToggle(model.capabilities) },
-      runtime: profile.value.claudeCode ?? {},
+      model: {
+        ...model,
+        capabilities: withAutoCompactOption(withUltracodeToggle(model.capabilities), runtime),
+      },
+      runtime,
       compatibility: adapter.value.claudeCode ?? {},
     });
   }
@@ -97,6 +102,35 @@ function tryResolveClaudeModelCatalog(
   return {
     models,
     customModelSlugs: new Set(),
+  };
+}
+
+export const CLAUDE_FULL_CONTEXT_WINDOW_TOKENS = 1_000_000;
+
+// Added here because servers also read the manifest from upstream, which has no such option.
+function withAutoCompactOption(
+  capabilities: ModelCapabilities | null,
+  runtime: ClaudeCodeProfile,
+): ModelCapabilities | null {
+  const windows = [
+    runtime.fixedContextWindowTokens,
+    ...Object.values(runtime.contextWindowTokens ?? {}),
+  ];
+  if (!windows.includes(CLAUDE_FULL_CONTEXT_WINDOW_TOKENS)) return capabilities;
+  return {
+    optionDescriptors: [
+      ...(capabilities?.optionDescriptors ?? []),
+      buildSelectOptionDescriptor({
+        id: AUTO_COMPACT_OPTION_ID,
+        label: "Auto-compact",
+        description:
+          "When Claude compacts this thread. Default follows the provider's setting. Full 1M waits until about 967k tokens.",
+        options: [
+          { value: "default", label: "Default", isDefault: true },
+          { value: "full", label: "Full 1M" },
+        ],
+      }),
+    ],
   };
 }
 

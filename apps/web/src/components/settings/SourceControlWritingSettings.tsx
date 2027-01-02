@@ -408,6 +408,7 @@ export function SourceControlWritingSettingsSection() {
                       allowPromptInjectedEffort={false}
                       includePlanAgent={selectsPlanAgent(reviewGuideSelection.options)}
                       triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
+                      hideThreadOnlyOptions
                       onModelOptionsChange={(options) =>
                         updateSettings({
                           reviewGuideModelSelection: createModelSelection(
@@ -619,6 +620,7 @@ export function SourceControlWritingSettingsSection() {
                     allowPromptInjectedEffort={false}
                     includePlanAgent={selectsPlanAgent(activeSelection.options)}
                     triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
+                    hideThreadOnlyOptions
                     onModelOptionsChange={(options) =>
                       updateSettings({
                         sourceControlWriterModelSelection: createModelSelection(

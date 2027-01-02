@@ -1,5 +1,6 @@
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
+  AUTO_COMPACT_OPTION_ID,
   getModelSelectionBooleanOptionValue,
   getModelSelectionStringOptionValue,
   getProviderOptionDescriptors,
@@ -8,10 +9,12 @@ import {
 
 import {
   BUNDLED_CLAUDE_MODEL_CATALOG,
+  CLAUDE_FULL_CONTEXT_WINDOW_TOKENS,
   getClaudeCatalogModelCapabilities,
   isCustomClaudeCatalogModel,
   normalizeClaudeCatalogEffort,
   resolveClaudeCatalogApiModelId,
+  resolveClaudeCatalogContextWindowTokens,
   resolveClaudeCatalogEffort,
   resolveClaudeCatalogModel,
   resolveClaudeModelSlug,
@@ -27,6 +30,8 @@ export interface CompiledClaudeModelSelection {
   readonly settings: Readonly<Record<string, boolean>>;
   /** The alias of a custom model named like one, which Claude Code would otherwise expand. */
   readonly pinnedAlias: string | undefined;
+  /** The thread's own auto-compact window, which outranks the instance's. */
+  readonly autoCompactWindow: string | undefined;
   readonly queryIdentity: string;
 }
 
@@ -69,17 +74,26 @@ export function compileClaudeModelSelection(
     resolveClaudeModelSlug(catalog, selection.model) === apiModelId
       ? apiModelId
       : undefined;
+  const autoCompactWindow =
+    getModelSelectionStringOptionValue(selection, AUTO_COMPACT_OPTION_ID) === "full" &&
+    descriptors.some((descriptor) => descriptor.id === AUTO_COMPACT_OPTION_ID) &&
+    resolveClaudeCatalogContextWindowTokens(catalog, selection) ===
+      CLAUDE_FULL_CONTEXT_WINDOW_TOKENS
+      ? String(CLAUDE_FULL_CONTEXT_WINDOW_TOKENS)
+      : undefined;
   return {
     apiModelId,
     effort,
     promptEffort,
     settings,
     pinnedAlias,
+    autoCompactWindow,
     queryIdentity: JSON.stringify({
       apiModelId,
       effort: effort ?? null,
       settings,
       pinnedAlias: pinnedAlias ?? null,
+      ...(autoCompactWindow === undefined ? {} : { autoCompactWindow }),
     }),
   };
 }

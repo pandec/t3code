@@ -204,3 +204,65 @@ it("keeps a started thread's hidden model when its checked row is picked again",
     expect(call).not.toMatchObject({ input: { modelSelection: { model: "gpt-6-astra" } } });
   }
 });
+
+it("keeps a thread's own auto-compact choice when its model changes", async () => {
+  const { setModelSelection } = setup();
+  setModelSelection.mockResolvedValue(AsyncResult.success(undefined));
+  const claude = ProviderInstanceId.make("claudeAgent");
+  const full = { id: "autoCompact", value: "full" };
+  const thread = {
+    environmentId,
+    id: ThreadId.make("thread-auto-compact"),
+    modelSelection: createModelSelection(claude, "opus", [full]),
+  } as EnvironmentThreadShell;
+  const capabilities = {
+    optionDescriptors: [
+      {
+        id: "autoCompact",
+        label: "Auto-compact",
+        type: "select" as const,
+        options: [
+          { id: "default", label: "Default", isDefault: true },
+          { id: "full", label: "Full 1M" },
+        ],
+      },
+    ],
+  };
+  appAtomRegistry.set(shellAtom(thread.id), thread);
+  await using _screen = await render(
+    <AppAtomRegistryProvider>
+      <Picker
+        thread={thread}
+        runtime={null}
+        model="sonnet"
+        providers={[
+          {
+            ...providers[0]!,
+            instanceId: claude,
+            driver: ProviderDriverKind.make("claudeAgent"),
+            models: ["opus", "sonnet"].map((slug) => ({
+              slug,
+              name: slug,
+              isCustom: false,
+              capabilities,
+            })),
+          },
+        ]}
+      />
+    </AppAtomRegistryProvider>,
+  );
+  await page.getByRole("button", { name: "Pick the model" }).click();
+  await vi.waitFor(() =>
+    expect(setModelSelection).toHaveBeenCalledWith(
+      expect.objectContaining({
+        input: {
+          threadId: thread.id,
+          modelSelection: createModelSelection(claude, "sonnet", [full]),
+        },
+      }),
+    ),
+  );
+  expect(useComposerDraftStore.getState().stickyModelSelectionByProvider[claude]).toEqual(
+    createModelSelection(claude, "sonnet"),
+  );
+});

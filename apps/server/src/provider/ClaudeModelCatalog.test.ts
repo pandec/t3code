@@ -106,6 +106,16 @@ describe("Claude model catalog", () => {
         },
       },
     });
+    assert.deepEqual(
+      catalog.models.map(({ model }) => [
+        model.slug,
+        model.capabilities?.optionDescriptors?.some(({ id }) => id === "autoCompact"),
+      ]),
+      [
+        ["claude-synthetic-next", true],
+        ["fixed", false],
+      ],
+    );
     const selection = { instanceId: ProviderInstanceId.make("claudeAgent"), model: "synthetic" };
     assert.equal(resolveClaudeCatalogContextWindowTokens(catalog, selection), 1_000_000);
     assert.equal(

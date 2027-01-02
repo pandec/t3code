@@ -16,6 +16,7 @@ import {
   getProviderOptionCurrentLabel,
   getProviderOptionDescriptors,
   isClaudeUltrathinkPrompt,
+  isThreadOnlyOption,
   resolveSelectableModel,
 } from "@t3tools/shared/model";
 import { type M, mSource, msg, T, useMessages, type Msg } from "gt-react";
@@ -121,12 +122,13 @@ function getSelectedTraits(
   allowPromptInjectedEffort: boolean,
   includePlanAgent: boolean | undefined,
   resolve: MessageResolver = mSource,
+  hideThreadOnlyOptions = false,
 ) {
   const caps = getProviderModelCapabilities(models, model, provider, includePlanAgent);
   const modelIsUnavailable =
     keepsUnavailableModelOptions(provider, model) &&
     resolveSelectableModel(provider, model, models) === null;
-  const descriptors = modelIsUnavailable
+  const allDescriptors = modelIsUnavailable
     ? buildUnavailableModelOptionDescriptors(
         includePlanAgent
           ? modelOptions
@@ -137,6 +139,9 @@ function getSelectedTraits(
         caps,
         selections: modelOptions,
       });
+  const descriptors = hideThreadOnlyOptions
+    ? allDescriptors.filter((descriptor) => !isThreadOnlyOption(descriptor))
+    : allDescriptors;
   const selectDescriptors = descriptors.filter(
     (descriptor): descriptor is Extract<ProviderOptionDescriptor, { type: "select" }> =>
       descriptor.type === "select",
@@ -200,6 +205,7 @@ export function getTraitsSectionVisibility(input: {
   modelOptions?: ProviderOptions | null | undefined;
   allowPromptInjectedEffort?: boolean;
   includePlanAgent?: boolean | undefined;
+  hideThreadOnlyOptions?: boolean | undefined;
   resolve?: MessageResolver;
 }) {
   const selected = getSelectedTraits(
@@ -211,6 +217,7 @@ export function getTraitsSectionVisibility(input: {
     input.allowPromptInjectedEffort ?? true,
     input.includePlanAgent,
     input.resolve,
+    input.hideThreadOnlyOptions,
   );
 
   const showEffort = selected.primarySelectDescriptor !== null;
@@ -303,6 +310,8 @@ export interface TraitsMenuContentProps {
   reportedModelSelection?: ModelSelection | null | undefined;
   allowPromptInjectedEffort?: boolean;
   includePlanAgent?: boolean | undefined;
+  /** For a saved default, which cannot hold a choice about one conversation. */
+  hideThreadOnlyOptions?: boolean | undefined;
   triggerClassName?: string;
 }
 
@@ -320,6 +329,7 @@ export function useTraitsSelection({
   reportedModelSelection,
   allowPromptInjectedEffort = true,
   includePlanAgent,
+  hideThreadOnlyOptions,
   triggerClassName: _triggerClassName,
   ...persistence
 }: TraitsSelectionInput) {
@@ -351,6 +361,7 @@ export function useTraitsSelection({
     modelOptions,
     allowPromptInjectedEffort,
     includePlanAgent,
+    hideThreadOnlyOptions,
     resolve,
   });
   return {
