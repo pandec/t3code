@@ -14,7 +14,6 @@ import {
   isCustomClaudeCatalogModel,
   normalizeClaudeCatalogEffort,
   resolveClaudeCatalogApiModelId,
-  resolveClaudeCatalogContextWindowTokens,
   resolveClaudeCatalogEffort,
   resolveClaudeCatalogModel,
   resolveClaudeModelSlug,
@@ -75,10 +74,8 @@ export function compileClaudeModelSelection(
       ? apiModelId
       : undefined;
   const autoCompactWindow =
-    getModelSelectionStringOptionValue(selection, AUTO_COMPACT_OPTION_ID) === "full" &&
-    descriptors.some((descriptor) => descriptor.id === AUTO_COMPACT_OPTION_ID) &&
-    resolveClaudeCatalogContextWindowTokens(catalog, selection) ===
-      CLAUDE_FULL_CONTEXT_WINDOW_TOKENS
+    descriptors.find((descriptor) => descriptor.id === AUTO_COMPACT_OPTION_ID)?.currentValue ===
+    "full"
       ? String(CLAUDE_FULL_CONTEXT_WINDOW_TOKENS)
       : undefined;
   return {

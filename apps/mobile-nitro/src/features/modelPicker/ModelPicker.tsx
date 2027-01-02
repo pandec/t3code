@@ -819,7 +819,7 @@ function ModelPickerContent() {
       const { stored } = threadPicks;
       return normalizeSelectionOptions(
         stored
-          ? withStoredModelOptions(remembered, stored)
+          ? withStoredModelOptions(remembered, stored, selection)
           : withThreadOnlyOptionsFrom(remembered, selection),
         driver,
         capabilities,

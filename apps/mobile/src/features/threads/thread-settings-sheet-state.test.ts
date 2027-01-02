@@ -119,13 +119,15 @@ describe("thread settings sheet state", () => {
 
     const restored = withRememberedModelOptions(pressed.selection);
     expect(restored.options).toEqual([effort]);
-    expect(
-      withStoredModelOptions(restored, {
-        ...pressed.selection,
-        model: "gpt-thread",
-        options: [own],
-      }).options,
-    ).toEqual([effort, own]);
+    // The thread still stores what it ran with before the pick that is being saved.
+    const thread = { ...pressed.selection, model: "gpt-thread" };
+    const full = { ...thread, options: [own] };
+    const cleared = { ...thread, options: [{ id: "autoCompact", value: "default" }] };
+    expect(withStoredModelOptions(restored, thread, full).options).toEqual([effort, own]);
+    expect(withStoredModelOptions(restored, full, cleared).options).toEqual([
+      effort,
+      ...cleared.options,
+    ]);
   });
 
   it("cannot select a model after sign-out removes it from the catalog", () => {

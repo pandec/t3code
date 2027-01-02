@@ -15048,11 +15048,13 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                   liveQuery.contextMeter.contextWindow = undefined;
                 }
                 // The CLI switched but kept its effort and settings: the next turn applies the thread's.
+                const { autoCompactWindow } = liveQuery.selection;
                 liveQuery.selection = {
                   ...compileClaudeModelSelection(
                     { ...selection, model: to },
                     yield* routedCatalogFor(liveQuery),
                   ),
+                  autoCompactWindow,
                   queryIdentity: "",
                 };
                 autoCompactThresholds.delete(liveQuery.nativeThreadId);

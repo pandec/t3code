@@ -31,16 +31,17 @@ export function withRememberedModelOptions<T extends ModelSelection>(
 }
 
 /**
- * Picking the thread's own model again without options keeps the ones stored on the thread. Any
- * pick keeps the thread's own choices, which are never remembered for a model.
+ * Picking the thread's own model again without options keeps the ones stored on the thread. The
+ * thread's own choices come from `shown`, which a pick still being saved has already changed.
  */
 export function withStoredModelOptions(
   selection: ModelSelection,
   stored: ModelSelection,
+  shown: ModelSelection | null,
 ): ModelSelection {
-  return !selection.options?.length &&
+  const isStoredModel =
+    !selection.options?.length &&
     selection.instanceId === stored.instanceId &&
-    selection.model === stored.model
-    ? stored
-    : withThreadOnlyOptionsFrom(selection, stored);
+    selection.model === stored.model;
+  return withThreadOnlyOptionsFrom(isStoredModel ? stored : selection, shown);
 }

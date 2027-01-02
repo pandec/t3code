@@ -673,22 +673,17 @@ export function withoutThreadOnlyOptions(selection: ModelSelection): ModelSelect
   );
 }
 
-/** A model switch inside one conversation keeps that conversation's own choices. */
+/** A model switch inside one conversation keeps the choices `current` shows for it. */
 export function withThreadOnlyOptionsFrom(
   selection: ModelSelection,
   current: ModelSelection | null | undefined,
 ): ModelSelection {
   if (current?.instanceId !== selection.instanceId) return selection;
-  const kept = (current.options ?? []).filter(
-    (option) =>
-      isThreadOnlyOption(option) && !selection.options?.some(({ id }) => id === option.id),
-  );
-  return kept.length === 0
-    ? selection
-    : createModelSelection(selection.instanceId, selection.model, [
-        ...(selection.options ?? []),
-        ...kept,
-      ]);
+  const own = current.options?.filter(isThreadOnlyOption) ?? [];
+  const rest = withoutThreadOnlyOptions(selection);
+  return own.length === 0
+    ? rest
+    : createModelSelection(rest.instanceId, rest.model, [...(rest.options ?? []), ...own]);
 }
 
 // A queued turn keeps its other explicit choices even if the catalog changed while offline.

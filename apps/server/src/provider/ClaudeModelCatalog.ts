@@ -107,16 +107,13 @@ function tryResolveClaudeModelCatalog(
 
 export const CLAUDE_FULL_CONTEXT_WINDOW_TOKENS = 1_000_000;
 
-// Added here because servers also read the manifest from upstream, which has no such option.
+// Added here because servers also read the manifest from upstream, which has no such option. A model
+// with a selectable window would keep showing Full 1M while it runs on the smaller one.
 function withAutoCompactOption(
   capabilities: ModelCapabilities | null,
   runtime: ClaudeCodeProfile,
 ): ModelCapabilities | null {
-  const windows = [
-    runtime.fixedContextWindowTokens,
-    ...Object.values(runtime.contextWindowTokens ?? {}),
-  ];
-  if (!windows.includes(CLAUDE_FULL_CONTEXT_WINDOW_TOKENS)) return capabilities;
+  if (runtime.fixedContextWindowTokens !== CLAUDE_FULL_CONTEXT_WINDOW_TOKENS) return capabilities;
   return {
     optionDescriptors: [
       ...(capabilities?.optionDescriptors ?? []),

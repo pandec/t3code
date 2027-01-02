@@ -6162,6 +6162,22 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
         { model: "claude-opus-4-8" },
         { effortLevel: "high", fastMode: false, ultracode: null },
       ]);
+
+      // The process still has the thread's 1M window, which the fallback model does not offer.
+      const full = yield* makeClaudeHarness();
+      yield* full.startTurn("Hello.", {
+        modelSelection: { ...opus, options: [{ id: "autoCompact", value: "full" }] },
+      });
+      yield* full.claude.emitAndWait({
+        ...fallback("session"),
+        fallback_model: "claude-sonnet-4-6",
+      });
+      yield* full.finishTurn();
+      yield* full.startTurn("Continue.", {
+        modelSelection: { ...opus, model: "claude-sonnet-4-6" },
+      });
+      assert.equal(full.claude.processCount(), 2);
+      assert.isUndefined(compactSettings(full.claude.latestOptions()?.settings).env);
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
