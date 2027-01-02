@@ -46,6 +46,7 @@ import {
   type TerminalOutput,
   type UpdateDependencies,
 } from "./machine-update.ts";
+import { encodeNitroRelease } from "./lib/nitro-release-result.ts";
 
 const ok = (): CommandResult => ({
   exitCode: 0,
@@ -341,6 +342,154 @@ it.each(["hermes-coding", "brain-station"] as const)(
         ["pull", "OK"],
         ["dependencies", "OK"],
         ["service", "FAILED"],
+      ],
+    );
+    assert.equal(resultExitCode(execution), 1);
+  },
+);
+
+it("builds one release for the NitroPCs that are behind dev and reports a rolled back one", async () => {
+  const revision = "a".repeat(40);
+  const targets = getEligibleRemoteTargets("space-mac", [
+    "two-nitropc",
+    "one-nitropc",
+    "current-nitropc",
+    "rex-one-nitropc.example",
+  ]);
+  assert.deepStrictEqual(targets, ["current-nitropc", "one-nitropc", "two-nitropc"]);
+  const requests: RunRequest[] = [];
+  const runner: CommandRunner = {
+    dryRun: false,
+    cancel: () => undefined,
+    run: async (request) => {
+      requests.push(request);
+      if (request.stage === "preflight") {
+        const release = request.target === "current-nitropc" ? "aaaaaaaa" : "bbbbbbbb";
+        return {
+          ...ok(),
+          stdoutTail: `\0__T3_PREFLIGHT_V1__\0C:\\repos\\t3code\0dev\x000\0${release}\0`,
+        };
+      }
+      if (request.command === "git") {
+        return { ...ok(), stdoutTail: `${revision}\trefs/heads/dev\n` };
+      }
+      if (request.command === "node") {
+        const release = {
+          archive: "/out/nitro.tgz",
+          digest: "c".repeat(64),
+          nodeVersion: "26.1.0",
+        };
+        return { ...ok(), stdoutTail: `built\n${encodeNitroRelease(release)}\n` };
+      }
+      return request.command === "ssh" && request.target === "two-nitropc"
+        ? { ...ok(), exitCode: 47, stderrTail: "codex does not start. Rolled back to bbbbbbbb\n" }
+        : ok();
+    },
+  };
+  const execution = await executeUpdatePlan(
+    { remoteTargets: targets },
+    { ...testDependencies(runner), inspectPlan: undefined },
+  );
+  assert.deepStrictEqual(
+    execution.results.map(({ label, stages }) => [
+      label,
+      ...stages.map(({ stage, status }) => `${stage} ${status}`),
+    ]),
+    [
+      ["current-nitropc service", "preflight OK", "build SKIPPED", "service SKIPPED"],
+      ["one-nitropc service", "preflight OK", "build OK", "service OK"],
+      ["two-nitropc service", "preflight OK", "build OK", "service FAILED"],
+    ],
+  );
+  assert.include(execution.results[2]?.stages.at(-1)?.tail, "Rolled back to bbbbbbbb");
+  assert.equal(resultExitCode(execution), 1);
+  assert.lengthOf(
+    requests.filter(({ command }) => command === "node"),
+    1,
+  );
+  assert.notInclude(
+    requests.filter(({ stage }) => stage === "remote").map(({ target }) => target),
+    "current-nitropc",
+  );
+  const deploy = requests.find(
+    ({ command, stage, target }) =>
+      command === "ssh" && stage === "remote" && target === "one-nitropc",
+  );
+  assert.include(
+    deploy?.args.at(-1),
+    `-Mode Deploy -Revision ${revision} -Digest ${"c".repeat(64)} -NodeVersion 26.1.0`,
+  );
+  assert.include(deploy?.stdin, "function Invoke-Deploy");
+});
+
+it("builds nothing when every NitroPC runs dev, and fails only the ones behind it when the build fails", async () => {
+  const run = async (release: string, otherRelease = release) => {
+    const commands: string[] = [];
+    const runner: CommandRunner = {
+      dryRun: false,
+      cancel: () => undefined,
+      run: async (request) => {
+        commands.push(request.command);
+        return request.command === "git"
+          ? { ...ok(), stdoutTail: `${"a".repeat(40)}\trefs/heads/dev\n` }
+          : { ...ok(), exitCode: 1, stderrTail: "build broke" };
+      },
+    };
+    const remoteTargets = ["one-nitropc", "two-nitropc"] as const;
+    const execution = await executeUpdatePlan(
+      { remoteTargets },
+      {
+        ...testDependencies(runner),
+        inspectPlan: async () =>
+          remoteTargets.map((target) => ({
+            target,
+            local: false,
+            branch: "dev",
+            release: target === "one-nitropc" ? release : otherRelease,
+            stage: { stage: "preflight", status: "OK" },
+          })),
+      },
+    );
+    return {
+      commands,
+      exitCode: resultExitCode(execution),
+      stages: execution.results.map(({ stages }) => stages.map(({ status }) => status)),
+    };
+  };
+  assert.deepStrictEqual(await run("aaaaaaaa"), {
+    commands: ["git"],
+    exitCode: 0,
+    stages: [
+      ["OK", "SKIPPED", "SKIPPED"],
+      ["OK", "SKIPPED", "SKIPPED"],
+    ],
+  });
+  assert.deepStrictEqual(await run("bbbbbbbb", "aaaaaaaa"), {
+    commands: ["git", "node"],
+    exitCode: 1,
+    stages: [
+      ["OK", "FAILED", "SKIPPED"],
+      ["OK", "SKIPPED", "SKIPPED"],
+    ],
+  });
+});
+
+it.each(["one-nitropc", "two-nitropc"] as const)(
+  "a dry run reports a simulated build failure on %s for the shared build",
+  async (host) => {
+    const failures = parseSimulatedFailures([`${host}:build`]);
+    const execution = await executeUpdatePlan(
+      { remoteTargets: ["one-nitropc", "two-nitropc"] },
+      {
+        ...testDependencies(createDryRunRunner(failures, () => undefined)),
+        inspectPlan: undefined,
+      },
+    );
+    assert.deepStrictEqual(
+      execution.results.map(({ stages }) => stages.map(({ status }) => status)),
+      [
+        ["OK", "FAILED", "SKIPPED"],
+        ["OK", "FAILED", "SKIPPED"],
       ],
     );
     assert.equal(resultExitCode(execution), 1);

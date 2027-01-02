@@ -141,12 +141,14 @@ const requireInput = Effect.fn("requireInput")(function* (inputPath: string, hin
 });
 
 /** Installed runtimes cannot rely on pnpm's store layout surviving archival. */
-const stageRuntimeExternals = Effect.fn("stageRuntimeExternals")(function* (input: {
+export const stageRuntimeExternals = Effect.fn("stageRuntimeExternals")(function* (input: {
   readonly repoRoot: string;
   readonly stageDir: string;
   readonly platform: BuildPlatform;
   readonly arch: BuildArch;
   readonly version: string;
+  /** Needed when `repoRoot` is another checkout than this script's. */
+  readonly serverDependencies?: Record<string, string>;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -155,7 +157,7 @@ const stageRuntimeExternals = Effect.fn("stageRuntimeExternals")(function* (inpu
   );
   const catalog = workspace.catalog ?? {};
   const serverDependencies = resolveCatalogDependencies(
-    serverPackageJson.dependencies,
+    input.serverDependencies ?? serverPackageJson.dependencies,
     catalog,
     "apps/server",
   );

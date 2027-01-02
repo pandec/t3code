@@ -11,17 +11,26 @@ import { collectSshConfigAliasesFromFile } from "@t3tools/ssh/config";
 import * as Effect from "effect/Effect";
 
 import { installedBackgroundService } from "./lib/background-service.ts";
+import {
+  type NitroRelease,
+  encodeNitroRelease,
+  parseNitroRelease,
+} from "./lib/nitro-release-result.ts";
 
 const DESKTOP_FLEET = ["space-mac", "grey-mac", "ubuntu-dell"] as const;
 const SERVICE_FLEET = ["hermes-coding", "brain-station"] as const;
 export const FLEET = [...DESKTOP_FLEET, ...SERVICE_FLEET] as const;
-export type Machine = (typeof FLEET)[number];
+// The Windows laptops are found by SSH alias, because their full names don't belong in a public repo.
+type NitroMachine = `${string}-nitropc`;
+export type Machine = (typeof FLEET)[number] | NitroMachine;
+const FLEET_HINT = [...FLEET, "<name>-nitropc"];
 export type UpdateStage =
   | "transport"
   | "preflight"
   | "checkout"
   | "pull"
   | "dependencies"
+  | "build"
   | "desktop"
   | "service"
   | "ios"
@@ -34,16 +43,25 @@ const REMOTE_EXIT_CODES = {
   dependencies: 43,
   desktop: 44,
   service: 47,
+  build: 48,
 } as const;
 
 type RemoteStage = keyof typeof REMOTE_EXIT_CODES;
 
+function isNitro(host: string): host is NitroMachine {
+  return /^[a-z0-9][a-z0-9-]*-nitropc$/u.test(host);
+}
+
+function isMachine(host: string): host is Machine {
+  return FLEET.some((machine) => machine === host) || isNitro(host);
+}
+
 function remoteSurface(target: Machine) {
-  return SERVICE_FLEET.some((host) => host === target) ? "service" : "desktop";
+  return isNitro(target) || SERVICE_FLEET.some((host) => host === target) ? "service" : "desktop";
 }
 
 function remoteStages(target: Machine): ReadonlyArray<RemoteStage> {
-  return [...PREP_STAGES, remoteSurface(target)];
+  return isNitro(target) ? ["build", "service"] : [...PREP_STAGES, remoteSurface(target)];
 }
 
 const REMOTE_PREFLIGHT_EXIT_CODE = 46;
@@ -57,6 +75,18 @@ export const LOCAL_IOS_DEVICES = {
 export type LocalIosDevice = keyof typeof LOCAL_IOS_DEVICES;
 const LOCAL_IOS_DEVICE_IDS = Object.keys(LOCAL_IOS_DEVICES) as ReadonlyArray<LocalIosDevice>;
 const STAGE_MARKER_TAIL_CHARS = 64;
+const SSH_OPTIONS = [
+  "-o",
+  "BatchMode=yes",
+  "-o",
+  "ConnectTimeout=10",
+  "-o",
+  "ServerAliveInterval=15",
+  "-o",
+  "ServerAliveCountMax=3",
+] as const;
+const NITRO_BUILD_SCRIPT = NodePath.join(import.meta.dirname, "nitro-release.ts");
+const NITRO_SCRIPT = NodePath.join(import.meta.dirname, "nitro-update.ps1");
 
 export interface CliOptions {
   readonly hosts: ReadonlyArray<string>;
@@ -83,6 +113,8 @@ export interface PreflightResult {
   readonly checkout?: string | undefined;
   readonly branch?: string | undefined;
   readonly dirty?: boolean | undefined;
+  /** Short commit that a NitroPC runs. */
+  readonly release?: string | undefined;
   readonly stage: StageResult;
   readonly logPath?: string | undefined;
   readonly hasLog?: boolean | undefined;
@@ -117,6 +149,8 @@ export interface RunRequest {
   readonly cwd?: string | undefined;
   readonly logPath?: string | undefined;
   readonly interactiveTerminal?: boolean | undefined;
+  /** Text for the command's stdin, which is closed after it. */
+  readonly stdin?: string | undefined;
   readonly onOutput?: ((chunk: string) => void) | undefined;
 }
 
@@ -300,7 +334,9 @@ export function getEligibleRemoteTargets(
   sshAliases: ReadonlyArray<string>,
 ): ReadonlyArray<Machine> {
   const aliases = new Set(sshAliases);
-  return FLEET.filter((machine) => machine !== localMachine && aliases.has(machine));
+  return [...FLEET, ...[...aliases].filter(isNitro).toSorted()].filter(
+    (machine) => machine !== localMachine && aliases.has(machine),
+  );
 }
 
 function readFlagValue(args: ReadonlyArray<string>, index: number, name: string): [string, number] {
@@ -401,6 +437,7 @@ export function parseSimulatedFailures(
     "checkout",
     "pull",
     "dependencies",
+    "build",
     "desktop",
     "service",
     "ios",
@@ -412,14 +449,14 @@ export function parseSimulatedFailures(
     if (
       !target ||
       !stage ||
-      !FLEET.includes(target as Machine) ||
+      !isMachine(target) ||
       !stages.has(stage as Exclude<UpdateStage, "remote">)
     ) {
       throw new MachineUpdateError(
-        `Invalid --fail "${value}". Expected <${FLEET.join("|")}>:<${[...stages].join("|")}>.`,
+        `Invalid --fail "${value}". Expected <${FLEET_HINT.join("|")}>:<${[...stages].join("|")}>.`,
       );
     }
-    return { target: target as Machine, stage: stage as Exclude<UpdateStage, "remote"> };
+    return { target, stage: stage as Exclude<UpdateStage, "remote"> };
   });
 }
 
@@ -430,8 +467,8 @@ export function validateSimulatedFailures(
   const remoteTargets = new Set(plan.remoteTargets);
   for (const failure of failures) {
     if (
-      (failure.stage === "service" || failure.stage === "desktop") &&
-      failure.stage !== remoteSurface(failure.target)
+      failure.stage in REMOTE_EXIT_CODES &&
+      !remoteStages(failure.target).some((stage) => stage === failure.stage)
     ) {
       throw new MachineUpdateError(
         `Invalid --fail "${failure.target}:${failure.stage}": this target has no ${failure.stage} stage.`,
@@ -755,14 +792,7 @@ export function buildRemotePreflightCommand(target: Machine): RunRequest {
     command: "ssh",
     args: [
       "-n",
-      "-o",
-      "BatchMode=yes",
-      "-o",
-      "ConnectTimeout=10",
-      "-o",
-      "ServerAliveInterval=15",
-      "-o",
-      "ServerAliveCountMax=3",
+      ...SSH_OPTIONS,
       target,
       remoteSurface(target) === "service" ? "bash" : "zsh",
       "-lc",
@@ -783,20 +813,33 @@ export function buildRemoteCommand(
     command: "ssh",
     args: [
       "-n",
-      "-o",
-      "BatchMode=yes",
-      "-o",
-      "ConnectTimeout=10",
-      "-o",
-      "ServerAliveInterval=15",
-      "-o",
-      "ServerAliveCountMax=3",
+      ...SSH_OPTIONS,
       target,
       remoteSurface(target) === "service" ? "bash" : "zsh",
       "-lc",
       shellQuote(buildRemoteScript(checkout, expectedBranch, remoteSurface(target))),
     ],
     logPath,
+  };
+}
+
+function buildNitroCommand(
+  target: NitroMachine,
+  stage: "preflight" | "remote",
+  args: ReadonlyArray<string>,
+): RunRequest {
+  return {
+    target,
+    stage,
+    command: "ssh",
+    args: [
+      ...SSH_OPTIONS,
+      target,
+      // PowerShell reads a redirected stdin into $input by itself. Reading [Console]::In as well races
+      // with that and hangs about one run in ten.
+      `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create(@($input) -join [char]10)) ${args.join(" ")}"`,
+    ],
+    stdin: NodeFS.readFileSync(NITRO_SCRIPT, "utf8"),
   };
 }
 
@@ -932,9 +975,12 @@ export function createRealRunner(
           detached: platform !== "win32",
           stdio: request.interactiveTerminal
             ? ["inherit", "inherit", "inherit"]
-            : ["ignore", "pipe", "pipe"],
+            : [request.stdin === undefined ? "ignore" : "pipe", "pipe", "pipe"],
         });
         children.add(child);
+        // A command that exits early closes the pipe; its exit code tells why.
+        child.stdin?.on("error", () => undefined);
+        child.stdin?.end(request.stdin);
         child.stdout?.on("data", (chunk: Buffer) => {
           stdoutTail = appendTail(stdoutTail, chunk);
           if (logStream && !logStream.write(chunk)) {
@@ -1028,7 +1074,15 @@ export function createDryRunRunner(
             ? "/synthetic/t3code\n"
             : request.command === "git" && request.args.includes("symbolic-ref")
               ? "dev\n"
-              : "";
+              : request.args[0] === "ls-remote"
+                ? `${"0".repeat(40)}\trefs/heads/dev\n`
+                : request.args[0] === NITRO_BUILD_SCRIPT
+                  ? encodeNitroRelease({
+                      archive: "/synthetic/nitro.tgz",
+                      digest: "0".repeat(64),
+                      nodeVersion: "0.0.0",
+                    })
+                  : "";
         return {
           exitCode: failure === undefined ? 0 : failureCode(failure.stage),
           stdoutTail: failure === undefined ? syntheticStdout : "",
@@ -1229,6 +1283,7 @@ function parseRemotePreflight(target: Machine, result: CommandResult): Preflight
     checkout,
     branch,
     dirty,
+    ...(fields[3] ? { release: fields[3] } : {}),
     stage: dirty
       ? { stage: "preflight", status: "FAILED", detail: "checkout is dirty" }
       : { stage: "preflight", status: "OK", detail: branch },
@@ -1242,7 +1297,12 @@ async function inspectRemoteCheckout(
   const logPath = jobLogPath(dependencies, `remote-${target}`);
   const parsed = parseRemotePreflight(
     target,
-    await dependencies.runner.run({ ...buildRemotePreflightCommand(target), logPath }),
+    await dependencies.runner.run({
+      ...(isNitro(target)
+        ? buildNitroCommand(target, "preflight", ["-Mode", "Preflight"])
+        : buildRemotePreflightCommand(target)),
+      logPath,
+    }),
   );
   return {
     ...parsed,
@@ -1500,6 +1560,128 @@ export async function runRemoteTarget(
   };
   dependencies.progress?.finish(jobId, targetStatus(targetResult));
   return targetResult;
+}
+
+type NitroBuild =
+  | { readonly status: "current" }
+  | { readonly status: "built"; readonly revision: string; readonly release: NitroRelease }
+  | { readonly status: "failed"; readonly revision?: string; readonly stage: StageResult };
+
+/** One build serves every NitroPC in the run. Nothing is built when all of them run dev already. */
+async function buildNitroRelease(
+  preflights: ReadonlyArray<PreflightResult>,
+  outputDir: string,
+  dependencies: UpdateDependencies,
+  logPath: string | undefined,
+): Promise<NitroBuild> {
+  // A dry run simulates failures per target, and any NitroPC's build failure fails the shared build.
+  const { target } =
+    preflights.find((preflight) =>
+      dependencies.runner.simulatedFailure?.(preflight.target, "build"),
+    ) ?? preflights[0]!;
+  const request = { target, stage: "build", logPath } as const;
+  const remote = await dependencies.runner.run({
+    ...request,
+    command: "git",
+    args: ["ls-remote", "--exit-code", "origin", "refs/heads/dev"],
+    cwd: import.meta.dirname,
+  });
+  if (remote.exitCode !== 0 || remote.cancelled) {
+    return { status: "failed", stage: commandFailure("build", remote) };
+  }
+  const revision = remote.stdoutTail.slice(0, 40);
+  if (preflights.every((preflight) => preflight.release === revision.slice(0, 8))) {
+    return { status: "current" };
+  }
+  const build = await dependencies.runner.run({
+    ...request,
+    command: "node",
+    args: [NITRO_BUILD_SCRIPT, "--revision", revision, "--output-dir", outputDir],
+  });
+  const release = parseNitroRelease(build.stdoutTail);
+  if (build.exitCode !== 0 || build.cancelled || release === undefined) {
+    return { status: "failed", revision, stage: commandFailure("build", build) };
+  }
+  return { status: "built", revision, release };
+}
+
+async function runNitroTarget(
+  target: NitroMachine,
+  dependencies: UpdateDependencies,
+  preflight: PreflightResult,
+  build: Promise<NitroBuild>,
+  buildLogPath: string | undefined,
+): Promise<TargetResult> {
+  const jobId = `remote-${target}`;
+  const label = `${target} ${remoteSurface(target)}`;
+  const logPath = jobLogPath(dependencies, jobId);
+  const finish = (stages: ReadonlyArray<StageResult>, path = logPath): TargetResult => {
+    const result = {
+      target,
+      label,
+      stages: [{ stage: "preflight", status: "OK" } satisfies StageResult, ...stages],
+      logPath: path,
+      hasLog: path !== undefined && (dependencies.runner.hasLog?.(path) ?? false),
+    };
+    dependencies.progress?.finish(jobId, targetStatus(result));
+    return result;
+  };
+  dependencies.progress?.start(jobId, label, "build");
+  const built = await build;
+  if (
+    built.status === "current" ||
+    (preflight.release !== undefined && preflight.release === built.revision?.slice(0, 8))
+  ) {
+    return finish([
+      { stage: "build", status: "SKIPPED", detail: `already runs ${preflight.release ?? "dev"}` },
+      { stage: "service", status: "SKIPPED" },
+    ]);
+  }
+  if (built.status === "failed") {
+    return finish(
+      [
+        built.stage,
+        {
+          stage: "service",
+          status: built.stage.status === "CANCELLED" ? "CANCELLED" : "SKIPPED",
+        },
+      ],
+      buildLogPath,
+    );
+  }
+  dependencies.progress?.stage(jobId, "service");
+  const { archive, digest, nodeVersion } = built.release;
+  const upload = await dependencies.runner.run({
+    target,
+    stage: "remote",
+    command: "scp",
+    args: [
+      "-q",
+      ...SSH_OPTIONS,
+      archive,
+      `${target}:AppData/Local/Programs/NitroDev/downloads/nitro-${built.revision.slice(0, 8)}-${digest.slice(0, 8)}.tgz`,
+    ],
+    logPath,
+  });
+  const serviceResult = (result: CommandResult): TargetResult =>
+    finish([
+      { stage: "build", status: "OK" },
+      result.exitCode === 0 && !result.cancelled
+        ? { stage: "service", status: "OK" }
+        : commandFailure("service", result),
+    ]);
+  if (upload.exitCode !== 0 || upload.cancelled) return serviceResult(upload);
+  const deploy = buildNitroCommand(target, "remote", [
+    "-Mode",
+    "Deploy",
+    "-Revision",
+    built.revision,
+    "-Digest",
+    digest,
+    "-NodeVersion",
+    nodeVersion,
+  ]);
+  return serviceResult(await dependencies.runner.run({ ...deploy, logPath }));
 }
 
 function remainingLocalStages(
@@ -1966,13 +2148,28 @@ export async function executePreparedUpdatePlan(
     return { results, cancelled: true };
   }
   const unsubscribe = cancellation.onCancel(dependencies.runner.cancel);
+  const nitroPreflights = decisions.flatMap(({ approved, preflight }) =>
+    approved && isNitro(preflight.target) ? [preflight] : [],
+  );
+  const nitroLogPath = jobLogPath(dependencies, "nitro-build");
+  const nitroDir =
+    nitroPreflights.length === 0
+      ? undefined
+      : dependencies.runner.dryRun
+        ? "/synthetic/nitro"
+        : NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-nitro-release-"));
   try {
+    const nitroBuild =
+      nitroDir === undefined
+        ? undefined
+        : buildNitroRelease(nitroPreflights, nitroDir, dependencies, nitroLogPath);
     const byTarget = new Map(decisions.map((decision) => [decision.preflight.target, decision]));
     const jobs: Array<Promise<TargetResult>> = plan.remoteTargets.map((target) => {
       const decision = byTarget.get(target)!;
-      return decision.approved
-        ? runRemoteTarget(target, dependencies, decision.preflight)
-        : Promise.resolve(skippedPreflightTarget(plan, decision));
+      if (!decision.approved) return Promise.resolve(skippedPreflightTarget(plan, decision));
+      return isNitro(target)
+        ? runNitroTarget(target, dependencies, decision.preflight, nitroBuild!, nitroLogPath)
+        : runRemoteTarget(target, dependencies, decision.preflight);
     });
     if (plan.local) {
       const decision = byTarget.get(plan.local.machine)!;
@@ -1984,11 +2181,17 @@ export async function executePreparedUpdatePlan(
     }
     const results = await Promise.all(jobs);
     cleanupSuccessfulLogs(results);
+    if (nitroBuild && nitroLogPath && (await nitroBuild).status !== "failed") {
+      cleanupLogPaths([nitroLogPath]);
+    }
     return { results, cancelled: cancellation.cancelled };
   } catch (error) {
     dependencies.runner.cancel();
     throw error;
   } finally {
+    if (nitroDir !== undefined && !dependencies.runner.dryRun) {
+      NodeFS.rmSync(nitroDir, { recursive: true, force: true });
+    }
     unsubscribe();
   }
 }
@@ -2050,12 +2253,12 @@ export function validateSelectedHosts(
   const eligible = new Set(eligibleTargets);
   const selected: Machine[] = [];
   for (const host of hosts) {
-    if (!FLEET.includes(host as Machine)) {
+    if (!isMachine(host)) {
       throw new MachineUpdateError(
-        `Unknown fleet host "${host}". Expected one of: ${FLEET.join(", ")}.`,
+        `Unknown fleet host "${host}". Expected one of: ${FLEET_HINT.join(", ")}.`,
       );
     }
-    const target = host as Machine;
+    const target = host;
     if (!eligible.has(target)) {
       throw new MachineUpdateError(
         `Host "${target}" is not eligible: it is local or has no literal alias in ~/.ssh/config.`,
@@ -2233,10 +2436,10 @@ async function readSshAliases(homeDir: string): Promise<ReadonlyArray<string>> {
 
 export const HELP = `Usage: pnpm update:machines [options]
 
-With no selection flags, the arrow/Space selector lists configured remote desktops and service hosts, the local desktop and, on macOS, the local iPhone and iPad. Every row starts unchecked. Any explicit selection flag defines the complete plan and suppresses the selector. All selected checkouts are inspected concurrently and dirty, uninspectable, or non-dev states are shown before mutation. Clean non-dev targets can be approved in one unchecked batch to switch to dev. When some selected targets are eligible and others are excluded, interactive runs ask (default No) before continuing with the eligible remainder; non-TTY runs skip non-dev targets while dirty or uninspectable targets fail.
+With no selection flags, the arrow/Space selector lists configured remote desktops and service hosts, the local desktop and, on macOS, the local iPhone and iPad. Every row starts unchecked. Any explicit selection flag defines the complete plan and suppresses the selector. All selected checkouts are inspected concurrently and dirty, uninspectable, or non-dev states are shown before mutation. A NitroPC must also be idle and reach CLIProxyAPI through Claude Code and Codex; the same check runs again after its update, and a failure rolls it back. Clean non-dev targets can be approved in one unchecked batch to switch to dev. When some selected targets are eligible and others are excluded, interactive runs ask (default No) before continuing with the eligible remainder; non-TTY runs skip non-dev targets while dirty or uninspectable targets fail.
 
 Options:
-  --host <alias>              Select a remote desktop or service host (${SERVICE_FLEET.join(", ")}); repeatable
+  --host <alias>              Select a remote desktop or service host (${[...SERVICE_FLEET, "<name>-nitropc"].join(", ")}); repeatable
   --include-local-desktop     Update the desktop on this machine
   --no-local-desktop          Explicitly omit this machine's desktop
   --include-local-ios         Build and install iOS on the connected iPhone
