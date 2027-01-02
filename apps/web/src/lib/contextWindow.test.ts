@@ -15,6 +15,7 @@ import { createModelCapabilities, createModelSelection } from "@t3tools/shared/m
 import { makeThreadProjectionFixture } from "../test-fixtures";
 import { formatContextWindowTokens } from "./contextWindow";
 import {
+  contextWindowMeter,
   deriveLatestContextWindowSnapshot,
   latestProviderTurnTokenUsage,
   shouldOfferResumeCompaction,
@@ -89,6 +90,7 @@ describe("V2 context window presentation", () => {
     const usageBeforeCompaction = decodeTokenUsage({
       usedTokens: 985_000,
       maxTokens: 1_000_000,
+      autoCompactThreshold: 517_000,
       updatedAt: "2026-06-19T23:55:00.000Z",
     });
     const snapshot = deriveLatestContextWindowSnapshot(
@@ -97,6 +99,7 @@ describe("V2 context window presentation", () => {
     );
     expect(snapshot?.usedTokens).toBe(2_000);
     expect(snapshot?.maxTokens).toBe(1_000_000);
+    expect(snapshot?.autoCompactThreshold).toBe(517_000);
 
     // A report in the compaction's own millisecond is the provider's post-compaction usage.
     const reportedWithCompaction = decodeTokenUsage({
@@ -222,6 +225,46 @@ describe("latestProviderTurnTokenUsage", () => {
         now: "2026-10-19T12:06:00.000Z",
       }),
     ).toBe(true);
+  });
+});
+
+describe("contextWindowMeter", () => {
+  it.each([
+    [
+      "measures against a threshold below the window",
+      [232_000, 1_000_000, 517_000],
+      { limitTokens: 517_000, usedPercent: 45, barPercent: 44.87, overloaded: false },
+    ],
+    [
+      "stays calm until the threshold is passed",
+      [517_000, 1_000_000, 517_000],
+      { limitTokens: 517_000, usedPercent: 100, barPercent: 100, overloaded: false },
+    ],
+    [
+      "shows the true numbers past the threshold with a full bar",
+      [900_000, 1_000_000, 517_000],
+      { limitTokens: 517_000, usedPercent: 174, barPercent: 100, overloaded: true },
+    ],
+    [
+      "falls back to the window without a threshold",
+      [910_000, 1_000_000, null],
+      { limitTokens: 1_000_000, usedPercent: 91, barPercent: 91, overloaded: true },
+    ],
+    [
+      "ignores a threshold the window comes before",
+      [50_000, 200_000, 967_000],
+      { limitTokens: 200_000, usedPercent: 25, barPercent: 25, overloaded: false },
+    ],
+    [
+      "has no percentage without a window",
+      [50_000, null, 517_000],
+      { limitTokens: null, usedPercent: null, barPercent: 0, overloaded: false },
+    ],
+  ] as const)("%s", (_name, [usedTokens, maxTokens, autoCompactThreshold], expected) => {
+    const meter = contextWindowMeter({ usedTokens, maxTokens, autoCompactThreshold });
+    expect({ ...meter, barPercent: Math.round(meter.barPercent * 100) / 100 }).toMatchObject(
+      expected,
+    );
   });
 });
 

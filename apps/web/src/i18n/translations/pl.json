@@ -6089,6 +6089,7 @@
   "908cb49cd4195300": "Mogła zostać usunięta. Zaznaczony tekst jest nadal zapisany w Twoim cytacie.",
   "93df0db4a795b0c2": "Cytat nie odnosi się do odpowiedzi asystenta",
   "8b12cec191057d09": "Zaznaczony tekst jest nadal zapisany w Twoim cytacie.",
+  "3ff68b35672704d2": ["Autokompaktowanie · okno modelu ", ["window"]],
   "0114626b2f60c7b9": ["Kompaktuje automatycznie przy około ", ["tokens"], " tokenów."],
   "6aa6204471bcf63b": "Kontekst kompaktuje się automatycznie, gdy trzeba.",
   "599230b637e5b1a8": "Oczekiwanie na serwer, zanim będzie można wysłać załączniki plików",

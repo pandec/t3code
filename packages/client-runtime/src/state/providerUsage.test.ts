@@ -7,7 +7,6 @@ import {
   featuredProviderUsageAccount,
   normalizeProviderUsageThresholds,
   presentProviderUsageAccount,
-  resolveProviderUsageFableRing,
   resolveProviderUsageModel,
   resolveProviderUsageUpstreamProvider,
   resolveProviderUsageInstanceId,
@@ -277,20 +276,10 @@ describe("CLIProxyAPI gateway pool snapshots", () => {
       },
     });
 
-    expect(selectProviderUsageFableAccount(pool?.accounts ?? [])).toMatchObject({
-      account: { id: "full-headroom.json" },
-      window: { usedPercent: 0 },
-    });
-    expect(
-      resolveProviderUsageFableRing({
-        upstreamProvider: "claude",
-        accounts: pool?.accounts ?? [],
-        snapshot: null,
-      }),
-    ).toMatchObject({ accountName: "full-headroom@example.com", window: { usedPercent: 0 } });
+    expect(selectProviderUsageFableAccount(pool?.accounts ?? [])?.id).toBe("full-headroom.json");
   });
 
-  it("falls back to the featured account's exhausted Fable window", () => {
+  it("falls back to the featured account when every Fable limit is spent", () => {
     const pool = deriveProviderUsageAccountsFromServerSnapshot({
       ...gatewaySnapshot,
       payload: {
@@ -319,10 +308,7 @@ describe("CLIProxyAPI gateway pool snapshots", () => {
       },
     });
 
-    expect(selectProviderUsageFableAccount(pool?.accounts ?? [])).toMatchObject({
-      account: { id: "featured.json" },
-      window: { usedPercent: 100 },
-    });
+    expect(selectProviderUsageFableAccount(pool?.accounts ?? [])?.id).toBe("featured.json");
   });
 
   it("falls back to the highest-priority cooled-down account when the pool is exhausted", () => {

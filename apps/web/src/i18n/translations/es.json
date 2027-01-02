@@ -5564,6 +5564,7 @@
   "908cb49cd4195300": "Puede que se haya quitado. El texto seleccionado sigue guardado en tu cita.",
   "93df0db4a795b0c2": "La cita no hace referencia a una respuesta del asistente",
   "8b12cec191057d09": "El texto seleccionado sigue guardado en tu cita.",
+  "3ff68b35672704d2": ["Compactación automática · ventana del modelo ", ["window"]],
   "0114626b2f60c7b9": ["Se compacta automáticamente hacia los ", ["tokens"], " tokens."],
   "6aa6204471bcf63b": "El contexto se compacta automáticamente cuando hace falta.",
   "599230b637e5b1a8": "Esperando al servidor para poder enviar los archivos adjuntos",

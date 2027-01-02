@@ -2,6 +2,7 @@ import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/
 import { mSource, msg } from "gt-react";
 
 import type { MessageResolver } from "../../i18n/messages";
+import { formatContextWindowTokens } from "../../lib/contextWindow";
 import {
   resolveSelectableProviderInstanceEntry,
   type ProviderInstanceEntry,
@@ -35,6 +36,16 @@ export function hasAvailableCompactionProvider(input: {
   return providerSupportsManualCompaction(
     resolveSelectableProviderInstanceEntry(compatibleProviders, input.instanceId ?? undefined),
   );
+}
+
+/** Says why a meter is full before the model's window is. */
+export function formatAutoCompactLimitNote(
+  maxTokens: number | null | undefined,
+  resolve: MessageResolver = mSource,
+  locale?: string,
+): string {
+  const window = formatContextWindowTokens(maxTokens ?? null, locale).replace(/m$/, "M");
+  return resolve(msg`Auto-compact · model window ${{ window }}`);
 }
 
 export function formatContextWindowCompactionMessage(

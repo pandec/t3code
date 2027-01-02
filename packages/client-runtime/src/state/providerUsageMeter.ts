@@ -7,14 +7,15 @@ import {
   deriveProviderUsageSnapshotFromServerSnapshot,
   deriveProviderUsageSnapshotFromUsageLimits,
   featuredProviderUsageAccount,
+  isFableModel,
   listProviderUsageAccountsForDisplay,
   presentProviderUsageAccount,
   providerUsageLabelForDriver,
-  resolveProviderUsageFableRing,
   resolveProviderUsageUpstreamProvider,
+  selectProviderUsageFableAccount,
+  withoutFableWindow,
   type ProviderUsageSnapshot,
   type ProviderUsageThresholds,
-  type ProviderUsageWindow,
 } from "./providerUsage.ts";
 import {
   resolveProviderUsageBoundAuthIndex,
@@ -56,7 +57,6 @@ export interface ProviderUsageMeterAccount {
 export interface ProviderUsageMeter {
   /** Usage of the account the active thread spends, for the compact ring/pill. */
   readonly activeUsage: ProviderUsageSnapshot | null;
-  readonly fable: { readonly accountName: string; readonly window: ProviderUsageWindow } | null;
   readonly accounts: ReadonlyArray<ProviderUsageMeterAccount>;
   /** Accounts header: the driver ("Claude"), or the gateway instance's name. */
   readonly label: string | null;
@@ -68,14 +68,13 @@ export interface ProviderUsageMeter {
 
 const EMPTY_PROVIDER_USAGE_METER: ProviderUsageMeter = {
   activeUsage: null,
-  fable: null,
   accounts: [],
   label: null,
   gateway: false,
   directInstanceIds: [],
 };
 
-export function resolveProviderUsageMeter(input: {
+type ProviderUsageMeterInput = {
   readonly providers: ReadonlyArray<ServerProvider>;
   /** Gateway pool snapshots from `providerUsage.read`. */
   readonly snapshots: ReadonlyArray<ProviderInstanceUsageSnapshot>;
@@ -94,7 +93,23 @@ export function resolveProviderUsageMeter(input: {
   readonly threadAccount: ProviderUsageThreadAccountState | null;
   readonly now: number;
   readonly thresholds?: Partial<ProviderUsageThresholds>;
-}): ProviderUsageMeter {
+};
+
+export function resolveProviderUsageMeter(input: ProviderUsageMeterInput): ProviderUsageMeter {
+  const meter = resolveEveryWindow(input);
+  return isFableModel(input.activeModel)
+    ? meter
+    : {
+        ...meter,
+        activeUsage: withoutFableWindow(meter.activeUsage),
+        accounts: meter.accounts.map((account) => ({
+          ...account,
+          usage: withoutFableWindow(account.usage),
+        })),
+      };
+}
+
+function resolveEveryWindow(input: ProviderUsageMeterInput): ProviderUsageMeter {
   const { activeInstanceId, now } = input;
   if (activeInstanceId === null) return EMPTY_PROVIDER_USAGE_METER;
   const activeProvider = input.providers.find(
@@ -167,18 +182,24 @@ export function resolveProviderUsageMeter(input: {
         activeProvider.models.find((model) => model.slug === input.activeModel)?.isCustom === true,
       driver,
     });
-    const activeUsage = snapshot
-      ? deriveProviderUsageSnapshotFromServerSnapshot(snapshot, {
-          now,
-          preferredUpstreamProvider: upstreamProvider,
-          ...thresholdOptions,
-        })
-      : null;
+    // A spent Fable limit moves only Fable turns on, so they can run on a lower-priority account.
+    const fableAccount =
+      pool !== null && upstreamProvider === "claude" && isFableModel(input.activeModel)
+        ? selectProviderUsageFableAccount(pool.accounts)
+        : null;
+    const activeUsage = fableAccount
+      ? fableAccount.usage
+      : snapshot
+        ? deriveProviderUsageSnapshotFromServerSnapshot(snapshot, {
+            now,
+            preferredUpstreamProvider: upstreamProvider,
+            ...thresholdOptions,
+          })
+        : null;
     if (pool === null) {
       // Gateway-backed but not read yet: one placeholder row for the instance.
       return {
         activeUsage,
-        fable: null,
         accounts: [
           {
             instanceId: activeInstanceId,
@@ -195,7 +216,8 @@ export function resolveProviderUsageMeter(input: {
         directInstanceIds: [],
       };
     }
-    const featuredId = featuredProviderUsageAccount(pool.accounts, upstreamProvider)?.id ?? null;
+    const featuredId =
+      (fableAccount ?? featuredProviderUsageAccount(pool.accounts, upstreamProvider))?.id ?? null;
     // The verified-binding badges only apply where the server can read a
     // binding (Claude sessions). Elsewhere the featured account keeps the
     // legacy "current" so e.g. a Codex thread does not lose its badge.
@@ -213,11 +235,6 @@ export function resolveProviderUsageMeter(input: {
       displayAccounts.some((account) => account.authIndex === boundAuthIndex);
     return {
       activeUsage,
-      fable: resolveProviderUsageFableRing({
-        upstreamProvider,
-        accounts: pool.accounts,
-        snapshot: activeUsage,
-      }),
       accounts: [
         ...displayAccounts.map((account) => ({
           instanceId: activeInstanceId,
@@ -257,18 +274,6 @@ export function resolveProviderUsageMeter(input: {
     accounts.find((account) => account.instanceId === activeInstanceId)?.usage ?? null;
   return {
     activeUsage,
-    fable: resolveProviderUsageFableRing({
-      upstreamProvider: resolveProviderUsageUpstreamProvider({
-        payload: undefined,
-        model: input.activeModel,
-        isCustom:
-          activeProvider.models.find((model) => model.slug === input.activeModel)?.isCustom ===
-          true,
-        driver,
-      }),
-      accounts: null,
-      snapshot: activeUsage,
-    }),
     accounts: [...accounts, ...museAccounts],
     label: driverLabel,
     gateway: false,

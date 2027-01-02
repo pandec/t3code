@@ -18,10 +18,7 @@ import {
   type ProviderUsageAccountRow,
 } from "./ContextWindowMeter";
 import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
-import type {
-  ProviderUsageSnapshot,
-  ProviderUsageWindow,
-} from "@t3tools/client-runtime/state/provider-usage";
+import type { ProviderUsageSnapshot } from "@t3tools/client-runtime/state/provider-usage";
 import { resolveModelPickerSelectedModel } from "./ModelPickerContent";
 import { ProviderModelPicker } from "./ProviderModelPicker";
 import { rememberedModelOptions } from "./useComposerSelection";
@@ -213,8 +210,6 @@ export const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryA
   canOperateThread: boolean;
   activeContextWindow: ContextWindowSnapshot | null;
   activeProviderUsage: ProviderUsageSnapshot | null;
-  fableUsage: ProviderUsageWindow | null;
-  fableAccountName: string | null;
   providerUsageAccounts: ReadonlyArray<ProviderUsageAccountRow>;
   providerUsageRefreshing: boolean;
   providerUsageUnavailable: boolean;
@@ -271,14 +266,11 @@ export const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryA
     <>
       {props.activeContextWindow ||
       props.activeProviderUsage ||
-      props.fableUsage ||
       props.providerUsageAccounts.length > 0 ||
       props.openRouterCredits ? (
         <ContextWindowMeter
           usage={props.activeContextWindow}
           providerUsage={props.activeProviderUsage}
-          fableUsage={props.fableUsage}
-          fableAccountName={props.fableAccountName}
           providerUsageAccounts={props.providerUsageAccounts}
           providerUsageRefreshing={props.providerUsageRefreshing}
           providerUsageUnavailable={props.providerUsageUnavailable}

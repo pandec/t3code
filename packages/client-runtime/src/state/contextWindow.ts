@@ -40,6 +40,46 @@ export type ContextWindowSnapshot = NullableContextWindowUsage & {
   readonly updatedAt: string;
 };
 
+export interface ContextWindowMeter {
+  /** Tokens that count as full: the auto-compact threshold below the model window, else that window. */
+  readonly limitTokens: number | null;
+  readonly limitedByAutoCompact: boolean;
+  /** Rounded for display. Passes 100 when a thread holds more than the threshold, as a resumed one can. */
+  readonly usedPercent: number | null;
+  readonly barPercent: number;
+  /** Past the threshold, or nearly out of a window that has none. */
+  readonly overloaded: boolean;
+}
+
+/** The one reading every context meter shows, so two of them never disagree. */
+export function contextWindowMeter(
+  usage: Pick<ContextWindowSnapshot, "usedTokens" | "maxTokens" | "autoCompactThreshold">,
+): ContextWindowMeter {
+  const window = usage.maxTokens && usage.maxTokens > 0 ? usage.maxTokens : null;
+  const threshold = usage.autoCompactThreshold ?? 0;
+  const limitedByAutoCompact = window !== null && threshold > 0 && threshold < window;
+  const limitTokens = limitedByAutoCompact ? threshold : window;
+  if (limitTokens === null) {
+    return {
+      limitTokens,
+      limitedByAutoCompact,
+      usedPercent: null,
+      barPercent: 0,
+      overloaded: false,
+    };
+  }
+  const exact = (usage.usedTokens / limitTokens) * 100;
+  const barPercent = Math.max(0, Math.min(100, exact));
+  const shown = limitedByAutoCompact ? Math.max(0, exact) : barPercent;
+  return {
+    limitTokens,
+    limitedByAutoCompact,
+    usedPercent: shown < 10 ? Math.round(shown * 10) / 10 : Math.round(shown),
+    barPercent,
+    overloaded: limitedByAutoCompact ? usage.usedTokens > limitTokens : barPercent > 90,
+  };
+}
+
 /** Provider turns outside rewound runs, whose usage describes context the conversation dropped. */
 export function keptProviderTurns(
   projection: Pick<ThreadStructure, "providerTurns" | "runs" | "attempts">,
@@ -111,9 +151,10 @@ function isRetiredProviderThreadItem(
 
 function compactionSnapshot(
   item: CompactionItem,
-  maxTokens: number | null,
+  limits: { readonly maxTokens: number | null; readonly autoCompactThreshold: number | null },
   updatedAt: string,
 ): ContextWindowSnapshot | null {
+  const { maxTokens, autoCompactThreshold } = limits;
   const usedTokens = asFiniteNumber(item.afterTokenCount);
   if (usedTokens === null || usedTokens < 0) return null;
   const usedPercentage =
@@ -137,7 +178,7 @@ function compactionSnapshot(
     toolUses: null,
     durationMs: null,
     compactsAutomatically: true,
-    autoCompactThreshold: null,
+    autoCompactThreshold,
     cost: null,
     updatedAt,
   };
@@ -168,7 +209,13 @@ export function deriveLatestContextWindowSnapshot(
     if (usageUpdatedAt === null || Date.parse(compactedAt) > Date.parse(usageUpdatedAt)) {
       return compactionSnapshot(
         latestCompletedCompaction,
-        liveUsage?.maxTokens ?? asFiniteNumber(providerThread?.contextUsage?.maxTokens),
+        {
+          maxTokens:
+            liveUsage?.maxTokens ?? asFiniteNumber(providerThread?.contextUsage?.maxTokens),
+          autoCompactThreshold:
+            liveUsage?.autoCompactThreshold ??
+            asFiniteNumber(providerThread?.contextUsage?.autoCompactThreshold),
+        },
         compactedAt,
       );
     }
@@ -248,7 +295,7 @@ export function deriveLatestContextWindowSnapshot(
     }
     const snapshot = compactionSnapshot(
       item,
-      null,
+      { maxTokens: null, autoCompactThreshold: null },
       DateTime.formatIso(item.startedAt ?? item.updatedAt),
     );
     if (snapshot !== null) return snapshot;

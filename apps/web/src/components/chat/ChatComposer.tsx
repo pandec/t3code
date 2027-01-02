@@ -1819,7 +1819,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const showComposerMeter = Boolean(
     (settings.contextWindowMeterEnabled && activeContextWindow) ||
     providerUsageMeter.activeUsage ||
-    providerUsageMeter.fable ||
     providerUsageMeter.accounts.length > 0 ||
     providerUsage.openRouterCredits,
   );
@@ -5911,8 +5910,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       settings.contextWindowMeterEnabled ? activeContextWindow : null
                     }
                     activeProviderUsage={providerUsageMeter.activeUsage}
-                    fableUsage={providerUsageMeter.fable?.window ?? null}
-                    fableAccountName={providerUsageMeter.fable?.accountName ?? null}
                     providerUsageAccounts={providerUsageMeter.accounts}
                     providerUsageRefreshing={providerUsage.refreshing}
                     providerUsageUnavailable={providerUsage.unavailable}

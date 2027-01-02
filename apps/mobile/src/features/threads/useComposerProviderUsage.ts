@@ -36,8 +36,8 @@ function useMinuteClockMs(): number {
 
 /**
  * Quota for the composer's usage pill and sheet: the thread's account, its
- * same-driver siblings or gateway pool, and the Fable account. Shares its
- * model with the web meter through `resolveProviderUsageMeter`.
+ * same-driver siblings or gateway pool. Shares its model with the web meter through
+ * `resolveProviderUsageMeter`.
  */
 export function useComposerProviderUsage(input: {
   readonly environmentId: EnvironmentId;
@@ -247,7 +247,6 @@ export function useComposerProviderUsage(input: {
     panelObservedAt,
     unavailable: !canReadUsage || providerUsageQuery.error !== null,
     primaryWindow: meter.activeUsage ? primaryProviderUsageWindow(meter.activeUsage) : null,
-    // Fable has its own row, so it must not repaint the primary dot.
-    ringStatus: providerUsageRingStatus(meter.activeUsage, meter.fable?.window.id ?? null),
+    ringStatus: providerUsageRingStatus(meter.activeUsage),
   };
 }

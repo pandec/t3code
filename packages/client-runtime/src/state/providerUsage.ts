@@ -798,91 +798,51 @@ export function featuredProviderUsageAccount(
   );
 }
 
-function providerUsageFableWindow(
-  snapshot: ProviderUsageSnapshot | null,
-): ProviderUsageWindow | null {
-  return (
-    snapshot?.windows.find(
-      (window) =>
-        window.id === "seven_day_fable" || window.shortLabel.toLowerCase().startsWith("fable"),
-    ) ?? null
-  );
+function isFableWindow(window: ProviderUsageWindow): boolean {
+  return window.id === "seven_day_fable" || window.shortLabel.toLowerCase().startsWith("fable");
+}
+
+export function isFableModel(model: string): boolean {
+  return /\bfable\b/i.test(model);
+}
+
+/** The Fable limit says nothing about a thread on another model, so its meter leaves it out. */
+export function withoutFableWindow<T extends ProviderUsageSnapshot | null>(snapshot: T): T {
+  if (snapshot === null || !snapshot.windows.some(isFableWindow)) return snapshot;
+  const windows = snapshot.windows.filter((window) => !isFableWindow(window));
+  const other = { ...snapshot, windows };
+  return { ...other, status: providerUsageRingStatus(other) };
 }
 
 /**
  * Severity the compact ring paints. Its value is the session window, but its colour must not hide
- * an exhausted window that has no other passive signal. Windows rendered separately (the Fable
- * sub-ring) are excluded so they do not hijack the outer ring.
+ * an exhausted window that has no other passive signal.
  */
 export function providerUsageRingStatus(
   snapshot: ProviderUsageSnapshot | null,
-  separatelyRenderedWindowId?: string | null,
 ): ProviderUsageStatus {
   if (snapshot === null) return "ok";
   return snapshot.windows.reduce<ProviderUsageStatus>(
-    (status, window) =>
-      window.id === separatelyRenderedWindowId
-        ? status
-        : maxProviderUsageStatus(status, window.status),
+    (status, window) => maxProviderUsageStatus(status, window.status),
     "ok",
   );
 }
 
-export type ProviderUsageFableSelection = {
-  readonly account: ProviderUsageAccount;
-  readonly window: ProviderUsageWindow;
-};
-
-const FULL_HEADROOM_FABLE_WINDOW: ProviderUsageWindow = {
-  id: "seven_day_fable",
-  group: "weekly",
-  label: "Weekly (Fable)",
-  shortLabel: "Fable",
-  usedPercent: 0,
-  resetsAt: null,
-  status: "ok",
-};
-
 /** The available Claude account the gateway would route a Fable turn to next. */
 export function selectProviderUsageFableAccount(
   accounts: ReadonlyArray<ProviderUsageAccount>,
-): ProviderUsageFableSelection | null {
+): ProviderUsageAccount | null {
   for (const account of sortProviderUsageAccountsByPriority(
     accounts.filter(
       (candidate) => candidate.provider === "claude" && candidate.state === "available",
     ),
   )) {
-    const window = providerUsageFableWindow(account.usage);
-    if (window === null) return { account, window: FULL_HEADROOM_FABLE_WINDOW };
-    if (window.usedPercent !== null && window.usedPercent < 100) return { account, window };
+    const window = account.usage?.windows.find(isFableWindow);
+    if (window === undefined || (window.usedPercent !== null && window.usedPercent < 100)) {
+      return account;
+    }
   }
-
-  const featured = featuredProviderUsageAccount(accounts, "claude");
-  const window = providerUsageFableWindow(featured?.usage ?? null);
-  return featured === null || window === null ? null : { account: featured, window };
-}
-
-/** Shared Fable ring selection and labelling for web and mobile composers. */
-export function resolveProviderUsageFableRing(input: {
-  readonly upstreamProvider: string | null;
-  readonly accounts: ReadonlyArray<ProviderUsageAccount> | null;
-  readonly snapshot: ProviderUsageSnapshot | null;
-}): { readonly accountName: string; readonly window: ProviderUsageWindow } | null {
-  if (input.upstreamProvider !== "claude") return null;
-  if (input.accounts !== null) {
-    const selection = selectProviderUsageFableAccount(input.accounts);
-    if (selection === null) return null;
-    const presented = presentProviderUsageAccount(selection.account);
-    // The email identifies the account; the display name is just "Claude" here.
-    return {
-      accountName: presented.email ?? selection.account.label,
-      window: selection.window,
-    };
-  }
-  const window = providerUsageFableWindow(input.snapshot);
-  return window === null
-    ? null
-    : { accountName: input.snapshot?.providerLabel ?? "Claude", window };
+  return featuredProviderUsageAccount(accounts, "claude");
 }
 
 /** "claude" → "Claude"; an unknown slug is shown capitalized rather than hidden. */

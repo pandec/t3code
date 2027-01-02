@@ -139,7 +139,6 @@ describe("deriveProviderUsageSnapshotFromUsageLimits", () => {
       now: NOW,
     });
     expect(snapshot && primaryProviderUsageWindow(snapshot)?.id).toBe("five_hour");
-    expect(providerUsageRingStatus(snapshot, "seven_day_fable")).toBe("warning");
     expect(providerUsageRingStatus(snapshot)).toBe("critical");
   });
 
@@ -243,18 +242,73 @@ describe("resolveProviderUsageMeter", () => {
     expect(meter.directInstanceIds).toEqual(["claudeAgent_work", "claudeAgent"]);
   });
 
-  it("puts the active direct account's Fable window on the Fable ring", () => {
-    const meter = resolveProviderUsageMeter({
-      providers,
-      snapshots: [],
-      activeInstanceId: ProviderInstanceId.make("claudeAgent"),
-      activeModel: "claude-opus-4-8",
-      threadId: "thread-1",
-      threadAccount: null,
-      now: NOW,
-    });
-    expect(meter.activeUsage?.windows).toHaveLength(3);
-    expect(meter.fable).toMatchObject({ accountName: "Claude", window: { id: "seven_day_fable" } });
+  it("counts the Fable limit only in a thread that runs on a Fable model", () => {
+    const direct = (activeModel: string) =>
+      resolveProviderUsageMeter({
+        providers,
+        snapshots: [],
+        activeInstanceId: ProviderInstanceId.make("claudeAgent"),
+        activeModel,
+        threadId: "thread-1",
+        threadAccount: null,
+        now: NOW,
+      });
+    const windowIds = (usage: { windows: ReadonlyArray<{ id: string }> } | null | undefined) =>
+      usage?.windows.map((window) => window.id);
+
+    const onOpus = direct("claude-opus-4-8");
+    expect(windowIds(onOpus.activeUsage)).toEqual(["five_hour", "seven_day"]);
+    expect(windowIds(onOpus.accounts[0]?.usage)).toEqual(["five_hour", "seven_day"]);
+    expect(onOpus.activeUsage?.status).toBe("warning");
+    expect(providerUsageRingStatus(onOpus.activeUsage)).toBe("warning");
+
+    const onFable = direct("claude-fable-5-2");
+    expect(windowIds(onFable.activeUsage)).toContain("seven_day_fable");
+    expect(windowIds(onFable.accounts[0]?.usage)).toContain("seven_day_fable");
+    expect(providerUsageRingStatus(onFable.activeUsage)).toBe("critical");
+  });
+
+  it("meters a pooled Fable thread from the account with Fable headroom", () => {
+    const spentFable = {
+      kind: "weekly_scoped",
+      percent: 100,
+      scope: { model: { display_name: "Fable" } },
+      resets_at: RESETS_AT,
+    };
+    const pool = (activeModel: string) =>
+      resolveProviderUsageMeter({
+        providers,
+        snapshots: [
+          {
+            ...gatewaySnapshot,
+            payload: {
+              source: "cliproxyapi.management",
+              accounts: poolAccounts.map((account) =>
+                account.id === "tier1.json" && account.usage
+                  ? {
+                      ...account,
+                      usage: {
+                        ...account.usage,
+                        rateLimits: { limits: [...account.usage.rateLimits.limits, spentFable] },
+                      },
+                    }
+                  : account,
+              ),
+            },
+          },
+        ],
+        activeInstanceId: gatewayInstanceId,
+        activeModel,
+        threadId: "thread-1",
+        threadAccount: null,
+        now: NOW,
+      });
+    const next = (meter: ReturnType<typeof pool>) =>
+      meter.accounts.find((account) => account.isNext)?.email;
+
+    expect(next(pool("claude-fable-5-2"))).toBe("second@example.com");
+    expect(providerUsageRingStatus(pool("claude-fable-5-2").activeUsage)).toBe("ok");
+    expect(next(pool("claude-opus-4-8"))).toBe("first@example.com");
   });
 
   it("meters a gateway thread from its pool, featuring the next account until a binding is known", () => {
@@ -277,11 +331,6 @@ describe("resolveProviderUsageMeter", () => {
       ["second@example.com", false, false],
     ]);
     expect(meter.activeUsage?.windows[0]?.usedPercent).toBe(50);
-    // No pooled Fable window means full headroom on the next Claude account.
-    expect(meter.fable).toMatchObject({
-      accountName: "first@example.com",
-      window: { usedPercent: 0 },
-    });
   });
 
   it("marks the bound pooled account current once the thread's binding is known", () => {
